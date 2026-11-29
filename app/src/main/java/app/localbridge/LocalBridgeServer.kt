@@ -35,8 +35,10 @@ class LocalBridgeServer(
     private val websiteTreeUri: Uri?,
     sharePathInput: String,
     selectedFileRoot: File? = null,
-    private val onTransferChanged: (() -> Unit)? = null
-) : NanoHTTPD("0.0.0.0", 8765) {
+    private val onTransferChanged: (() -> Unit)? = null,
+    port: Int = 8765,
+    private val recordHistory: Boolean = true
+) : NanoHTTPD("0.0.0.0", port) {
 
     private val sharePath = normalizePath(sharePathInput)
     private val defaultSharedFolder: File = (context.getExternalFilesDir("Shared") ?: File(context.filesDir, "Shared")).apply { mkdirs() }
@@ -414,7 +416,7 @@ class LocalBridgeServer(
             path.startsWith("/api/lobby/v1/transfers/") && path.endsWith("/complete") && session.method == Method.POST -> completeTransfer(session, path)
             path.startsWith("/api/lobby/v1/transfers/") && path.endsWith("/cancel") && session.method == Method.POST -> cancelTransfer(session, path)
             path.startsWith("/api/lobby/v1/transfers/") && session.method == Method.GET -> transferStatus(path)
-            session.method == Method.POST && path.startsWith("/api/lobby/v1/benchmark/") -> benchmarkChunk(session, path)
+            session.method == Method.PUT && path.startsWith("/api/lobby/v1/benchmark/") -> benchmarkChunk(session, path)
             session.method == Method.DELETE && path.startsWith("/api/lobby/v1/benchmark/") -> cleanupBenchmark(session, path)
             else -> text(Response.Status.NOT_FOUND, "Unknown LoBBY API route")
         }
@@ -475,7 +477,9 @@ class LocalBridgeServer(
         pendingPairs[nonce] = request
         onTransferChanged?.invoke()
         LobbyNotifications.show(context, nonce.hashCode(), "LoBBY pairing request", "${request.peerName} · verification code ${request.code}", openInbox = false)
-        return jsonResponse(JSONObject().put("status", "pending").put("nonce", nonce).put("code", code).put("identity", identityJson(own)))
+        return jsonResponse(JSONObject().put("status", "pending").put("nonce", nonce).put("code", code).put("identity", identityJson(own))).apply {
+            addHeader("Connection", "close")
+        }
     }
 
     private fun identityJson(identity: LobbyIdentity.Identity): JSONObject = JSONObject()
@@ -750,8 +754,13 @@ class LocalBridgeServer(
         val id = path.removePrefix("/api/lobby/v1/transfers/").removeSuffix("/complete")
         val transfer = incomingTransfers[id] ?: return errorResponse(Response.Status.NOT_FOUND, "Transfer not found")
         if (!verifySessionRequest(transfer, session, path)) return errorResponse(Response.Status.FORBIDDEN, "Transfer session authentication failed")
+        try {
+            val parsed = HashMap<String, String>()
+            session.parseBody(parsed)
+            parsed["content"]?.let(::File)?.delete()
+        } catch (_: Exception) { }
         synchronized(transfer) {
-            if (transfer.state == "completed") return jsonResponse(JSONObject().put("status", "completed"))
+            if (transfer.state == "completed") return jsonResponse(JSONObject().put("status", "completed")).apply { addHeader("Connection", "close") }
             if (transfer.state !in setOf("accepted", "receiving")) return errorResponse(Response.Status.CONFLICT, "Transfer is not active")
             if (!transfer.finalizing.compareAndSet(false, true)) return errorResponse(Response.Status.CONFLICT, "Transfer is already being finalized")
         }
@@ -771,7 +780,9 @@ class LocalBridgeServer(
             incomingSessionFolder(id).deleteRecursively()
             LobbyNotifications.show(context, id.hashCode(), "LoBBY transfer complete", "Received ${transfer.info.files.size} file(s) from ${transfer.info.senderName}", id)
             onTransferChanged?.invoke()
-            jsonResponse(JSONObject().put("status", "completed"))
+            jsonResponse(JSONObject().put("status", "completed")).apply {
+                addHeader("Connection", "close")
+            }
         } catch (e: Exception) {
             transfer.state = "failed"
             appendHistory(transfer, "failed", null)
@@ -915,7 +926,9 @@ class LocalBridgeServer(
             appendHistory(transfer, "cancelled", null)
             incomingSessionFolder(id).deleteRecursively()
             onTransferChanged?.invoke()
-            return jsonResponse(JSONObject().put("status", "cancelled"))
+            return jsonResponse(JSONObject().put("status", "cancelled")).apply {
+                addHeader("Connection", "close")
+            }
         } finally {
             transfer.finalizing.set(false)
         }
@@ -1052,6 +1065,7 @@ class LocalBridgeServer(
     }
 
     private fun appendHistory(transfer: IncomingTransfer, status: String, destinations: List<String>?) {
+        if (!recordHistory) return
         transfer.info.files.forEachIndexed { index, file ->
             TransferHistoryStore.add(context, TransferHistoryEntry(
                 transfer.info.id, file.name, transfer.info.senderName, file.size, file.mimeType,

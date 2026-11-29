@@ -630,7 +630,7 @@ internal class NativeTransferClient(context: Context) {
         val signature = LobbyIdentity.sign(context, canonical.toByteArray(Charsets.UTF_8))
         val path = "/api/lobby/v1/benchmark/$testId/$fileCount/$chunksPerFile/$fileIndex/$chunkIndex"
         val connection = (URL(device.baseUrl + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
+            requestMethod = "PUT"
             doOutput = true
             connectTimeout = 15_000
             readTimeout = 60_000
@@ -659,6 +659,18 @@ internal class NativeTransferClient(context: Context) {
         } finally {
             activeConnections.remove(connection)
             connection.disconnect()
+        }
+    }
+
+    internal fun probeBenchmarkChunk(device: LobbyDiscovery.Device) {
+        val identity = LobbyIdentity.get(context)
+        val testId = UUID.randomUUID().toString().replace("-", "")
+        val cancelled = AtomicBoolean(false)
+        val activeConnections = java.util.concurrent.ConcurrentHashMap.newKeySet<HttpURLConnection>()
+        try {
+            sendBenchmarkChunk(device, testId, 1, 1, 0, 0, 4 * 1024 * 1024, identity, cancelled, activeConnections)
+        } finally {
+            cleanupBenchmark(device, testId, identity)
         }
     }
 

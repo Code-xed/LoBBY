@@ -1119,6 +1119,7 @@ private fun formatFileSize(size: Long): String {
 @Composable
 private fun InfoPage(page: String, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var loopbackState by remember { mutableStateOf(LoopbackSelfTest.State()) }
 
     fun openLink(url: String) {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) { }
@@ -1166,6 +1167,38 @@ private fun InfoPage(page: String, modifier: Modifier = Modifier) {
                     InfoHeading("Support LoBBY")
                     Text("LoBBY is free to use. If you want to support its continued development, contributions are entirely optional and do not unlock features.")
                     Button(onClick = { openLink("https://buymeacoffee.com/code.xed") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("☕  Buy Me a Coffee") }
+                }
+            }
+        }
+        if (page == "help") {
+            Surface(color = LobbySurface, shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    InfoHeading("Native loopback self-test")
+                    Text(
+                        "Test native pairing, encrypted chunked transfer, and benchmark PUT on this device over 127.0.0.1 without needing a second phone.",
+                        color = LobbyMuted,
+                        fontSize = 13.sp
+                    )
+                    Button(
+                        onClick = { LoopbackSelfTest.run(context) { loopbackState = it } },
+                        enabled = !loopbackState.running,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text(if (loopbackState.running) "Running loopback test…" else "Run loopback test")
+                    }
+                    if (loopbackState.steps.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            loopbackState.steps.forEach { step ->
+                                val stepColor = when {
+                                    step.startsWith("✗") -> Color(0xFFB3261E)
+                                    step.startsWith("✓") -> LobbyGreen
+                                    else -> LobbyInk
+                                }
+                                Text(step, fontSize = 12.sp, color = stepColor)
+                            }
+                        }
+                    }
                 }
             }
         }

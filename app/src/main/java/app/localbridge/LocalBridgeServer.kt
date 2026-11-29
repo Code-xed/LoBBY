@@ -1107,7 +1107,11 @@ class LocalBridgeServer(
         val chunksPerFile = match.groupValues[3].toIntOrNull() ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark chunk count")
         val fileIndex = match.groupValues[4].toIntOrNull() ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark file index")
         val chunkIndex = match.groupValues[5].toIntOrNull() ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark chunk index")
-        val payloadSize = 4 * 1024 * 1024
+        val payloadSize = session.headers["content-length"]?.toIntOrNull()
+            ?: return errorResponse(Response.Status.LENGTH_REQUIRED, "Benchmark content length is required")
+        if (payloadSize !in (64 * 1024)..(16 * 1024 * 1024)) {
+            return errorResponse(Response.Status.BAD_REQUEST, "Benchmark payload size is out of range")
+        }
         if (fileCount !in 1..8 || chunksPerFile !in 1..8 || fileCount * chunksPerFile !in 1..24 || fileIndex !in 0 until fileCount || chunkIndex !in 0 until chunksPerFile) {
             return errorResponse(Response.Status.BAD_REQUEST, "Benchmark configuration is out of range")
         }
@@ -1118,9 +1122,6 @@ class LocalBridgeServer(
         val canonical = "BENCH|${parts[0]}|$timestamp|$nonce|$id|$fileCount|$chunksPerFile|$fileIndex|$chunkIndex|$payloadSize"
         val senderId = verifyBenchmarkCaller(session, canonical)
             ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity or signature is invalid")
-        if (session.headers["content-length"]?.toLongOrNull() != payloadSize.toLong()) {
-            return errorResponse(Response.Status.BAD_REQUEST, "Benchmark content length mismatch")
-        }
 
         val now = System.currentTimeMillis()
         benchmarkSessions.entries.removeIf { entry ->

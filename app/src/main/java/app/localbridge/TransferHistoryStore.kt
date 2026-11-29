@@ -39,6 +39,19 @@ object TransferHistoryStore {
     }
 
     @Synchronized
+    internal fun remove(context: Context, id: String, name: String) {
+        val updated = load(context).filterNot { it.id == id && it.name == name }
+        val array = JSONArray()
+        updated.forEach { row ->
+            array.put(JSONObject()
+                .put("id", row.id).put("name", row.name).put("sender", row.sender)
+                .put("size", row.size).put("mime", row.mimeType).put("time", row.timestamp)
+                .put("status", row.status).put("uri", row.uri))
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString()).apply()
+    }
+
+    @Synchronized
     internal fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY, "[]")

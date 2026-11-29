@@ -696,39 +696,22 @@ class LocalBridgeServer(
             }
         }
 
-        var bodyFile: File? = null
-        var plainChunk: File? = null
         try {
-            val parsed = HashMap<String, String>()
-            session.parseBody(parsed)
-            val incomingBodyFile = parsed["content"]?.let(::File)
-                ?: return errorResponse(Response.Status.BAD_REQUEST, "Missing chunk body")
-            bodyFile = incomingBodyFile
-            if (incomingBodyFile.length() != expectedEncryptedLength) {
-                return errorResponse(Response.Status.BAD_REQUEST, "Encrypted chunk length mismatch")
-            }
             if (file.completedChunks.contains(chunkIndex)) {
+                var remaining = expectedEncryptedLength
+                val drain = ByteArray(64 * 1024)
+                while (remaining > 0L) {
+                    val read = session.inputStream.read(drain, 0, minOf(drain.size.toLong(), remaining).toInt())
+                    if (read < 0) break
+                    remaining -= read
+                }
                 return jsonResponse(JSONObject().put("status", "receiving").put("receivedBytes", transfer.completedBytes.get()).put("totalBytes", transfer.info.totalBytes))
             }
 
-            val decryptedChunk = File.createTempFile("lobby-chunk-", ".plain", incomingSessionFolder(id))
-            plainChunk = decryptedChunk
-            TransferCrypto.decryptFile(
-                incomingBodyFile, decryptedChunk, expectedLength, transfer.sessionKey,
+            TransferCrypto.decryptStreamToFile(
+                session.inputStream, file.temp, expectedLength, transfer.sessionKey,
                 transfer.info.id, fileIndex, chunkIndex, offset
             )
-            java.io.RandomAccessFile(file.temp, "rw").use { target ->
-                target.seek(offset)
-                java.io.FileInputStream(decryptedChunk).use { input ->
-                    val buffer = ByteArray(256 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        target.write(buffer, 0, count)
-                    }
-                }
-                target.fd.sync()
-            }
             if (file.completedChunks.add(chunkIndex)) transfer.completedBytes.addAndGet(expectedLength)
             updateReceiveSpeed(transfer)
             transfer.state = "receiving"
@@ -739,8 +722,6 @@ class LocalBridgeServer(
             return errorResponse(Response.Status.BAD_REQUEST, error.message ?: "Could not authenticate chunk")
         } finally {
             file.inFlightChunks.remove(chunkIndex)
-            bodyFile?.delete()
-            plainChunk?.delete()
         }
     }
 

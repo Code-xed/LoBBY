@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
                 var pairingDeviceName by remember { mutableStateOf("") }
                 var pairingStatus by remember { mutableStateOf("") }
                 var pairingInProgress by remember { mutableStateOf(false) }
+                var pairingSucceeded by remember { mutableStateOf(false) }
                 var incomingTransfers by remember { mutableStateOf<List<IncomingTransferInfo>>(emptyList()) }
                 var pairingRequests by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
                 var historyEntries by remember { mutableStateOf(TransferHistoryStore.load(this@MainActivity)) }
@@ -730,6 +731,7 @@ class MainActivity : ComponentActivity() {
                                             enabled = !pairingInProgress && !sending,
                                             onClick = {
                                                 pairingInProgress = true
+                                                pairingSucceeded = false
                                                 pairingCode = null
                                                 pairingStatus = "Waiting for the receiving device to display and approve the same verification code…"
                                                 pairingOperation = NativeTransferClient(this@MainActivity).beginPairing(
@@ -742,8 +744,9 @@ class MainActivity : ComponentActivity() {
                                                     } },
                                                     onFinished = { success, message -> runOnUiThread {
                                                         pairingInProgress = false
+                                                        pairingSucceeded = success
                                                         pairingStatus = message
-                                                        if (!success) pairingCode = null
+                                                        if (success) serverRevision++ else pairingCode = null
                                                         transferStatus = message
                                                     } }
                                                 )
@@ -902,25 +905,43 @@ class MainActivity : ComponentActivity() {
                                     Column(Modifier.fillMaxWidth()) {
                                         TransferProfile.values().forEachIndexed { index, preset ->
                                             val isSelected = performanceProfile == preset
+                                            val presetSpec = if (preset == TransferProfile.CUSTOM) {
+                                                "Your saved custom sliders"
+                                            } else {
+                                                val p = TransferTuning.preset(preset)
+                                                "${p.maxConnections} conn · ${p.maxParallelFiles} files · ${p.chunkSizeMiB} MiB"
+                                            }
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
                                                     .clickable {
                                                         performanceProfile = preset
-                                                        performanceTuning = if (preset == TransferProfile.CUSTOM) performanceTuning else TransferTuning.preset(preset)
-                                                        TransferPerformance.save(this@MainActivity, performanceProfile, performanceTuning)
+                                                        if (preset == TransferProfile.CUSTOM) {
+                                                            getSharedPreferences("lobby_performance", MODE_PRIVATE).edit().putString("profile", TransferProfile.CUSTOM.name).apply()
+                                                            performanceTuning = TransferPerformance.loadTuning(this@MainActivity)
+                                                        } else {
+                                                            performanceTuning = TransferTuning.preset(preset)
+                                                            TransferPerformance.save(this@MainActivity, preset, performanceTuning)
+                                                        }
                                                     }
-                                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
-                                                Text(
-                                                    preset.title,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    fontSize = 14.sp
-                                                )
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        preset.title,
+                                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        fontSize = 14.sp
+                                                    )
+                                                    Text(
+                                                        presetSpec,
+                                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
                                                 if (isSelected) {
                                                     Text("Active", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                                 }
@@ -1400,20 +1421,49 @@ class MainActivity : ComponentActivity() {
                     }
                     if (pairingCode != null) {
                         AlertDialog(
-                            onDismissRequest = { pairingOperation?.cancel(); pairingCode = null },
+                            onDismissRequest = {
+                                if (!pairingSucceeded) pairingOperation?.cancel()
+                                pairingCode = null
+                                pairingSucceeded = false
+                            },
                             shape = RoundedCornerShape(28.dp),
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            title = { Text("Verify device pairing") },
+                            title = { Text(if (pairingSucceeded) "Device paired ✓" else "Verify device pairing") },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("${pairingDeviceName} is requesting a trusted pairing.")
-                                    Text(pairingCode!!, color = MaterialTheme.colorScheme.primary, fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
-                                    Text("The receiving device must show exactly the same six-digit code. Accept on that device only after comparing the codes.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                    Text(pairingStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                    if (pairingSucceeded) {
+                                        Text(
+                                            "$pairingDeviceName is now paired and saved as a trusted device.",
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            pairingStatus,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.sp
+                                        )
+                                    } else {
+                                        Text("${pairingDeviceName} is requesting a trusted pairing.")
+                                        Text(pairingCode!!, color = MaterialTheme.colorScheme.primary, fontSize = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
+                                        Text("The receiving device must show exactly the same six-digit code. Accept on that device only after comparing the codes.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                        Text(pairingStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                    }
                                 }
                             },
-                            confirmButton = { TextButton(onClick = { pairingCode = null }) { Text("Close") } },
-                            dismissButton = { TextButton(onClick = { pairingOperation?.cancel(); pairingCode = null; pairingStatus = "Pairing cancelled" }) { Text("Cancel pairing") } }
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    pairingCode = null
+                                    pairingSucceeded = false
+                                }) { Text(if (pairingSucceeded) "Done" else "Close") }
+                            },
+                            dismissButton = if (pairingSucceeded) null else ({
+                                TextButton(onClick = {
+                                    pairingOperation?.cancel()
+                                    pairingCode = null
+                                    pairingSucceeded = false
+                                    pairingStatus = "Pairing cancelled"
+                                }) { Text("Cancel pairing") }
+                            })
                         )
                     }
                     selectedHistoryTransferId?.let { transferId ->

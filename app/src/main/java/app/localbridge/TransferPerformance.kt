@@ -39,8 +39,8 @@ data class TransferTuning(
         fun preset(profile: TransferProfile): TransferTuning = when (profile) {
             TransferProfile.BATTERY_SAVER -> TransferTuning(1, 1, 1, 4, 128, false, false)
             TransferProfile.BALANCED -> TransferTuning(2, 2, 4, 8, 256, true, true)
-            TransferProfile.PERFORMANCE -> TransferTuning(3, 3, 9, 8, 256, true, true)
-            TransferProfile.MAXIMUM_THROUGHPUT -> TransferTuning(4, 8, 24, 8, 512, true, true)
+            TransferProfile.PERFORMANCE -> TransferTuning(2, 3, 6, 8, 256, true, true)
+            TransferProfile.MAXIMUM_THROUGHPUT -> TransferTuning(3, 4, 8, 8, 512, true, true)
             TransferProfile.CUSTOM -> TransferTuning()
         }.normalized()
     }
@@ -60,6 +60,7 @@ object TransferPerformance {
     private const val PREFS = "lobby_performance"
     private const val PROFILE = "profile"
     private const val TUNING = "tuning"
+    private const val CUSTOM_TUNING = "custom_tuning"
 
     fun loadProfile(context: Context): TransferProfile = try {
         TransferProfile.valueOf(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PROFILE, TransferProfile.MAXIMUM_THROUGHPUT.name)!!)
@@ -69,8 +70,10 @@ object TransferPerformance {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val profile = loadProfile(context)
         val preset = TransferTuning.preset(profile)
+        if (profile != TransferProfile.CUSTOM) return preset
         return try {
-            val json = JSONObject(prefs.getString(TUNING, "{}") ?: "{}")
+            val raw = prefs.getString(CUSTOM_TUNING, null) ?: prefs.getString(TUNING, "{}") ?: "{}"
+            val json = JSONObject(raw)
             preset.copy(
                 maxParallelFiles = json.optInt("files", preset.maxParallelFiles),
                 connectionsPerFile = json.optInt("perFile", preset.connectionsPerFile),
@@ -85,18 +88,20 @@ object TransferPerformance {
 
     fun save(context: Context, profile: TransferProfile, tuning: TransferTuning) {
         val value = tuning.normalized()
-        val json = JSONObject()
-            .put("files", value.maxParallelFiles)
-            .put("perFile", value.connectionsPerFile)
-            .put("total", value.maxConnections)
-            .put("chunk", value.chunkSizeMiB)
-            .put("buffer", value.bufferKiB)
-            .put("adaptive", value.adaptive)
-            .put("autoBenchmark", value.automaticBenchmark)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(PROFILE, profile.name)
-            .putString(TUNING, json.toString())
-            .apply()
+        if (profile == TransferProfile.CUSTOM) {
+            val json = JSONObject()
+                .put("files", value.maxParallelFiles)
+                .put("perFile", value.connectionsPerFile)
+                .put("total", value.maxConnections)
+                .put("chunk", value.chunkSizeMiB)
+                .put("buffer", value.bufferKiB)
+                .put("adaptive", value.adaptive)
+                .put("autoBenchmark", value.automaticBenchmark)
+            editor.putString(CUSTOM_TUNING, json.toString())
+        }
+        editor.apply()
     }
 
     fun saveBenchmark(context: Context, result: PairBenchmark) {

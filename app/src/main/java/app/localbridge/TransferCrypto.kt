@@ -131,6 +131,51 @@ internal object TransferCrypto {
         output.flush()
     }
 
+    /** Streams an encrypted chunk directly from the socket into the target staging file at [offset], verifying the GCM tag. */
+    fun decryptStreamToFile(
+        input: InputStream,
+        targetFile: File,
+        expectedPlainLength: Long,
+        key: SecretKeySpec,
+        transferId: String,
+        fileIndex: Int,
+        chunkIndex: Int,
+        offset: Long
+    ) {
+        try {
+            val nonce = ByteArray(NONCE_BYTES)
+            readFully(input, nonce)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BYTES * 8, nonce))
+            cipher.updateAAD(aad(transferId, fileIndex, chunkIndex, offset, expectedPlainLength))
+            val encryptedRemaining = expectedPlainLength + TAG_BYTES
+            var remaining = encryptedRemaining
+            var writtenPlain = 0L
+            val buffer = ByteArray(256 * 1024)
+            java.io.RandomAccessFile(targetFile, "rw").use { target ->
+                target.seek(offset)
+                while (remaining > 0L) {
+                    val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                    if (count < 0) throw IOException("Encrypted chunk is truncated")
+                    remaining -= count
+                    val decoded = cipher.update(buffer, 0, count)
+                    if (decoded != null && decoded.isNotEmpty()) {
+                        target.write(decoded)
+                        writtenPlain += decoded.size
+                    }
+                }
+                val finalBytes = cipher.doFinal()
+                if (finalBytes.isNotEmpty()) {
+                    target.write(finalBytes)
+                    writtenPlain += finalBytes.size
+                }
+            }
+            if (writtenPlain != expectedPlainLength) throw IOException("Decrypted chunk length mismatch")
+        } catch (error: Exception) {
+            throw IOException("Chunk authentication failed", error)
+        }
+    }
+
     /** Verifies the GCM tag before allowing the plaintext temporary file to be committed. */
     fun decryptFile(
         encryptedFile: File,

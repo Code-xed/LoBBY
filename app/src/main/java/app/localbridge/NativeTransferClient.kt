@@ -178,7 +178,7 @@ internal class NativeTransferClient(context: Context) {
                 var targetWorkers = when {
                     !tuning.adaptive -> maxWorkers
                     savedBenchmark != null -> savedBenchmark.optimalConnections.coerceIn(1, maxWorkers)
-                    else -> minOf(2, maxWorkers)
+                    else -> minOf(4, maxWorkers)
                 }
                 val executor = Executors.newFixedThreadPool(maxWorkers)
                 val completion = ExecutorCompletionService<Chunk>(executor)
@@ -270,7 +270,7 @@ internal class NativeTransferClient(context: Context) {
                             activeFileIndex.set(completed.fileIndex.toLong())
                         }
                         publishProgress(now)
-                        if (tuning.adaptive && now - lastAdaptTick >= 3_000_000_000L) {
+                        if (tuning.adaptive && now - lastAdaptTick >= 1_500_000_000L) {
                             val currentAdaptBytes = wireBytes.get()
                             val windowBytes = (currentAdaptBytes - lastAdaptBytes).coerceAtLeast(0L)
                             val windowSeconds = ((now - lastAdaptTick) / 1_000_000_000.0).coerceAtLeast(0.1)
@@ -297,7 +297,7 @@ internal class NativeTransferClient(context: Context) {
                     publishProgress(System.nanoTime(), true)
                 }
                 if (cancelled.get()) throw InterruptedException("Transfer cancelled")
-                requestJson(device.baseUrl + "/api/lobby/v1/transfers/$transferId/complete", "POST", JSONObject(), sessionKey)
+                requestJson(device.baseUrl + "/api/lobby/v1/transfers/$transferId/complete", "POST", JSONObject(), sessionKey, readTimeoutMs = 300_000)
                 onProgress(TransferProgress("Transfer complete", totalBytes, totalBytes, finished = true, fileCount = prepared.size, completedFiles = prepared.size, fileBytes = prepared.map { it.size }, fileTotalBytes = prepared.map { it.size }))
             } catch (error: Exception) {
                 transferId?.let { id ->
@@ -481,7 +481,7 @@ internal class NativeTransferClient(context: Context) {
         throw lastError ?: IOException("Chunk upload failed")
     }
 
-    private fun requestJson(url: String, method: String, body: JSONObject? = null, sessionKey: SecretKeySpec? = null): JSONObject {
+    private fun requestJson(url: String, method: String, body: JSONObject? = null, sessionKey: SecretKeySpec? = null, readTimeoutMs: Int = 15_000): JSONObject {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
@@ -494,7 +494,7 @@ internal class NativeTransferClient(context: Context) {
                 connection.setRequestProperty("X-LoBBY-Session", TransferCrypto.createSessionAuthHeader(sessionKey, method, requestPath))
             }
             connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
+            connection.readTimeout = readTimeoutMs
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")

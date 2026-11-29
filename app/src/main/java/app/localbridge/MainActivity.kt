@@ -55,8 +55,12 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.bold.Copy
+import com.adamglin.phosphoricons.bold.File
+import com.adamglin.phosphoricons.bold.Image
+import com.adamglin.phosphoricons.bold.MusicNote
 import com.adamglin.phosphoricons.bold.PaperPlaneTilt
 import com.adamglin.phosphoricons.bold.QrCode
+import com.adamglin.phosphoricons.bold.VideoCamera
 import com.adamglin.phosphoricons.fill.Play
 import com.adamglin.phosphoricons.fill.Stop
 import java.io.File
@@ -247,7 +251,7 @@ class MainActivity : ComponentActivity() {
                         label = "pageTransition"
                     ) { currentPage ->
                     if (currentPage == "home" || currentPage == "settings" || currentPage == "send" || currentPage == "inbox") {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 114.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 136.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         if (currentPage == "home") {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Column {
@@ -398,14 +402,20 @@ class MainActivity : ComponentActivity() {
                                         },
                                         modifier = Modifier.weight(1f)
                                     )
-                                    ReactiveIconPill(
-                                        label = "Send files",
-                                        icon = PhosphorIcons.Bold.PaperPlaneTilt,
+                                    OutlinedButton(
                                         onClick = { page = "send" },
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                        shape = CircleShape,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                                            contentColor = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    ) {
+                                        Icon(PhosphorIcons.Bold.PaperPlaneTilt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(7.dp))
+                                        Text("Send files", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
                                 }
                                 Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             }
@@ -418,7 +428,19 @@ class MainActivity : ComponentActivity() {
                                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         SectionLabel("NEARBY DEVICES")
-                                        Text("Scanning", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                        ) {
+                                            Row(
+                                                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                ExpressiveBeacon(active = true)
+                                                Text("Scanning", color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
                                     }
                                     if (nearbyDevices.isEmpty()) {
                                         Text("No nearby LoBBY devices yet. Turn on LoBBY on the other device and keep both devices on the same Wi-Fi or hotspot.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
@@ -452,11 +474,13 @@ class MainActivity : ComponentActivity() {
                             }
                             BouncyCard(onClick = { page = "inbox" }, modifier = Modifier.fillMaxWidth()) {
                                 Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column(Modifier.weight(1f)) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         SectionLabel("RECEIVED & HISTORY")
                                         Text("${historyEntries.count { it.status == "completed" }} received file(s) · ${historyEntries.size} history item(s)", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                                     }
-                                    Text("View →", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)) {
+                                        Text("View →", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    }
                                 }
                             }
                         }
@@ -628,22 +652,54 @@ class MainActivity : ComponentActivity() {
                         }
 
                         if (currentPage == "settings") {
-                        Text("TRANSFER PERFORMANCE", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { page = "home" }) { Text("← Home") }
+                            Spacer(Modifier.weight(1f))
+                            SectionLabel("SETTINGS")
+                        }
+                        Text("Settings", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                        SectionLabel("TRANSFER PERFORMANCE")
+                        BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("Performance profile", fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                                 Text("No artificial bandwidth cap. The engineering target is a 60 MB/s median on capable modern devices; older devices use the fastest stable configuration their Wi-Fi, CPU and storage can sustain. This is a target, not a guarantee.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                TransferProfile.values().forEach { preset ->
-                                    FilterChip(
-                                        selected = performanceProfile == preset,
-                                        onClick = {
-                                            performanceProfile = preset
-                                            performanceTuning = if (preset == TransferProfile.CUSTOM) performanceTuning else TransferTuning.preset(preset)
-                                            TransferPerformance.save(this@MainActivity, performanceProfile, performanceTuning)
-                                        },
-                                        label = { Text(preset.title) },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column {
+                                        TransferProfile.values().forEachIndexed { index, preset ->
+                                            val isSelected = performanceProfile == preset
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                                    .clickable {
+                                                        performanceProfile = preset
+                                                        performanceTuning = if (preset == TransferProfile.CUSTOM) performanceTuning else TransferTuning.preset(preset)
+                                                        TransferPerformance.save(this@MainActivity, performanceProfile, performanceTuning)
+                                                    }
+                                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    preset.title,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    fontSize = 14.sp
+                                                )
+                                                if (isSelected) {
+                                                    Text("Active", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                            if (index != TransferProfile.values().lastIndex) {
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                            }
+                                        }
+                                    }
                                 }
                                 if (performanceProfile == TransferProfile.CUSTOM) {
                                     Text("Custom limits", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
@@ -816,21 +872,66 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        Text("STORAGE", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp)) {
-                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Shared folder", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = allFilesMode,
-                                        enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !running,
-                                        onClick = { allFilesMode = true; prefs.edit().putBoolean("all_files_mode", true).apply() },
-                                        label = { Text("All Files Access (Android 11+)") }
-                                    )
-                                    FilterChip(selected = !allFilesMode, onClick = { if (!running) { allFilesMode = false; prefs.edit().putBoolean("all_files_mode", false).apply() } }, label = { Text("SAF") })
+                        SectionLabel("STORAGE & SHARED FOLDER")
+                        BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Shared Folder", fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                        modifier = Modifier.clickable(enabled = !running) {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                                allFilesMode = !allFilesMode
+                                                prefs.edit().putBoolean("all_files_mode", allFilesMode).apply()
+                                            }
+                                        }
+                                    ) {
+                                        Text(
+                                            if (allFilesMode) "All Files" else "SAF",
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("All Files Access (Android 11+)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                            Text("Direct folder access without SAF picker limits.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                        }
+                                        Switch(
+                                            checked = allFilesMode,
+                                            enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !running,
+                                            onCheckedChange = {
+                                                allFilesMode = it
+                                                prefs.edit().putBoolean("all_files_mode", it).apply()
+                                            }
+                                        )
+                                    }
                                 }
                                 if (allFilesMode) {
-                                    Text(if (allFilesGranted) browserFolder.absolutePath else "All Files Access permission required", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                        Text(
+                                            if (allFilesGranted) browserFolder.absolutePath else "All Files Access permission required",
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 11.sp,
+                                            maxLines = 1
+                                        )
+                                    }
                                     OutlinedButton(enabled = !running, onClick = {
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasAllFilesAccess()) {
                                             try {
@@ -847,24 +948,65 @@ class MainActivity : ComponentActivity() {
                                         } else {
                                             status = "Use SAF on Android versions below 11."
                                         }
-                                    }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) { Text(if (allFilesGranted) "Browse internal storage" else "Grant All Files Access") }
-                                    if (allFilesGranted) OutlinedButton(enabled = !running, onClick = { folderDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("Select this folder / Change folder") }
+                                    }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text(if (allFilesGranted) "Browse internal storage" else "Grant All Files Access")
+                                            Text("›", fontSize = 16.sp)
+                                        }
+                                    }
+                                    if (allFilesGranted) {
+                                        OutlinedButton(enabled = !running, onClick = { folderDialog = true }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                Text("Select this folder / Change folder")
+                                                Text("›", fontSize = 16.sp)
+                                            }
+                                        }
+                                    }
                                 } else {
-                                    Text(shareUri?.lastPathSegment ?: "Choose a folder using Android's folder picker", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                    OutlinedButton(enabled = !running, onClick = { sharedPicker.launch(shareUri) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) { Text("Choose shared folder (SAF)") }
+                                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                        Text(
+                                            shareUri?.lastPathSegment ?: "Choose a folder using Android's folder picker",
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 11.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    OutlinedButton(enabled = !running, onClick = { sharedPicker.launch(shareUri) }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text("Choose shared folder (SAF)")
+                                            Text("›", fontSize = 16.sp)
+                                        }
+                                    }
                                 }
-                                OutlinedTextField(value = sharePath, onValueChange = { sharePath = it }, enabled = !running, singleLine = true, label = { Text("Share URL path") }, supportingText = { Text("Example: /files") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp))
+                                OutlinedTextField(value = sharePath, onValueChange = { sharePath = it }, enabled = !running, singleLine = true, label = { Text("Share URL path") }, supportingText = { Text("Example: /files") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                             }
                         }
-                        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp)) {
-                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                SectionLabel("WEBSITE SETUP")
                                 Text("Pluggable website", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                                Text(siteUri?.lastPathSegment ?: "No custom website selected", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                OutlinedButton(enabled = !running, onClick = { websitePicker.launch(siteUri) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) { Text("Choose website folder") }
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                    Text(
+                                        siteUri?.lastPathSegment ?: "No custom website selected",
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                                OutlinedButton(enabled = !running, onClick = { websitePicker.launch(siteUri) }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Choose website folder")
+                                        Text("›", fontSize = 16.sp)
+                                    }
+                                }
                                 Text("The website is an independent, replaceable component. Place index.html and its assets in the selected folder.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             }
                         }
-                        Text("Stop sharing before changing storage or server settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                        Text("Stop sharing before changing storage or server settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
                         }
 
                         if (currentPage == "inbox") {
@@ -881,20 +1023,45 @@ class MainActivity : ComponentActivity() {
                                 }
                             } else {
                                 historyEntries.forEach { entry ->
+                                    val thumbIcon = when {
+                                        entry.mimeType.startsWith("audio/") || entry.name.endsWith(".mp3", true) || entry.name.endsWith(".flac", true) || entry.name.endsWith(".wav", true) -> PhosphorIcons.Bold.MusicNote
+                                        entry.mimeType.startsWith("image/") -> PhosphorIcons.Bold.Image
+                                        entry.mimeType.startsWith("video/") -> PhosphorIcons.Bold.VideoCamera
+                                        else -> PhosphorIcons.Bold.File
+                                    }
                                     BouncyCard(
                                         onClick = { selectedHistoryTransferId = entry.id },
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        cornerRadius = 20.dp,
+                                        cornerRadius = 22.dp,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, maxLines = 2)
-                                            Text("${entry.sender} · ${formatFileSize(entry.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
-                                            Text("${entry.status.uppercase()} · ${java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(entry.timestamp))}", color = if (entry.status == "completed") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                            if (entry.status == "completed" && entry.uri.isNotBlank()) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    OutlinedButton(onClick = { openHistoryEntry(entry, false) }, modifier = Modifier.weight(1f)) { Text("Open") }
-                                                    OutlinedButton(onClick = { openHistoryEntry(entry, true) }, modifier = Modifier.weight(1f)) { Text("Share") }
+                                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                Box(
+                                                    Modifier
+                                                        .size(44.dp)
+                                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(thumbIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
+                                                }
+                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, maxLines = 2)
+                                                    Text("${entry.sender} · ${formatFileSize(entry.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                                }
+                                            }
+                                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(
+                                                    "${entry.status.uppercase()} · ${java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(entry.timestamp))}",
+                                                    color = if (entry.status == "completed") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    fontSize = 11.sp
+                                                )
+                                                if (entry.status == "completed" && entry.uri.isNotBlank()) {
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        Button(onClick = { openHistoryEntry(entry, false) }, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) { Text("Open", fontSize = 12.sp) }
+                                                        OutlinedButton(onClick = { openHistoryEntry(entry, true) }, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) { Text("Share", fontSize = 12.sp) }
+                                                    }
                                                 }
                                             }
                                         }
@@ -904,7 +1071,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     } else {
-                        InfoPage(currentPage, Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 34.dp, bottom = 114.dp))
+                        InfoPage(currentPage, Modifier.fillMaxSize().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 136.dp))
                     }
                     }
 
@@ -1229,10 +1396,19 @@ private fun InfoPage(page: String, modifier: Modifier = Modifier) {
                     FossCredit("Jetpack Compose UI and Material 3", "Apache-2.0", "https://developer.android.com/jetpack/compose")
                     FossCredit("ZXing Core 3.5.3", "Apache-2.0", "https://github.com/zxing/zxing")
                     Text("See THIRD_PARTY_NOTICES.md for additional dependency notices.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-
-                    InfoHeading("Support LoBBY")
-                    Text("LoBBY is free to use. If you want to support its continued development, contributions are entirely optional and do not unlock features.")
-                    Button(onClick = { openLink("https://buymeacoffee.com/code.xed") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("☕  Buy Me a Coffee") }
+                }
+            }
+        }
+        if (page == "about") {
+            BouncyCard(
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                cornerRadius = 24.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Support LoBBY", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text("LoBBY is free to use. If you want to support its continued development, contributions are entirely optional and do not unlock features.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Button(onClick = { openLink("https://buymeacoffee.com/code.xed") }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) { Text("☕  Buy Me a Coffee") }
                 }
             }
         }
@@ -1298,14 +1474,33 @@ private fun InfoPage(page: String, modifier: Modifier = Modifier) {
 @Composable
 private fun FossCredit(name: String, license: String, url: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    Column(Modifier.fillMaxWidth().clickable {
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        } catch (_: Exception) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: Exception) {
+                }
+            }
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(name, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Text(license, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), color = MaterialTheme.colorScheme.onSecondaryContainer, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)) {
+                Text("View project ↗", modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
-    }.padding(vertical = 5.dp)) {
-        Text(name, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-        Text("$license  ·  View project ↗", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
     }
 }
 

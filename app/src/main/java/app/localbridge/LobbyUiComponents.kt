@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -88,52 +89,28 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
-private val FallbackLightColors = lightColorScheme(
-    primary = Color(0xFF1E6B4B),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFC8F0DA),
-    onPrimaryContainer = Color(0xFF06291A),
-    secondary = Color(0xFF4B6657),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFD5E8DC),
-    onSecondaryContainer = Color(0xFF15291E),
-    tertiary = Color(0xFF2B638B),
-    tertiaryContainer = Color(0xFFD0E7FA),
-    background = Color(0xFFF1F5F2),
-    onBackground = Color(0xFF171F1A),
-    surface = Color(0xFFFCFDFC),
-    onSurface = Color(0xFF171F1A),
-    surfaceVariant = Color(0xFFE4ECE6),
-    onSurfaceVariant = Color(0xFF526058),
-    surfaceContainerLow = Color(0xFFF7FAF8),
-    surfaceContainer = Color(0xFFEDF3EE),
-    surfaceContainerHigh = Color(0xFFE3ECE5),
-    outline = Color(0xFFD0DBD3),
-    error = Color(0xFFBA1A1A)
-)
-
-private val FallbackDarkColors = darkColorScheme(
-    primary = Color(0xFF8CD6B0),
-    onPrimary = Color(0xFF003823),
-    primaryContainer = Color(0xFF0A5135),
-    onPrimaryContainer = Color(0xFFC8F0DA),
-    secondary = Color(0xFFB3CCC0),
-    onSecondary = Color(0xFF1E3529),
-    secondaryContainer = Color(0xFF334B3E),
-    onSecondaryContainer = Color(0xFFD5E8DC),
-    tertiary = Color(0xFF9ACDF6),
-    tertiaryContainer = Color(0xFF0D4A70),
-    background = Color(0xFF0E1411),
-    onBackground = Color(0xFFE3EAE5),
-    surface = Color(0xFF171F1B),
-    onSurface = Color(0xFFE3EAE5),
-    surfaceVariant = Color(0xFF232E28),
-    onSurfaceVariant = Color(0xFFA8B6AE),
-    surfaceContainerLow = Color(0xFF141B17),
-    surfaceContainer = Color(0xFF1C2520),
-    surfaceContainerHigh = Color(0xFF26312B),
-    outline = Color(0xFF334139),
-    error = Color(0xFFFFB4AB)
+private val ObsidianDarkColors = darkColorScheme(
+    primary = Color(0xFF5B7CFA),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF283A7A),
+    onPrimaryContainer = Color(0xFFDCE4FF),
+    secondary = Color(0xFF8C9EFF),
+    onSecondary = Color(0xFF0E1638),
+    secondaryContainer = Color(0xFF1F273B),
+    onSecondaryContainer = Color(0xFFD2DBFA),
+    tertiary = Color(0xFF4CD4A9),
+    tertiaryContainer = Color(0xFF14382F),
+    background = Color(0xFF0B0D12),
+    onBackground = Color(0xFFF1F4FA),
+    surface = Color(0xFF131720),
+    onSurface = Color(0xFFF1F4FA),
+    surfaceVariant = Color(0xFF1E2433),
+    onSurfaceVariant = Color(0xFF93A0B8),
+    surfaceContainerLow = Color(0xFF131720),
+    surfaceContainer = Color(0xFF191F2C),
+    surfaceContainerHigh = Color(0xFF222A3A),
+    outline = Color(0xFF2B3548),
+    error = Color(0xFFFF6B6B)
 )
 
 private val ExpressiveShapes = Shapes(
@@ -188,17 +165,8 @@ private val LobbyTypography = Typography(
 
 @Composable
 internal fun LobbyExpressiveTheme(content: @Composable () -> Unit) {
-    val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
-    val colorScheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        dark -> FallbackDarkColors
-        else -> FallbackLightColors
-    }
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = ObsidianDarkColors,
         shapes = ExpressiveShapes,
         typography = LobbyTypography,
         content = content
@@ -525,36 +493,40 @@ internal fun ExpressiveNavBar(
         Triple("help", "Help", PhosphorIcons.Regular.Question to PhosphorIcons.Fill.Question)
     )
     Surface(
-        modifier = modifier.padding(horizontal = 14.dp, vertical = 18.dp),
-        shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 6.dp,
-        shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 24.dp),
+        shape = RoundedCornerShape(30.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 8.dp,
+        shadowElevation = 14.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
     ) {
         Row(
-            Modifier.padding(horizontal = 7.dp, vertical = 7.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             items.forEach { (id, label, icons) ->
                 val selected = currentPage == id || (id == "home" && currentPage == "send")
                 val interactionSource = remember { MutableInteractionSource() }
                 val pressed by interactionSource.collectIsPressedAsState()
                 val pillColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
                     label = "navPill"
                 )
                 val contentColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "navContent"
                 )
                 val itemScale by animateFloatAsState(
                     targetValue = when {
-                        pressed -> 0.91f
-                        selected -> 1.03f
+                        pressed -> 0.92f
+                        selected -> 1.02f
                         else -> 1f
                     },
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
@@ -566,27 +538,28 @@ internal fun ExpressiveNavBar(
                     label = "navIconScale"
                 )
                 Surface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(22.dp),
                     color = pillColor,
                     modifier = Modifier
+                        .weight(1f)
                         .graphicsLayer {
                             scaleX = itemScale
                             scaleY = itemScale
                         }
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(22.dp))
                         .clickable(interactionSource = interactionSource, indication = null) { onSelect(id) }
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    Column(
+                        Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Icon(
                             imageVector = if (selected) icons.second else icons.first,
                             contentDescription = label,
                             tint = contentColor,
                             modifier = Modifier
-                                .size(16.dp)
+                                .size(18.dp)
                                 .graphicsLayer {
                                     scaleX = iconScale
                                     scaleY = iconScale
@@ -595,9 +568,10 @@ internal fun ExpressiveNavBar(
                         Text(
                             text = if (id == "inbox" && inboxBadgeCount > 0) "$label $inboxBadgeCount" else label,
                             color = contentColor,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

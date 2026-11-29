@@ -1793,33 +1793,11 @@ class MainActivity : ComponentActivity() {
 }
 
 
-private fun formatSpeed(bytesPerSecond: Double): String {
-    if (bytesPerSecond <= 0.0) return "Starting…"
-    val mb = bytesPerSecond / 1_000_000.0
-    return if (mb >= 1.0) "%.1f MB/s".format(mb) else "%.0f KB/s".format(bytesPerSecond / 1024.0)
-}
+private fun formatSpeed(bytesPerSecond: Double): String = app.localbridge.shared.formatSpeed(bytesPerSecond)
 
-private fun formatDuration(seconds: Long): String {
-    val safe = seconds.coerceAtLeast(0L)
-    val hours = safe / 3600
-    val minutes = (safe % 3600) / 60
-    val remaining = safe % 60
-    return when {
-        hours > 0 -> "${hours}h ${minutes}m"
-        minutes > 0 -> "${minutes}m ${remaining}s"
-        else -> "${remaining}s"
-    }
-}
+private fun formatDuration(seconds: Long): String = app.localbridge.shared.formatDuration(seconds)
 
-private fun formatFileSize(size: Long): String {
-    if (size < 0) return "Size unavailable"
-    if (size < 1024) return "$size B"
-    val kb = size / 1024.0
-    if (kb < 1024) return String.format("%.1f KB", kb)
-    val mb = kb / 1024.0
-    if (mb < 1024) return String.format("%.1f MB", mb)
-    return String.format("%.2f GB", mb / 1024.0)
-}
+private fun formatFileSize(size: Long): String = app.localbridge.shared.formatFileSize(size)
 
 @Composable
 private fun InfoPage(page: String, onBackToSettings: () -> Unit, modifier: Modifier = Modifier) {

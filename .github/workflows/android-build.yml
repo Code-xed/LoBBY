@@ -45,7 +45,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK for validation
-        run: gradle --no-daemon clean :app:assembleDebug
+        run: gradle --no-daemon clean :shared:testDebugUnitTest :app:assembleDebug
 
   publish-release:
     name: Build and publish signed release
@@ -124,7 +124,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: >-
-          gradle --no-daemon clean :app:assembleRelease
+          gradle --no-daemon clean :shared:testDebugUnitTest :app:assembleRelease
           -PversionCode=${{ steps.version.outputs.version_code }}
           -PversionName=${{ steps.version.outputs.version_name }}
 

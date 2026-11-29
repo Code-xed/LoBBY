@@ -19,6 +19,9 @@ kotlin {
             implementation(compose.material3)
             implementation("com.adamglin:phosphor-icon:1.0.0")
         }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
     }
 }
 

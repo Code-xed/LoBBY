@@ -13,17 +13,8 @@ import java.util.concurrent.ConcurrentHashMap
  * not create a network, enable a hotspot, or depend on internet connectivity.
  * The service record is intentionally small and platform-neutral.
  */
-class LobbyDiscovery(context: Context) {
-    data class Device(
-        val name: String,
-        val host: String,
-        val port: Int,
-        val sharePath: String = "/files",
-        val deviceId: String? = null
-    ) {
-        val baseUrl: String get() = "http://${if (host.contains(':')) "[$host]" else host}:$port"
-    }
-
+class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPort {
+    typealias Device = app.localbridge.shared.DiscoveredDevice
     companion object {
         const val SERVICE_TYPE = "_lobby._tcp."
     }
@@ -31,11 +22,11 @@ class LobbyDiscovery(context: Context) {
     private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
-    private val found = ConcurrentHashMap<String, Device>()
-    @Volatile private var onDevicesChanged: ((List<Device>) -> Unit)? = null
+    private val found = ConcurrentHashMap<String, app.localbridge.shared.DiscoveredDevice>()
+    @Volatile private var onDevicesChanged: ((List<app.localbridge.shared.DiscoveredDevice>) -> Unit)? = null
 
     @Synchronized
-    fun advertise(port: Int, deviceName: String = "LoBBY Android", sharePath: String = "/files", deviceId: String? = null) {
+    override fun advertise(port: Int, deviceName: String, sharePath: String, deviceId: String?) {
         stopAdvertising()
         val service = NsdServiceInfo().apply {
     serviceName = deviceName.take(50)
@@ -59,7 +50,7 @@ class LobbyDiscovery(context: Context) {
     }
 
     @Synchronized
-    fun startDiscovery(onChanged: (List<Device>) -> Unit) {
+    override fun startDiscovery(onChanged: (List<app.localbridge.shared.DiscoveredDevice>) -> Unit) {
         stopDiscovery()
         found.clear()
         onDevicesChanged = onChanged
@@ -90,7 +81,7 @@ class LobbyDiscovery(context: Context) {
                                 ?.takeIf { it.matches(Regex("/[A-Za-z0-9_/-]+")) && !it.contains("//") }
                                 ?: "/files"
                             val advertisedId = info.attributes["id"]?.toString(Charsets.UTF_8)?.takeIf { it.matches(Regex("[a-fA-F0-9]{16,64}")) }
-                            found[info.serviceName] = Device(info.serviceName, host, info.port, advertisedPath, advertisedId)
+                            found[info.serviceName] = app.localbridge.shared.DiscoveredDevice(info.serviceName, host, info.port, advertisedPath, advertisedId)
                             publish()
                         }
                     })
@@ -110,7 +101,7 @@ class LobbyDiscovery(context: Context) {
     }
 
     @Synchronized
-    fun stopDiscovery() {
+    override fun stopDiscovery() {
         val listener = discoveryListener ?: return
         discoveryListener = null
         try { manager.stopServiceDiscovery(listener) } catch (_: Exception) { }
@@ -120,13 +111,13 @@ class LobbyDiscovery(context: Context) {
     }
 
     @Synchronized
-    fun stopAdvertising() {
+    override fun stopAdvertising() {
         val listener = registrationListener ?: return
         registrationListener = null
         try { manager.unregisterService(listener) } catch (_: Exception) { }
     }
 
-    fun stop() {
+    override fun stop() {
         stopDiscovery()
         stopAdvertising()
     }

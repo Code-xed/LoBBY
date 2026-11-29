@@ -28,21 +28,7 @@ import kotlin.math.ceil
 
 internal data class TransferPayload(val uri: Uri, val name: String, val mimeType: String, val size: Long)
 
-internal data class TransferProgress(
-    val status: String,
-    val transferredBytes: Long = 0L,
-    val totalBytes: Long = 0L,
-    val speedBytesPerSecond: Double = 0.0,
-    val etaSeconds: Long? = null,
-    val currentFile: String = "",
-    val currentFileIndex: Int = 0,
-    val fileCount: Int = 0,
-    val completedFiles: Int = 0,
-    val fileBytes: List<Long> = emptyList(),
-    val fileTotalBytes: List<Long> = emptyList(),
-    val finished: Boolean = false,
-    val error: String? = null
-)
+internal typealias TransferProgress = app.localbridge.shared.TransferProgress
 
 internal class TransferOperation internal constructor(
     private val worker: Thread,

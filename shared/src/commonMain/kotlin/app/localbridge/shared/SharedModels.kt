@@ -80,3 +80,41 @@ data class WebdavInterfaceInfo(
     val id: String,
     val name: String
 )
+
+data class DiscoveredDevice(
+    val name: String,
+    val host: String,
+    val port: Int,
+    val sharePath: String = "/files",
+    val deviceId: String? = null
+) {
+    val baseUrl: String get() = "http://${if (host.contains(':')) "[$host]" else host}:$port"
+}
+
+data class DeviceIdentity(
+    val deviceId: String,
+    val publicKey: String
+)
+
+data class TrustedPeerInfo(
+    val deviceId: String,
+    val name: String,
+    val publicKey: String,
+    val addedAt: Long
+)
+
+data class TransferProgress(
+    val status: String,
+    val transferredBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val speedBytesPerSecond: Double = 0.0,
+    val etaSeconds: Long? = null,
+    val currentFile: String = "",
+    val currentFileIndex: Int = 0,
+    val fileCount: Int = 0,
+    val completedFiles: Int = 0,
+    val fileBytes: List<Long> = emptyList(),
+    val fileTotalBytes: List<Long> = emptyList(),
+    val finished: Boolean = false,
+    val error: String? = null
+)

@@ -153,16 +153,7 @@ class LocalBridgeServer(
         addHeader("X-Content-Type-Options", "nosniff")
     }
 
-    private fun normalizePath(value: String): String {
-        val cleaned = value.trim().ifBlank { "/files" }
-        val withSlash = if (cleaned.startsWith('/')) cleaned else "/$cleaned"
-        val normalized = withSlash.trimEnd('/').ifBlank { "/files" }
-        require(normalized.matches(Regex("/[A-Za-z0-9_/-]+")) && !normalized.contains("//") && normalized.split('/').none { it == "." || it == ".." }) {
-            "Use letters, numbers, hyphens, underscores, and slashes in the share path"
-        }
-        require(normalized != "/" && normalized != "/api" && normalized != "/api/files") { "Choose a share path other than /, /api, or /api/files" }
-        return normalized
-    }
+    private fun normalizePath(value: String): String = app.localbridge.shared.normalizeSharePath(value)
 
     private fun decodedSegments(path: String): List<String> = path.split('/')
         .filter { it.isNotBlank() }
@@ -892,11 +883,7 @@ class LocalBridgeServer(
         throw IllegalStateException("Too many files with the same name")
     }
 
-    private fun sanitizeIncomingName(value: String): String {
-        val cleaned = value.replace('/', '_').replace('\\', '_').trim()
-        require(cleaned.isNotBlank() && cleaned != "." && cleaned != "..") { "Invalid filename" }
-        return cleaned.take(240)
-    }
+    private fun sanitizeIncomingName(value: String): String = app.localbridge.shared.sanitizeIncomingFileName(value)
 
     private fun cancelTransfer(session: IHTTPSession, path: String): Response {
         val id = path.removePrefix("/api/lobby/v1/transfers/").removeSuffix("/cancel")

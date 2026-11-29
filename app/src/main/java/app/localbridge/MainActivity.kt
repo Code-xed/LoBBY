@@ -1350,6 +1350,7 @@ class MainActivity : ComponentActivity() {
 
                         Text("Stop sharing before changing storage or server settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
                         }
+                        }
                     } else {
                         InfoPage(
                             page = currentPage,

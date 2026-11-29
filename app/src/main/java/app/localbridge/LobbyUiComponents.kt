@@ -73,18 +73,14 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.bold.ArrowsLeftRight
 import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.fill.Gear
 import com.adamglin.phosphoricons.fill.House
-import com.adamglin.phosphoricons.fill.Info
-import com.adamglin.phosphoricons.fill.Question
 import com.adamglin.phosphoricons.fill.ShieldCheck
-import com.adamglin.phosphoricons.fill.Tray
+import com.adamglin.phosphoricons.regular.ArrowsLeftRight
 import com.adamglin.phosphoricons.regular.Gear
 import com.adamglin.phosphoricons.regular.House
-import com.adamglin.phosphoricons.regular.Info
-import com.adamglin.phosphoricons.regular.Question
-import com.adamglin.phosphoricons.regular.Tray
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -325,6 +321,91 @@ internal fun BouncyCard(
     }
 }
 
+internal enum class ProgressBarStyle(val title: String, val subtitle: String) {
+    WORMY_LINE("Wormy line", "Expressive animated wave"),
+    SMOOTH_PILL("Smooth pill", "Rounded solid capsule"),
+    SEGMENTED("Segmented", "Crisp stepped blocks"),
+    PULSE_TRACK("Pulse glow", "Track with active beacon")
+}
+
+@Composable
+internal fun ExpressiveProgressBar(
+    progress: Float,
+    style: ProgressBarStyle = ProgressBarStyle.WORMY_LINE,
+    modifier: Modifier = Modifier
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "progressFill"
+    )
+    when (style) {
+        ProgressBarStyle.WORMY_LINE -> WavyProgressBar(progress = animatedProgress, modifier = modifier)
+        ProgressBarStyle.SMOOTH_PILL -> {
+            val primary = MaterialTheme.colorScheme.primary
+            val track = MaterialTheme.colorScheme.surfaceVariant
+            Canvas(modifier.fillMaxWidth().height(10.dp)) {
+                val midY = size.height / 2f
+                val stroke = 7.dp.toPx()
+                drawLine(track, Offset(0f, midY), Offset(size.width, midY), stroke, StrokeCap.Round)
+                val fillX = size.width * animatedProgress
+                if (fillX > 2f) {
+                    drawLine(primary, Offset(0f, midY), Offset(fillX, midY), stroke, StrokeCap.Round)
+                }
+            }
+        }
+        ProgressBarStyle.SEGMENTED -> {
+            val primary = MaterialTheme.colorScheme.primary
+            val track = MaterialTheme.colorScheme.surfaceVariant
+            Canvas(modifier.fillMaxWidth().height(10.dp)) {
+                val segments = 16
+                val gap = 4.dp.toPx()
+                val segWidth = (size.width - gap * (segments - 1)) / segments
+                val filledCount = (animatedProgress * segments).toInt()
+                val corner = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                for (i in 0 until segments) {
+                    val left = i * (segWidth + gap)
+                    val color = if (i < filledCount || (animatedProgress >= 0.995f)) primary else track
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(left, 1.dp.toPx()),
+                        size = androidx.compose.ui.geometry.Size(segWidth, size.height - 2.dp.toPx()),
+                        cornerRadius = corner
+                    )
+                }
+            }
+        }
+        ProgressBarStyle.PULSE_TRACK -> {
+            val primary = MaterialTheme.colorScheme.primary
+            val track = MaterialTheme.colorScheme.surfaceVariant
+            val transition = rememberInfiniteTransition(label = "pulseTrack")
+            val pulse by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Restart),
+                label = "pulseRadius"
+            )
+            Canvas(modifier.fillMaxWidth().height(14.dp)) {
+                val midY = size.height / 2f
+                val stroke = 5.dp.toPx()
+                drawLine(track, Offset(0f, midY), Offset(size.width, midY), stroke, StrokeCap.Round)
+                val fillX = (size.width * animatedProgress).coerceIn(0f, size.width)
+                if (fillX > 2f) {
+                    drawLine(primary, Offset(0f, midY), Offset(fillX, midY), stroke, StrokeCap.Round)
+                }
+                if (animatedProgress in 0.01f..0.99f) {
+                    drawCircle(
+                        color = primary.copy(alpha = (1f - pulse) * 0.45f),
+                        radius = 4.dp.toPx() + 5.dp.toPx() * pulse,
+                        center = Offset(fillX, midY)
+                    )
+                    drawCircle(color = primary, radius = 4.dp.toPx(), center = Offset(fillX, midY))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun WavyProgressBar(
     progress: Float,
@@ -485,47 +566,71 @@ internal fun ExpressiveNavBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    data class NavTab(
+        val id: String,
+        val label: String?,
+        val contentDescription: String,
+        val regularIcon: ImageVector,
+        val activeIcon: ImageVector
+    )
+
     val items = listOf(
-        Triple("home", "Home", PhosphorIcons.Regular.House to PhosphorIcons.Fill.House),
-        Triple("inbox", "Inbox", PhosphorIcons.Regular.Tray to PhosphorIcons.Fill.Tray),
-        Triple("settings", "Settings", PhosphorIcons.Regular.Gear to PhosphorIcons.Fill.Gear),
-        Triple("about", "About", PhosphorIcons.Regular.Info to PhosphorIcons.Fill.Info),
-        Triple("help", "Help", PhosphorIcons.Regular.Question to PhosphorIcons.Fill.Question)
+        NavTab("home", "Home", "Home", PhosphorIcons.Regular.House, PhosphorIcons.Fill.House),
+        NavTab("send", null, "Transfer and Files", PhosphorIcons.Regular.ArrowsLeftRight, PhosphorIcons.Bold.ArrowsLeftRight),
+        NavTab("settings", "Settings", "Settings", PhosphorIcons.Regular.Gear, PhosphorIcons.Fill.Gear)
     )
     Surface(
         modifier = modifier
+            .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 24.dp),
-        shape = RoundedCornerShape(30.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        shape = RoundedCornerShape(34.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.86f),
         tonalElevation = 8.dp,
         shadowElevation = 14.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items.forEach { (id, label, icons) ->
-                val selected = currentPage == id || (id == "home" && currentPage == "send")
+            items.forEach { tab ->
+                val isCenterTab = tab.label == null
+                val selected = when (tab.id) {
+                    "home" -> currentPage == "home" || currentPage == "inbox"
+                    "send" -> currentPage == "send"
+                    "settings" -> currentPage == "settings" || currentPage == "about" || currentPage == "help"
+                    else -> currentPage == tab.id
+                }
                 val interactionSource = remember { MutableInteractionSource() }
                 val pressed by interactionSource.collectIsPressedAsState()
                 val pillColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    targetValue = when {
+                        isCenterTab && selected -> MaterialTheme.colorScheme.primary
+                        isCenterTab -> MaterialTheme.colorScheme.primaryContainer
+                        selected -> MaterialTheme.colorScheme.primary
+                        else -> Color.Transparent
+                    },
                     animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
                     label = "navPill"
                 )
                 val contentColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    targetValue = when {
+                        isCenterTab && selected -> MaterialTheme.colorScheme.onPrimary
+                        isCenterTab -> MaterialTheme.colorScheme.onPrimaryContainer
+                        selected -> MaterialTheme.colorScheme.onPrimary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "navContent"
                 )
                 val itemScale by animateFloatAsState(
                     targetValue = when {
                         pressed -> 0.92f
+                        isCenterTab -> 1.06f
                         selected -> 1.02f
                         else -> 1f
                     },
@@ -533,46 +638,54 @@ internal fun ExpressiveNavBar(
                     label = "navScale"
                 )
                 val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.12f else 1f,
+                    targetValue = if (selected || isCenterTab) 1.12f else 1f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMediumLow),
                     label = "navIconScale"
                 )
                 Surface(
-                    shape = RoundedCornerShape(22.dp),
+                    shape = RoundedCornerShape(if (isCenterTab) 28.dp else 24.dp),
                     color = pillColor,
+                    shadowElevation = if (isCenterTab) 8.dp else 0.dp,
+                    border = if (isCenterTab) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(if (isCenterTab) 1.15f else 1f)
                         .graphicsLayer {
                             scaleX = itemScale
                             scaleY = itemScale
+                            if (isCenterTab) translationY = -7.dp.toPx()
                         }
-                        .clip(RoundedCornerShape(22.dp))
-                        .clickable(interactionSource = interactionSource, indication = null) { onSelect(id) }
+                        .clip(RoundedCornerShape(if (isCenterTab) 28.dp else 24.dp))
+                        .clickable(interactionSource = interactionSource, indication = null) { onSelect(tab.id) }
                 ) {
                     Column(
-                        Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                        Modifier.padding(
+                            horizontal = 12.dp,
+                            vertical = if (isCenterTab) 15.dp else 9.dp
+                        ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Icon(
-                            imageVector = if (selected) icons.second else icons.first,
-                            contentDescription = label,
+                            imageVector = if (selected || isCenterTab) tab.activeIcon else tab.regularIcon,
+                            contentDescription = tab.contentDescription,
                             tint = contentColor,
                             modifier = Modifier
-                                .size(18.dp)
+                                .size(if (isCenterTab) 28.dp else 21.dp)
                                 .graphicsLayer {
                                     scaleX = iconScale
                                     scaleY = iconScale
                                 }
                         )
-                        Text(
-                            text = if (id == "inbox" && inboxBadgeCount > 0) "$label $inboxBadgeCount" else label,
-                            color = contentColor,
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        if (tab.label != null) {
+                            Text(
+                                text = tab.label,
+                                color = contentColor,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }

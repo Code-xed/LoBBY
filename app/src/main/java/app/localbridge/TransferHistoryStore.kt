@@ -7,6 +7,7 @@ import org.json.JSONObject
 object TransferHistoryStore {
     private const val PREFS = "lobby_transfer_history"
     private const val KEY = "entries"
+    private const val LAST_SEEN_KEY = "last_seen_at"
 
     @Synchronized
     internal fun add(context: Context, entry: TransferHistoryEntry) {
@@ -35,5 +36,24 @@ object TransferHistoryStore {
                 )
             }
         } catch (_: Exception) { emptyList() }
+    }
+
+    @Synchronized
+    internal fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY, "[]")
+            .putLong(LAST_SEEN_KEY, System.currentTimeMillis())
+            .apply()
+    }
+
+    internal fun markAllSeen(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(LAST_SEEN_KEY, System.currentTimeMillis())
+            .apply()
+    }
+
+    internal fun hasUnseen(context: Context, entries: List<TransferHistoryEntry> = load(context)): Boolean {
+        val lastSeen = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(LAST_SEEN_KEY, 0L)
+        return entries.any { it.status == "completed" && it.timestamp > lastSeen }
     }
 }

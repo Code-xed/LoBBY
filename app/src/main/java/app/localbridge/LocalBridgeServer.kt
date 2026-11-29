@@ -50,6 +50,7 @@ class LocalBridgeServer(
     private val fallbackHtml = context.assets.open("index.html").bufferedReader().use { it.readText() }
     private val pendingPairs = ConcurrentHashMap<String, PendingPair>()
     private val incomingTransfers = ConcurrentHashMap<String, IncomingTransfer>()
+    private val activeBrowserUploads = ConcurrentHashMap<String, IncomingTransferInfo>()
     private val usedTransferIds = ConcurrentHashMap.newKeySet<String>()
     private val usedSessionNonces = ConcurrentHashMap<String, Long>()
     private val benchmarkSessions = ConcurrentHashMap<String, BenchmarkSession>()
@@ -624,25 +625,27 @@ class LocalBridgeServer(
         return request.state
     }
 
-    internal fun pendingTransfers(): List<IncomingTransferInfo> = incomingTransfers.values
-        .filter { it.state in setOf("pending", "accepted", "receiving") }
-        .map { transfer ->
-            val perFile = transfer.info.files.mapIndexed { index, fileInfo ->
-                val incomingFile = transfer.files.getOrNull(index) ?: return@mapIndexed 0L
-                incomingFile.completedChunks.sumOf { chunkIndex ->
-                    val offset = chunkIndex.toLong() * transfer.chunkSize
-                    if (offset < fileInfo.size) minOf(transfer.chunkSize, fileInfo.size - offset) else 0L
+    internal fun pendingTransfers(): List<IncomingTransferInfo> {
+        val native = incomingTransfers.values
+            .filter { it.state in setOf("pending", "accepted", "receiving") }
+            .map { transfer ->
+                val perFile = transfer.info.files.mapIndexed { index, fileInfo ->
+                    val incomingFile = transfer.files.getOrNull(index) ?: return@mapIndexed 0L
+                    incomingFile.completedChunks.sumOf { chunkIndex ->
+                        val offset = chunkIndex.toLong() * transfer.chunkSize
+                        if (offset < fileInfo.size) minOf(transfer.chunkSize, fileInfo.size - offset) else 0L
+                    }
                 }
+                transfer.info.copy(
+                    status = transfer.state,
+                    receivedBytes = transfer.completedBytes.get(),
+                    fileReceivedBytes = perFile,
+                    speedBytesPerSecond = transfer.speedBytesPerSecond,
+                    etaSeconds = if (transfer.speedBytesPerSecond > 0.0) ((transfer.info.totalBytes - transfer.completedBytes.get()).coerceAtLeast(0L) / transfer.speedBytesPerSecond).toLong() else null
+                )
             }
-            transfer.info.copy(
-                status = transfer.state,
-                receivedBytes = transfer.completedBytes.get(),
-                fileReceivedBytes = perFile,
-                speedBytesPerSecond = transfer.speedBytesPerSecond,
-                etaSeconds = if (transfer.speedBytesPerSecond > 0.0) ((transfer.info.totalBytes - transfer.completedBytes.get()).coerceAtLeast(0L) / transfer.speedBytesPerSecond).toLong() else null
-            )
-        }
-        .sortedBy { it.createdAt }
+        return (native + activeBrowserUploads.values).sortedBy { it.createdAt }
+    }
 
     private fun incomingSessionFolder(id: String): File = File(File(context.filesDir, "lobby-incoming"), id)
 
@@ -1218,19 +1221,116 @@ class LocalBridgeServer(
         onTransferChanged?.invoke()
     }
 
+    private fun streamWithProgress(
+        uploadId: String,
+        fileName: String,
+        mime: String,
+        totalBytes: Long,
+        copyBlock: (onBytes: (Long) -> Unit) -> Long
+    ): Long {
+        val createdAt = System.currentTimeMillis()
+        var received = 0L
+        var speed = 0.0
+        var lastSpeedBytes = 0L
+        var lastTick = System.nanoTime()
+        fun publish(force: Boolean = false) {
+            val now = System.nanoTime()
+            val elapsed = now - lastTick
+            if (!force && elapsed < 200_000_000L) return
+            if (elapsed >= 200_000_000L) {
+                val delta = (received - lastSpeedBytes).coerceAtLeast(0L)
+                val sample = delta * 1_000_000_000.0 / elapsed.toDouble()
+                speed = if (speed <= 0.0) sample else speed * 0.65 + sample * 0.35
+                lastSpeedBytes = received
+                lastTick = now
+            }
+            val safeTotal = if (totalBytes > 0L) totalBytes else received
+            val eta = if (speed > 0.0 && safeTotal > received) ((safeTotal - received) / speed).toLong() else null
+            activeBrowserUploads[uploadId] = IncomingTransferInfo(
+                id = uploadId,
+                senderId = "webdav",
+                senderName = "Browser / WebDAV",
+                files = listOf(TransferFileInfo(fileName, safeTotal, mime)),
+                totalBytes = safeTotal,
+                status = "receiving",
+                createdAt = createdAt,
+                receivedBytes = received,
+                fileReceivedBytes = listOf(received),
+                speedBytesPerSecond = speed,
+                etaSeconds = eta
+            )
+            onTransferChanged?.invoke()
+        }
+        publish(force = true)
+        return try {
+            copyBlock { delta ->
+                received += delta
+                publish(force = false)
+            }
+        } finally {
+            activeBrowserUploads.remove(uploadId)
+            onTransferChanged?.invoke()
+        }
+    }
+
+    private fun copyExactFromStream(
+        input: InputStream,
+        output: java.io.OutputStream,
+        expectedBytes: Long,
+        onBytes: (Long) -> Unit
+    ): Long {
+        val buffer = ByteArray(256 * 1024)
+        var remaining = expectedBytes
+        var total = 0L
+        while (remaining > 0L) {
+            val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+            if (count < 0) throw java.io.IOException("Upload stream ended before Content-Length")
+            output.write(buffer, 0, count)
+            remaining -= count
+            total += count
+            onBytes(count.toLong())
+        }
+        output.flush()
+        return total
+    }
+
     private fun upload(session: IHTTPSession, relativePath: String): Response {
+        val uploadId = UUID.randomUUID().toString().replace("-", "")
+        val contentLength = session.headers["content-length"]?.toLongOrNull()?.takeIf { it >= 0L }
+
         if (sharedFileRoot != null) {
             val destination = resolveFile(relativePath) ?: return text(Response.Status.BAD_REQUEST, "Invalid destination")
             val parent = destination.parentFile ?: return text(Response.Status.BAD_REQUEST, "Invalid destination")
             if (!parent.exists() || !parent.isDirectory) return text(Response.Status.NOT_FOUND, "Folder does not exist")
+            val mime = mimeType(destination.name)
+            if (contentLength != null) {
+                return try {
+                    val size = streamWithProgress(uploadId, destination.name, mime, contentLength) { onBytes ->
+                        destination.outputStream().use { output ->
+                            copyExactFromStream(session.inputStream, output, contentLength, onBytes)
+                        }
+                    }
+                    recordBrowserUpload(destination.name, mime, size, Uri.fromFile(destination))
+                    newFixedLengthResponse(Response.Status.CREATED, "application/json", "{\"ok\":true}")
+                } catch (e: Exception) {
+                    destination.delete()
+                    text(Response.Status.INTERNAL_ERROR, e.message ?: "Upload failed")
+                }
+            }
             val parsed = HashMap<String, String>()
             session.parseBody(parsed)
             val tempPath = parsed["content"] ?: return text(Response.Status.BAD_REQUEST, "Missing upload body")
             val tempFile = File(tempPath)
             val size = tempFile.length()
             return try {
-                FileInputStream(tempFile).use { input -> destination.outputStream().use { output -> input.copyTo(output, 256 * 1024) } }
-                recordBrowserUpload(destination.name, mimeType(destination.name), size, Uri.fromFile(destination))
+                streamWithProgress(uploadId, destination.name, mime, size) { onBytes ->
+                    FileInputStream(tempFile).use { input ->
+                        destination.outputStream().use { output ->
+                            copyExactFromStream(input, output, size, onBytes)
+                        }
+                    }
+                }
+                recordBrowserUpload(destination.name, mime, size, Uri.fromFile(destination))
                 newFixedLengthResponse(Response.Status.CREATED, "application/json", "{\"ok\":true}")
             } catch (e: Exception) {
                 text(Response.Status.INTERNAL_ERROR, e.message ?: "Upload failed")
@@ -1240,22 +1340,43 @@ class LocalBridgeServer(
         if (segments.isEmpty()) return text(Response.Status.BAD_REQUEST, "Missing filename")
         var parent = sharedRoot?.takeIf { it.exists() && it.isDirectory } ?: return text(Response.Status.INTERNAL_ERROR, "Choose a shared folder in LoBBY")
         segments.dropLast(1).forEach { segment -> parent = parent.findFile(segment)?.takeIf { it.isDirectory } ?: return text(Response.Status.NOT_FOUND, "Folder does not exist") }
+        val name = segments.last()
+        val mime = mimeType(name)
+        val old = parent.findFile(name)
+        if (old != null && !old.delete()) return text(Response.Status.INTERNAL_ERROR, "Could not replace existing file")
+        val destination = parent.createFile(mime, name) ?: return text(Response.Status.INTERNAL_ERROR, "Could not create file")
+        if (contentLength != null) {
+            return try {
+                val size = streamWithProgress(uploadId, name, mime, contentLength) { onBytes ->
+                    context.contentResolver.openOutputStream(destination.uri, "w")?.use { output ->
+                        copyExactFromStream(session.inputStream, output, contentLength, onBytes)
+                    } ?: throw IllegalStateException("Could not open destination")
+                }
+                recordBrowserUpload(name, mime, size, destination.uri)
+                newFixedLengthResponse(Response.Status.CREATED, "application/json", "{\"ok\":true}")
+            } catch (error: Exception) {
+                destination.delete()
+                text(Response.Status.INTERNAL_ERROR, error.message ?: "Upload failed")
+            }
+        }
         val parsed = HashMap<String, String>()
         session.parseBody(parsed)
         val tempPath = parsed["content"] ?: return text(Response.Status.BAD_REQUEST, "Missing upload body")
         val tempFile = File(tempPath)
-        val name = segments.last()
-        val old = parent.findFile(name)
-        if (old != null && !old.delete()) return text(Response.Status.INTERNAL_ERROR, "Could not replace existing file")
-        val destination = parent.createFile(mimeType(name), name) ?: return text(Response.Status.INTERNAL_ERROR, "Could not create file")
-        try {
-            context.contentResolver.openOutputStream(destination.uri, "w")?.use { output -> FileInputStream(tempFile).use { input -> input.copyTo(output, 256 * 1024) } }
-                ?: throw IllegalStateException("Could not open destination")
-            recordBrowserUpload(name, mimeType(name), tempFile.length(), destination.uri)
-            return newFixedLengthResponse(Response.Status.CREATED, "application/json", "{\"ok\":true}")
+        val size = tempFile.length()
+        return try {
+            streamWithProgress(uploadId, name, mime, size) { onBytes ->
+                context.contentResolver.openOutputStream(destination.uri, "w")?.use { output ->
+                    FileInputStream(tempFile).use { input ->
+                        copyExactFromStream(input, output, size, onBytes)
+                    }
+                } ?: throw IllegalStateException("Could not open destination")
+            }
+            recordBrowserUpload(name, mime, size, destination.uri)
+            newFixedLengthResponse(Response.Status.CREATED, "application/json", "{\"ok\":true}")
         } catch (error: Exception) {
             destination.delete()
-            return text(Response.Status.INTERNAL_ERROR, error.message ?: "Upload failed")
+            text(Response.Status.INTERNAL_ERROR, error.message ?: "Upload failed")
         } finally { tempFile.delete() }
     }
 

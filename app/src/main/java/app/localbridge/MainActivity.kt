@@ -60,6 +60,8 @@ import com.adamglin.phosphoricons.bold.Image
 import com.adamglin.phosphoricons.bold.MusicNote
 import com.adamglin.phosphoricons.bold.PaperPlaneTilt
 import com.adamglin.phosphoricons.bold.QrCode
+import com.adamglin.phosphoricons.bold.Trash
+import com.adamglin.phosphoricons.bold.Tray
 import com.adamglin.phosphoricons.bold.VideoCamera
 import com.adamglin.phosphoricons.fill.Play
 import com.adamglin.phosphoricons.fill.Stop
@@ -117,6 +119,7 @@ class MainActivity : ComponentActivity() {
                 var incomingTransfers by remember { mutableStateOf<List<IncomingTransferInfo>>(emptyList()) }
                 var pairingRequests by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
                 var historyEntries by remember { mutableStateOf(TransferHistoryStore.load(this@MainActivity)) }
+                var hasUnseenHistory by remember { mutableStateOf(TransferHistoryStore.hasUnseen(this@MainActivity, historyEntries)) }
                 var selectedHistoryTransferId by remember { mutableStateOf(intent.getStringExtra("lobby_transfer_id")) }
                 var serverRevision by remember { mutableIntStateOf(0) }
                 val securityPrefs = getSharedPreferences("lobby_security", MODE_PRIVATE)
@@ -124,6 +127,12 @@ class MainActivity : ComponentActivity() {
                 var receiveWithoutConfirmation by remember { mutableStateOf(securityPrefs.getBoolean("receive_without_confirmation", false)) }
                 var performanceProfile by remember { mutableStateOf(TransferPerformance.loadProfile(this@MainActivity)) }
                 var performanceTuning by remember { mutableStateOf(TransferPerformance.loadTuning(this@MainActivity)) }
+                var progressBarStyle by remember {
+                    val saved = prefs.getString("progress_bar_style", ProgressBarStyle.WORMY_LINE.name)
+                    mutableStateOf(
+                        ProgressBarStyle.values().firstOrNull { it.name == saved } ?: ProgressBarStyle.WORMY_LINE
+                    )
+                }
                 var benchmarkStatus by remember { mutableStateOf("No benchmark run yet") }
                 var benchmarkRunning by remember { mutableStateOf(false) }
                 var benchmarkOperation by remember { mutableStateOf<TransferOperation?>(null) }
@@ -162,6 +171,12 @@ class MainActivity : ComponentActivity() {
                         if (incomingIntent.hasExtra("lobby_open_inbox")) {
                             if (incomingIntent.getBooleanExtra("lobby_open_inbox", false)) {
                                 historyEntries = TransferHistoryStore.load(this@MainActivity)
+                        hasUnseenHistory = if (page == "inbox") {
+                            TransferHistoryStore.markAllSeen(this@MainActivity)
+                            false
+                        } else {
+                            TransferHistoryStore.hasUnseen(this@MainActivity, historyEntries)
+                        }
                                 page = "inbox"
                             } else if (incoming.isEmpty()) {
                                 page = "home"
@@ -177,6 +192,12 @@ class MainActivity : ComponentActivity() {
                         incomingTransfers = activeServer?.pendingTransfers().orEmpty()
                         pairingRequests = activeServer?.pendingPairRequests().orEmpty()
                         historyEntries = TransferHistoryStore.load(this@MainActivity)
+                        hasUnseenHistory = if (page == "inbox") {
+                            TransferHistoryStore.markAllSeen(this@MainActivity)
+                            false
+                        } else {
+                            TransferHistoryStore.hasUnseen(this@MainActivity, historyEntries)
+                        }
                         kotlinx.coroutines.delay(250)
                     }
                 }
@@ -203,6 +224,12 @@ class MainActivity : ComponentActivity() {
                         if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                             allFilesGranted = hasAllFilesAccess()
                             historyEntries = TransferHistoryStore.load(this@MainActivity)
+                        hasUnseenHistory = if (page == "inbox") {
+                            TransferHistoryStore.markAllSeen(this@MainActivity)
+                            false
+                        } else {
+                            TransferHistoryStore.hasUnseen(this@MainActivity, historyEntries)
+                        }
                             running = this@MainActivity.server != null
                             if (running) url = lanIp()?.let { "http://$it:8765" }
                         }
@@ -317,7 +344,7 @@ class MainActivity : ComponentActivity() {
                                         } else {
                                             val receivedFraction = if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
                                             Text("${request.status.replaceFirstChar { it.uppercase() }} · ${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}", color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                            WavyProgressBar(progress = receivedFraction)
+                                            ExpressiveProgressBar(progress = receivedFraction, style = progressBarStyle)
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                 Text(formatSpeed(request.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                                 Text(request.etaSeconds?.let { "${formatDuration(it)} left" } ?: "Calculating ETA…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, fontWeight = FontWeight.Medium)
@@ -330,7 +357,7 @@ class MainActivity : ComponentActivity() {
                                                         Text(file.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
                                                         Text("${(fileFraction * 100).toInt()}% · ${formatFileSize(fileReceived)} / ${formatFileSize(file.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                                                     }
-                                                    WavyProgressBar(progress = fileFraction)
+                                                    ExpressiveProgressBar(progress = fileFraction, style = progressBarStyle)
                                                 }
                                             }
                                         }
@@ -472,11 +499,36 @@ class MainActivity : ComponentActivity() {
                                     Text("Tap a device to choose files and send them. Devices shown here have LoBBY sharing turned on.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                 }
                             }
-                            BouncyCard(onClick = { page = "inbox" }, modifier = Modifier.fillMaxWidth()) {
-                                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            BouncyCard(onClick = {
+                                TransferHistoryStore.markAllSeen(this@MainActivity)
+                                hasUnseenHistory = false
+                                page = "inbox"
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    Box(
+                                        Modifier
+                                            .size(42.dp)
+                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(PhosphorIcons.Bold.Tray, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
+                                        if (hasUnseenHistory) {
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(4.dp)
+                                                    .size(8.dp)
+                                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                            )
+                                        }
+                                    }
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         SectionLabel("RECEIVED & HISTORY")
-                                        Text("${historyEntries.count { it.status == "completed" }} received file(s) · ${historyEntries.size} history item(s)", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            if (historyEntries.isEmpty()) "No received files yet" else "${historyEntries.size} transfer(s) in history",
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     }
                                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)) {
                                         Text("View →", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -489,16 +541,41 @@ class MainActivity : ComponentActivity() {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { page = "home" }) { Text("← Home") }
                                 Spacer(Modifier.weight(1f))
-                                Text("SEND FILES", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                                SectionLabel("TRANSFER")
                             }
                             Text("Send files", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Choose files, then select a nearby LoBBY device.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                            Text("Choose files, pick a nearby LoBBY device, and monitor live throughput.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
 
-                            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AnimatedVisibility(
+                                visible = incomingTransfers.isNotEmpty(),
+                                enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
+                            ) {
+                                BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        SectionLabel("INCOMING TRANSFERS")
+                                        incomingTransfers.forEach { request ->
+                                            val receivedFraction = if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
+                                            Text(request.senderName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                            Text(request.files.joinToString(" · ") { it.name }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 2)
+                                            if (request.status != "pending") {
+                                                ExpressiveProgressBar(progress = receivedFraction, style = progressBarStyle)
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text(formatSpeed(request.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                                    Text("${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                }
+                                            }
+                                            if (request != incomingTransfers.last()) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                        }
+                                    }
+                                }
+                            }
+
+                            BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("FILES (${selectedFiles.size})", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                                        TextButton(onClick = { sendFilePicker.launch(arrayOf("*/*")) }, enabled = !sending) { Text("+ Add files") }
+                                        SectionLabel("FILES (${selectedFiles.size})")
+                                        OutlinedButton(onClick = { sendFilePicker.launch(arrayOf("*/*")) }, enabled = !sending, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) { Text("+ Add files", fontSize = 12.sp) }
                                     }
                                     if (selectedFiles.isEmpty()) {
                                         Text("No files selected. Add files here, or use Android's Share menu and choose LoBBY.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
@@ -511,15 +588,70 @@ class MainActivity : ComponentActivity() {
                                                 }
                                                 TextButton(enabled = !sending, onClick = { selectedFiles = selectedFiles.filterIndexed { i, _ -> i != index } }) { Text("Remove") }
                                             }
-                                            if (index != selectedFiles.lastIndex) HorizontalDivider(color = Color(0xFFE7ECE7))
+                                            if (index != selectedFiles.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                                         }
                                     }
                                 }
                             }
 
-                            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("SEND TO", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            AnimatedVisibility(
+                                visible = transferProgress != null,
+                                enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
+                            ) {
+                                transferProgress?.let { progress ->
+                                    val fraction = if (progress.error != null) {
+                                        if (progress.totalBytes > 0L) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
+                                    } else if (progress.finished) 1f else if (progress.totalBytes > 0L) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
+                                    BouncyCard(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                                SectionLabel("LIVE TRANSFER")
+                                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)) {
+                                                    Text("${(fraction * 100).toInt()}%", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp)
+                                                }
+                                            }
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(formatSpeed(progress.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 20.sp)
+                                                    Text("${formatFileSize(progress.transferredBytes)} / ${formatFileSize(progress.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                                }
+                                                val etaLabel = when {
+                                                    progress.error != null -> "Failed"
+                                                    progress.finished -> "Complete"
+                                                    progress.etaSeconds != null -> "${formatDuration(progress.etaSeconds)} left"
+                                                    progress.transferredBytes <= 0L -> "Starting…"
+                                                    else -> "Estimating…"
+                                                }
+                                                Text(etaLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                            }
+                                            ExpressiveProgressBar(progress = fraction, style = progressBarStyle)
+                                            if (progress.currentFile.isNotBlank() && !progress.finished) {
+                                                Text("Current file: ${progress.currentFile}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1)
+                                            }
+                                            progress.fileBytes.forEachIndexed { index, transferred ->
+                                                val item = selectedFiles.getOrNull(index) ?: return@forEachIndexed
+                                                val fileTotal = progress.fileTotalBytes.getOrNull(index) ?: item.size
+                                                val itemFraction = if (fileTotal > 0L) (transferred.toFloat() / fileTotal).coerceIn(0f, 1f) else 1f
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                        Text(item.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                                                        Text("${(itemFraction * 100).toInt()}% · ${formatFileSize(transferred)} / ${formatFileSize(fileTotal)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp)
+                                                    }
+                                                    ExpressiveProgressBar(progress = itemFraction, style = progressBarStyle)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    SectionLabel("SEND TO")
                                     if (nearbyDevices.isEmpty()) {
                                         Text("Searching for LoBBY devices… Turn on LoBBY on the receiving device.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                                     } else {
@@ -532,8 +664,9 @@ class MainActivity : ComponentActivity() {
                                                     transferStatus = "Ready to send to ${device.name.removePrefix("LoBBY-")}"
                                                 },
                                                 enabled = !sending,
-                                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                                                shape = RoundedCornerShape(16.dp),
+                                                selected = isSelected,
+                                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainer,
+                                                cornerRadius = 18.dp,
                                                 border = null,
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
@@ -576,7 +709,7 @@ class MainActivity : ComponentActivity() {
                                                 activePairingOperation = pairingOperation
                                             },
                                             modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(14.dp)
+                                            shape = CircleShape
                                         ) { Text(if (pairingInProgress) "Pairing…" else "Pair this device (optional)") }
                                         Text("Pairing saves this device as trusted for future automatic acceptance. You can send without pairing.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                     }
@@ -598,42 +731,10 @@ class MainActivity : ComponentActivity() {
                                             activeTransferOperation = transferOperation
                                         },
                                         modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp),
+                                        shape = CircleShape,
                                         contentPadding = PaddingValues(vertical = 14.dp)
                                     ) { Text(if (sending) "Sending…" else "Send ${selectedFiles.size} file(s)", fontWeight = FontWeight.SemiBold) }
-                                    transferProgress?.let { progress ->
-                                        val fraction = if (progress.error != null) {
-                                            if (progress.totalBytes > 0L) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
-                                        } else if (progress.finished) 1f else if (progress.totalBytes > 0L) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
-                                        WavyProgressBar(progress = fraction)
-                                        Text("${(fraction * 100).toInt()}% · ${formatFileSize(progress.transferredBytes)} / ${formatFileSize(progress.totalBytes)}", color = MaterialTheme.colorScheme.onSurface, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                                        if (progress.currentFile.isNotBlank() && !progress.finished) {
-                                            Text("Current file: ${progress.currentFile}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1)
-                                        }
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(formatSpeed(progress.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                                            val etaLabel = when {
-                                                progress.error != null -> "Failed"
-                                                progress.etaSeconds != null -> "${formatDuration(progress.etaSeconds)} left"
-                                                progress.transferredBytes <= 0L -> "Waiting to start"
-                                                else -> "Estimating ETA…"
-                                            }
-                                            Text(etaLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
-                                        }
-                                        progress.fileBytes.forEachIndexed { index, transferred ->
-                                            val item = selectedFiles.getOrNull(index) ?: return@forEachIndexed
-                                            val fileTotal = progress.fileTotalBytes.getOrNull(index) ?: item.size
-                                            val itemFraction = if (fileTotal > 0L) (transferred.toFloat() / fileTotal).coerceIn(0f, 1f) else 1f
-                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text(item.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                                                    Text("${(itemFraction * 100).toInt()}% · ${formatFileSize(transferred)} / ${formatFileSize(fileTotal)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp)
-                                                }
-                                                WavyProgressBar(progress = itemFraction)
-                                            }
-                                        }
-                                    }
-                                    if (sending) OutlinedButton(onClick = { transferOperation?.cancel(); transferStatus = "Cancelling transfer…" }, modifier = Modifier.fillMaxWidth()) { Text("Cancel transfer") }
+                                    if (sending) OutlinedButton(onClick = { transferOperation?.cancel(); transferStatus = "Cancelling transfer…" }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) { Text("Cancel transfer") }
                                     if (transferStatus.isNotBlank()) Text(transferStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                     selectedDevice?.let { target ->
                                         OutlinedButton(
@@ -643,7 +744,7 @@ class MainActivity : ComponentActivity() {
                                                 catch (_: Exception) { transferStatus = "No browser available to open this device" }
                                             },
                                             modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(13.dp)
+                                            shape = CircleShape
                                         ) { Text("Open this device in browser instead") }
                                     }
                                     Text("Both devices must be on the same local network. Native transfers use signed device identity, receiver approval and parallel HTTP chunk uploads. Browser sharing remains available separately.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
@@ -807,7 +908,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(13.dp)
                                 ) { Text(if (benchmarkRunning) "Benchmarking…" else "Run network + storage benchmark") }
-                                if (benchmarkRunning) WavyProgressBar(progress = 0.6f)
+                                if (benchmarkRunning) ExpressiveProgressBar(progress = 0.6f, style = progressBarStyle)
                                 Text(benchmarkStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                 benchmarkPeer?.let { result ->
                                     Text("Best measured median: %.1f MB/s · %d connection(s) · %d parallel file(s)".format(result.bestMedianMBps, result.optimalConnections, result.optimalParallelFiles), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -1007,13 +1108,95 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         Text("Stop sharing before changing storage or server settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
+
+                        SectionLabel("PROGRESS INDICATOR STYLE")
+                        BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("Transfer progress bar", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                ExpressiveProgressBar(progress = 0.68f, style = progressBarStyle)
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column {
+                                        ProgressBarStyle.values().forEachIndexed { index, option ->
+                                            val isSelected = progressBarStyle == option
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                                    .clickable {
+                                                        progressBarStyle = option
+                                                        prefs.edit().putString("progress_bar_style", option.name).apply()
+                                                    }
+                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        option.title,
+                                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                        fontSize = 14.sp
+                                                    )
+                                                    Text(
+                                                        option.subtitle,
+                                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                                if (isSelected) {
+                                                    Text("Active", color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                            if (index != ProgressBarStyle.values().lastIndex) {
+                                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        SectionLabel("HELP & ABOUT")
+                        BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(onClick = { page = "help" }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Help & loopback self-test")
+                                        Text("›", fontSize = 16.sp)
+                                    }
+                                }
+                                OutlinedButton(onClick = { page = "about" }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("About LoBBY & licenses")
+                                        Text("›", fontSize = 16.sp)
+                                    }
+                                }
+                            }
+                        }
                         }
 
                         if (currentPage == "inbox") {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 TextButton(onClick = { page = "home" }) { Text("← Home") }
                                 Spacer(Modifier.weight(1f))
-                                Text("RECEIVED", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                if (historyEntries.isNotEmpty()) {
+                                    TextButton(onClick = {
+                                        TransferHistoryStore.clear(this@MainActivity)
+                                        historyEntries = emptyList()
+                                        hasUnseenHistory = false
+                                    }) {
+                                        Icon(PhosphorIcons.Bold.Trash, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text("Clear history")
+                                    }
+                                } else {
+                                    Text("RECEIVED", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                }
                             }
                             Text("Received & transfer history", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             Text("Completed files are saved in your configured shared folder.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
@@ -1071,7 +1254,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     } else {
-                        InfoPage(currentPage, Modifier.fillMaxSize().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 136.dp))
+                        InfoPage(
+                            page = currentPage,
+                            onBackToSettings = { page = "settings" },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                     }
 
@@ -1349,7 +1536,7 @@ private fun formatFileSize(size: Long): String {
 }
 
 @Composable
-private fun InfoPage(page: String, modifier: Modifier = Modifier) {
+private fun InfoPage(page: String, onBackToSettings: () -> Unit, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var loopbackState by remember { mutableStateOf(LoopbackSelfTest.State()) }
     var loopbackCopied by remember { mutableStateOf(false) }
@@ -1358,7 +1545,18 @@ private fun InfoPage(page: String, modifier: Modifier = Modifier) {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) { }
     }
 
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(
+        modifier
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 140.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBackToSettings) { Text("← Settings") }
+            Spacer(Modifier.weight(1f))
+            SectionLabel(if (page == "help") "HELP" else "ABOUT")
+        }
         Text("LoBBY", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         Text(if (page == "help") "Help & troubleshooting" else "About LoBBY", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp)) {

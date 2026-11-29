@@ -327,12 +327,7 @@ internal fun BouncyCard(
     }
 }
 
-internal enum class ProgressBarStyle(val title: String, val subtitle: String) {
-    WORMY_LINE("Wormy line", "Expressive animated wave"),
-    SMOOTH_PILL("Smooth pill", "Rounded solid capsule"),
-    SEGMENTED("Segmented", "Crisp stepped blocks"),
-    PULSE_TRACK("Pulse glow", "Track with active beacon")
-}
+internal typealias ProgressBarStyle = app.localbridge.shared.ProgressBarStyle
 
 @Composable
 internal fun ExpressiveProgressBar(

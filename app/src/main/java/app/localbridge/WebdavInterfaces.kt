@@ -3,10 +3,7 @@ package app.localbridge
 import android.content.Context
 import org.json.JSONArray
 
-internal data class WebdavInterfaceInfo(
-    val id: String,
-    val name: String
-)
+internal typealias WebdavInterfaceInfo = app.localbridge.shared.WebdavInterfaceInfo
 
 internal object WebdavInterfaces {
     private const val PREFS = "localbridge"

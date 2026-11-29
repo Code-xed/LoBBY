@@ -3,11 +3,7 @@ package app.localbridge
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class TransferFileInfo(
-    val name: String,
-    val size: Long,
-    val mimeType: String
-)
+internal typealias TransferFileInfo = app.localbridge.shared.TransferFileInfo
 
 internal data class IncomingTransferInfo(
     val id: String,
@@ -35,13 +31,4 @@ internal data class IncomingTransferInfo(
     }
 }
 
-internal data class TransferHistoryEntry(
-    val id: String,
-    val name: String,
-    val sender: String,
-    val size: Long,
-    val mimeType: String,
-    val timestamp: Long,
-    val status: String,
-    val uri: String = ""
-)
+internal typealias TransferHistoryEntry = app.localbridge.shared.TransferHistoryEntry

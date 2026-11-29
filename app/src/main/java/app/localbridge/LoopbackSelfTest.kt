@@ -101,20 +101,23 @@ internal object LoopbackSelfTest {
                 if (!pairOutcome.first) throw IOException("Pairing failed: ${pairOutcome.second}")
                 log("✓ Pairing verified (code ${codeRef.get()})")
 
-                log("3/5 Creating 1.5 MiB test payload at ${sourceFile.name} (2 chunks @ 1 MiB)…")
+                log("3/5 Creating 2 test payloads (1.5 MiB + 256 KiB)…")
                 val payloadSize = (1.5 * 1024 * 1024).toInt()
                 val expectedBytes = ByteArray(payloadSize) { ((it * 37 + 13) and 0xff).toByte() }
                 sourceFile.writeBytes(expectedBytes)
-                log("✓ Payload created (${sourceFile.length()} bytes)")
+                val secondFile = File(rootDir, "loopback-second.bin")
+                val secondBytes = ByteArray(256 * 1024) { ((it * 19 + 7) and 0xff).toByte() }
+                secondFile.writeBytes(secondBytes)
+                log("✓ Payloads created (${sourceFile.length() + secondFile.length()} bytes)")
 
-                log("4/5 POST /api/lobby/v1/transfers/request -> starting encrypted chunked transfer…")
+                log("4/5 POST /api/lobby/v1/transfers/request -> starting multi-file encrypted transfer…")
                 val transferDone = CountDownLatch(1)
                 val finalProgress = AtomicReference<TransferProgress?>(null)
                 var lastLoggedStatus = ""
                 val tuning = TransferTuning(
-                    maxParallelFiles = 1,
+                    maxParallelFiles = 2,
                     connectionsPerFile = 2,
-                    maxConnections = 2,
+                    maxConnections = 4,
                     chunkSizeMiB = 1,
                     bufferKiB = 256,
                     adaptive = false,
@@ -122,7 +125,10 @@ internal object LoopbackSelfTest {
                 )
                 val transferOp = client.startTransfer(
                     device = device,
-                    files = listOf(TransferPayload(Uri.fromFile(sourceFile), sourceFile.name, "application/octet-stream", sourceFile.length())),
+                    files = listOf(
+                        TransferPayload(Uri.fromFile(sourceFile), sourceFile.name, "application/octet-stream", sourceFile.length()),
+                        TransferPayload(Uri.fromFile(secondFile), secondFile.name, "application/octet-stream", secondFile.length())
+                    ),
                     tuningInput = tuning
                 ) { progress ->
                     val statusLine = "${progress.status} (${progress.transferredBytes}/${progress.totalBytes} B)"
@@ -177,7 +183,11 @@ internal object LoopbackSelfTest {
                 if (!receivedFile.readBytes().contentEquals(expectedBytes)) {
                     throw IOException("Received file content mismatch (byte-for-byte check failed)")
                 }
-                log("✓ Encrypted transfer & byte-for-byte check passed (${receivedFile.length()} bytes)")
+                val receivedSecond = File(receiveDir, secondFile.name)
+                if (!receivedSecond.isFile || !receivedSecond.readBytes().contentEquals(secondBytes)) {
+                    throw IOException("Second received file content mismatch")
+                }
+                log("✓ Multi-file encrypted transfer & byte-for-byte check passed (${receivedFile.length() + receivedSecond.length()} bytes)")
 
                 log("5/5 PUT /api/lobby/v1/benchmark/… (4 MiB) + DELETE cleanup…")
                 client.probeBenchmarkChunk(device)

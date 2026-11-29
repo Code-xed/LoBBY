@@ -671,7 +671,9 @@ class MainActivity : ComponentActivity() {
                                                 Text(etaLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                             }
                                             ExpressiveProgressBar(progress = fraction, style = progressBarStyle)
-                                            if (progress.currentFile.isNotBlank() && !progress.finished) {
+                                            if (progress.error != null) {
+                                                Text(progress.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                            } else if (progress.currentFile.isNotBlank() && !progress.finished) {
                                                 Text("Current file: ${progress.currentFile}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1)
                                             }
                                             progress.fileBytes.forEachIndexed { index, transferred ->

@@ -371,19 +371,20 @@ internal class NativeTransferClient(context: Context) {
                 throw error
             }
         }
-        val pfd = context.contentResolver.openFileDescriptor(item.uri, "r")
-            ?: throw IOException("Cannot open ${item.name}")
+        val pfd = try { context.contentResolver.openFileDescriptor(item.uri, "r") } catch (_: Exception) { null }
         var seekable = false
-        try {
-            val channel = FileInputStream(pfd.fileDescriptor).channel
-            channel.position(0L)
-            if (item.size > 0) channel.position(minOf(1L, item.size - 1L))
-            channel.position(0L)
-            seekable = true
-        } catch (_: Exception) {
-            seekable = false
-        } finally {
-            try { pfd.close() } catch (_: Exception) { }
+        if (pfd != null) {
+            try {
+                val channel = FileInputStream(pfd.fileDescriptor).channel
+                channel.position(0L)
+                if (item.size > 0) channel.position(minOf(1L, item.size - 1L))
+                channel.position(0L)
+                seekable = true
+            } catch (_: Exception) {
+                seekable = false
+            } finally {
+                try { pfd.close() } catch (_: Exception) { }
+            }
         }
         if (seekable) return PreparedFile(item, item.size, null)
 

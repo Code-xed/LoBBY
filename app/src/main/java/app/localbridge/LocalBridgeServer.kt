@@ -107,7 +107,8 @@ class LocalBridgeServer(
         val finalizing: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false),
         @Volatile var speedBytesPerSecond: Double = 0.0,
         @Volatile var lastSpeedBytes: Long = 0L,
-        @Volatile var lastSpeedAtNanos: Long = System.nanoTime()
+        @Volatile var lastSpeedAtNanos: Long = System.nanoTime(),
+        @Volatile var lastPersistAtNanos: Long = 0L
     )
 
     init {
@@ -652,13 +653,18 @@ class LocalBridgeServer(
     private fun allocateTransferFiles(transfer: IncomingTransfer) {
         val folder = incomingSessionFolder(transfer.info.id)
         if (!folder.exists() && !folder.mkdirs()) throw IllegalStateException("Cannot create temporary transfer folder")
+        val targetFolder = sharedFileRoot?.takeIf { (it.exists() || it.mkdirs()) && it.canWrite() } ?: folder
         val needed = transfer.info.totalBytes
         val safetyReserve = 32L * 1024L * 1024L
-        if (needed > (folder.usableSpace - safetyReserve).coerceAtLeast(0L)) {
-            throw IllegalStateException("Not enough free temporary storage for this transfer")
+        if (needed > (targetFolder.usableSpace - safetyReserve).coerceAtLeast(0L)) {
+            throw IllegalStateException("Not enough free storage for this transfer")
         }
         val allocated = transfer.info.files.mapIndexed { index, meta ->
-            val temp = File(folder, "file-$index.part")
+            val temp = if (targetFolder == sharedFileRoot) {
+                File(targetFolder, ".lobby-${transfer.info.id}-$index.part")
+            } else {
+                File(targetFolder, "file-$index.part")
+            }
             if (!temp.exists() || temp.length() != meta.size) {
                 java.io.RandomAccessFile(temp, "rw").use { it.setLength(meta.size) }
             }
@@ -715,7 +721,11 @@ class LocalBridgeServer(
             if (file.completedChunks.add(chunkIndex)) transfer.completedBytes.addAndGet(expectedLength)
             updateReceiveSpeed(transfer)
             transfer.state = "receiving"
-            persistIncomingTransfer(transfer)
+            val nowNanos = System.nanoTime()
+            if (nowNanos - transfer.lastPersistAtNanos >= 1_000_000_000L) {
+                transfer.lastPersistAtNanos = nowNanos
+                persistIncomingTransfer(transfer)
+            }
             onTransferChanged?.invoke()
             return jsonResponse(JSONObject().put("status", "receiving").put("receivedBytes", transfer.completedBytes.get()).put("totalBytes", transfer.info.totalBytes))
         } catch (error: Exception) {
@@ -802,11 +812,15 @@ class LocalBridgeServer(
                 if (fileRoot != null) {
                     if (!fileRoot.exists() && !fileRoot.mkdirs()) throw IllegalStateException("Shared folder is unavailable")
                     val staging = File(fileRoot, ".lobby-${transfer.info.id}-$index.part")
-                    if (staging.exists() && !staging.delete()) throw IllegalStateException("Could not clear previous staging file")
-                    java.io.FileInputStream(incoming.temp).use { input ->
-                        java.io.FileOutputStream(staging).use { output ->
-                            input.copyTo(output, 1024 * 1024)
-                            output.fd.sync()
+                    if (incoming.temp.canonicalFile != staging.canonicalFile) {
+                        if (staging.exists() && !staging.delete()) throw IllegalStateException("Could not clear previous staging file")
+                        if (!incoming.temp.renameTo(staging)) {
+                            java.io.FileInputStream(incoming.temp).use { input ->
+                                java.io.FileOutputStream(staging).use { output ->
+                                    input.copyTo(output, 1024 * 1024)
+                                    output.fd.sync()
+                                }
+                            }
                         }
                     }
                     prepared += PreparedDestination(finalName, stagingFile = staging)

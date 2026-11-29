@@ -162,6 +162,9 @@ class MainActivity : ComponentActivity() {
                 var folderDialog by remember { mutableStateOf(false) }
                 var browserFolder by remember { mutableStateOf(File(prefs.getString("file_root", "/storage/emulated/0") ?: "/storage/emulated/0")) }
                 var qrDialog by remember { mutableStateOf(false) }
+                var webviewDialog by remember { mutableStateOf(false) }
+                val webdavInterfaces = remember { WebdavInterfaces.loadInterfaces(this@MainActivity) }
+                var selectedWebdavInterface by remember { mutableStateOf(WebdavInterfaces.selectedInterfaceId(this@MainActivity)) }
                 var nearbyDevices by remember { mutableStateOf<List<LobbyDiscovery.Device>>(emptyList()) }
 
                 androidx.compose.runtime.DisposableEffect(Unit) {
@@ -1329,6 +1332,69 @@ class MainActivity : ComponentActivity() {
                                 }
                                 OutlinedTextField(value = sharePath, onValueChange = { sharePath = it }, enabled = !running, singleLine = true, label = { Text("Share URL path") }, supportingText = { Text("Example: /files") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                Text("WebDAV UI interface", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text("Select which bundled WebDAV web interface is served and previewed in WebView.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                if (webdavInterfaces.isNotEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.fillMaxWidth()) {
+                                            webdavInterfaces.forEachIndexed { index, option ->
+                                                val isSelected = selectedWebdavInterface == option.id
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                                                        .clickable {
+                                                            selectedWebdavInterface = option.id
+                                                            WebdavInterfaces.saveSelectedInterface(this@MainActivity, option.id)
+                                                            server?.updateSelectedInterface(option.id)
+                                                        }
+                                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(
+                                                            option.name,
+                                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                            fontSize = 14.sp
+                                                        )
+                                                        Text(
+                                                            option.id,
+                                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            fontFamily = JetBrainsMonoFamily,
+                                                            fontSize = 11.sp
+                                                        )
+                                                    }
+                                                    if (isSelected) {
+                                                        Text("Active", color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                                    }
+                                                }
+                                                if (index != webdavInterfaces.lastIndex) {
+                                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Text("No bundled interfaces found in interfaces.json; using fallback.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { webviewDialog = true },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = CircleShape
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Open WebDAV UI in WebView")
+                                        Text("›", fontSize = 16.sp)
+                                    }
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                                 Text("Pluggable website", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                                     Text(
@@ -1534,6 +1600,52 @@ class MainActivity : ComponentActivity() {
                             },
                             dismissButton = { TextButton(onClick = { renamePeer = null }) { Text("Cancel") } }
                         )
+                    }
+                    if (webviewDialog) {
+                        val targetUrl = if (running) {
+                            "http://127.0.0.1:8765/"
+                        } else {
+                            "file:///android_asset/webdav/$selectedWebdavInterface/index.html"
+                        }
+                        Dialog(
+                            onDismissRequest = { webviewDialog = false },
+                            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                        ) {
+                            Surface(
+                                modifier = Modifier.fillMaxSize().padding(12.dp),
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow
+                            ) {
+                                Column(Modifier.fillMaxSize()) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("WebDAV UI · $selectedWebdavInterface", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                                            Text(if (running) "Connected to local server" else "Offline asset preview", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        TextButton(onClick = { webviewDialog = false }) { Text("Close") }
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                                    androidx.compose.ui.viewinterop.AndroidView(
+                                        factory = { ctx ->
+                                            android.webkit.WebView(ctx).apply {
+                                                settings.javaScriptEnabled = true
+                                                settings.domStorageEnabled = true
+                                                settings.allowFileAccess = true
+                                                settings.allowFileAccessFromFileURLs = true
+                                                settings.allowUniversalAccessFromFileURLs = true
+                                                webViewClient = android.webkit.WebViewClient()
+                                                loadUrl(targetUrl)
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
                     }
                     if (qrDialog && url != null) {
                         val bitmap = remember(url) { createQrBitmap(url!!) }

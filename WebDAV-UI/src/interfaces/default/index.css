@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --canvas: 244 246 248; --panel: 255 255 255; --sunken: 235 239 243; --line: 220 226 232;
+  --ink: 20 32 43; --muted: 98 113 128; --accent: 15 118 110; --on-accent: 255 255 255; --danger: 190 49 49;
+  --t-folder: 180 120 8; --t-image: 2 128 190; --t-video: 126 58 214; --t-audio: 202 40 110;
+  --t-document: 71 85 105; --t-archive: 175 82 10; --t-code: 21 140 70; --t-other: 98 113 128;
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  --canvas: 13 21 33; --panel: 22 34 52; --sunken: 30 44 66; --line: 42 59 82;
+  --ink: 238 243 248; --muted: 148 163 184; --accent: 139 213 202; --on-accent: 16 32 42; --danger: 244 120 120;
+  --t-folder: 245 197 66; --t-image: 125 190 245; --t-video: 196 148 250; --t-audio: 244 143 190;
+  --t-document: 168 181 199; --t-archive: 240 160 100; --t-code: 130 214 160; --t-other: 148 163 184;
+  color-scheme: dark;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0; background: rgb(var(--canvas)); color: rgb(var(--ink));
+  font-size: 15px; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; }
+
+.pt-safe { padding-top: env(safe-area-inset-top, 0px); }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.px-safe { padding-left: max(1rem, env(safe-area-inset-left, 0px)); padding-right: max(1rem, env(safe-area-inset-right, 0px)); }
+.bottom-safe { bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem); }
+.no-callout { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+.tone { background: rgb(var(--tone) / .14); color: rgb(var(--tone)); }
+.tone-folder { --tone: var(--t-folder); } .tone-image { --tone: var(--t-image); }
+.tone-video { --tone: var(--t-video); } .tone-audio { --tone: var(--t-audio); }
+.tone-document { --tone: var(--t-document); } .tone-archive { --tone: var(--t-archive); }
+.tone-code { --tone: var(--t-code); } .tone-other { --tone: var(--t-other); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

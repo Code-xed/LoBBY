@@ -47,7 +47,7 @@ class LocalBridgeServer(
     private val sharedRoot: DocumentFile? = sharedTreeUri?.let { DocumentFile.fromTreeUri(context, it) }
         ?: DocumentFile.fromFile(sharedFileRoot ?: defaultSharedFolder)
     private val websiteRoot = websiteTreeUri?.let { DocumentFile.fromTreeUri(context, it) }
-    private val fallbackHtml = context.assets.open("index.html").bufferedReader().use { it.readText() }
+    @Volatile private var selectedWebdavInterface: String = WebdavInterfaces.selectedInterfaceId(context)
     private val pendingPairs = ConcurrentHashMap<String, PendingPair>()
     private val incomingTransfers = ConcurrentHashMap<String, IncomingTransfer>()
     private val activeBrowserUploads = ConcurrentHashMap<String, IncomingTransferInfo>()
@@ -1385,14 +1385,38 @@ class LocalBridgeServer(
         return if (doc.delete()) newFixedLengthResponse(Response.Status.NO_CONTENT, "text/plain", "") else text(Response.Status.INTERNAL_ERROR, "Could not delete")
     }
 
+    fun updateSelectedInterface(interfaceId: String) {
+        selectedWebdavInterface = interfaceId.ifBlank { "default" }
+    }
+
+    private fun openAssetStream(interfaceId: String, relativePath: String): InputStream? {
+        val assetPath = "webdav/$interfaceId/$relativePath"
+        return try {
+            context.assets.open(assetPath)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun serveWebsite(rawPath: String): Response {
         val root = websiteRoot?.takeIf { it.exists() && it.isDirectory }
         if (root == null) {
-            if (rawPath == "/" || rawPath == "/index.html") {
-                val html = fallbackHtml.replace("__SHARE_PATH__", sharePath)
-                return newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)
+            val relative = rawPath.removePrefix("/").ifBlank { "index.html" }
+            val segments = decodedSegments(relative)
+            val cleanRelative = if (segments.isEmpty()) "index.html" else segments.joinToString("/")
+            val activeInterface = selectedWebdavInterface
+            val stream = openAssetStream(activeInterface, cleanRelative)
+                ?: (if (activeInterface != "default") openAssetStream("default", cleanRelative) else null)
+                ?: (if (!cleanRelative.contains('.')) openAssetStream(activeInterface, "index.html") ?: openAssetStream("default", "index.html") else null)
+                ?: return text(Response.Status.NOT_FOUND, "Not found")
+            val resolvedName = if (!cleanRelative.contains('.') && openAssetStream(activeInterface, cleanRelative) == null) "index.html" else cleanRelative
+            val mime = mimeType(resolvedName)
+            return if (resolvedName.endsWith(".html", ignoreCase = true)) {
+                val html = stream.bufferedReader().use { it.readText() }.replace("__SHARE_PATH__", sharePath)
+                newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)
+            } else {
+                newChunkedResponse(Response.Status.OK, mime, stream)
             }
-            return text(Response.Status.NOT_FOUND, "Not found")
         }
         val relative = rawPath.removePrefix("/").ifBlank { "index.html" }
         val segments = decodedSegments(relative)
@@ -1414,7 +1438,18 @@ class LocalBridgeServer(
 
     private fun mimeType(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()
-        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        return when (ext) {
+            "html", "htm" -> "text/html; charset=utf-8"
+            "js", "mjs" -> "application/javascript; charset=utf-8"
+            "css" -> "text/css; charset=utf-8"
+            "json" -> "application/json; charset=utf-8"
+            "svg" -> "image/svg+xml"
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            "woff2" -> "font/woff2"
+            else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        }
     }
 
     private fun text(status: Response.Status, message: String): Response = newFixedLengthResponse(status, "text/plain; charset=utf-8", message)

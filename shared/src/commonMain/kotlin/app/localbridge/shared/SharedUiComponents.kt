@@ -61,10 +61,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -122,29 +120,12 @@ private val ExpressiveShapes = Shapes(
     extraLarge = RoundedCornerShape(32.dp)
 )
 
-@OptIn(ExperimentalTextApi::class)
 @Composable
 fun ManropeFamily(): FontFamily = FontFamily(
-    Font(
-        resource = Res.font.manrope_wght,
-        weight = FontWeight.Normal,
-        variationSettings = FontVariation.Settings(FontVariation.weight(400))
-    ),
-    Font(
-        resource = Res.font.manrope_wght,
-        weight = FontWeight.Medium,
-        variationSettings = FontVariation.Settings(FontVariation.weight(500))
-    ),
-    Font(
-        resource = Res.font.manrope_wght,
-        weight = FontWeight.SemiBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(600))
-    ),
-    Font(
-        resource = Res.font.manrope_wght,
-        weight = FontWeight.Bold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(700))
-    )
+    Font(resource = Res.font.manrope_wght, weight = FontWeight.Normal),
+    Font(resource = Res.font.manrope_wght, weight = FontWeight.Medium),
+    Font(resource = Res.font.manrope_wght, weight = FontWeight.SemiBold),
+    Font(resource = Res.font.manrope_wght, weight = FontWeight.Bold)
 )
 
 @Composable

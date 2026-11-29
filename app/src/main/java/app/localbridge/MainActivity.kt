@@ -1120,6 +1120,7 @@ private fun formatFileSize(size: Long): String {
 private fun InfoPage(page: String, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var loopbackState by remember { mutableStateOf(LoopbackSelfTest.State()) }
+    var loopbackCopied by remember { mutableStateOf(false) }
 
     fun openLink(url: String) {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) { }
@@ -1180,7 +1181,10 @@ private fun InfoPage(page: String, modifier: Modifier = Modifier) {
                         fontSize = 13.sp
                     )
                     Button(
-                        onClick = { LoopbackSelfTest.run(context) { loopbackState = it } },
+                        onClick = {
+                            loopbackCopied = false
+                            LoopbackSelfTest.run(context) { loopbackState = it }
+                        },
                         enabled = !loopbackState.running,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp)
@@ -1188,14 +1192,33 @@ private fun InfoPage(page: String, modifier: Modifier = Modifier) {
                         Text(if (loopbackState.running) "Running loopback test…" else "Run loopback test")
                     }
                     if (loopbackState.steps.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            loopbackState.steps.forEach { step ->
-                                val stepColor = when {
-                                    step.startsWith("✗") -> Color(0xFFB3261E)
-                                    step.startsWith("✓") -> LobbyGreen
-                                    else -> LobbyInk
+                        OutlinedButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("LoBBY loopback logs", loopbackState.steps.joinToString("\n")))
+                                loopbackCopied = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(if (loopbackCopied) "Logs copied to clipboard" else "Copy logs")
+                        }
+                        Surface(
+                            color = Color(0xFFF0F4F0),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    loopbackState.steps.forEach { step ->
+                                        val stepColor = when {
+                                            step.contains("✗") -> Color(0xFFB3261E)
+                                            step.contains("✓") -> LobbyGreen
+                                            else -> LobbyInk
+                                        }
+                                        Text(step, fontSize = 11.sp, color = stepColor)
+                                    }
                                 }
-                                Text(step, fontSize = 12.sp, color = stepColor)
                             }
                         }
                     }

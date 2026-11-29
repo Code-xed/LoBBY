@@ -37,7 +37,8 @@ class LocalBridgeServer(
     selectedFileRoot: File? = null,
     private val onTransferChanged: (() -> Unit)? = null,
     port: Int = 8765,
-    private val recordHistory: Boolean = true
+    private val recordHistory: Boolean = true,
+    private val suppressNotifications: Boolean = false
 ) : NanoHTTPD("0.0.0.0", port) {
 
     private val sharePath = normalizePath(sharePathInput)
@@ -422,6 +423,12 @@ class LocalBridgeServer(
         }
     }
 
+    private fun notify(id: Int, title: String, text: String, transferId: String? = null, openInbox: Boolean = transferId != null) {
+        if (!suppressNotifications) {
+            LobbyNotifications.show(context, id, title, text, transferId, openInbox)
+        }
+    }
+
     private fun ownIdentity(): LobbyIdentity.Identity = LobbyIdentity.get(context)
 
     private fun identityResponse(): Response {
@@ -476,7 +483,7 @@ class LocalBridgeServer(
         val request = PendingPair(nonce, peerId, body.optString("name", "LoBBY device"), publicKey, code, System.currentTimeMillis())
         pendingPairs[nonce] = request
         onTransferChanged?.invoke()
-        LobbyNotifications.show(context, nonce.hashCode(), "LoBBY pairing request", "${request.peerName} · verification code ${request.code}", openInbox = false)
+        notify(nonce.hashCode(), "LoBBY pairing request", "${request.peerName} · verification code ${request.code}", openInbox = false)
         return jsonResponse(JSONObject().put("status", "pending").put("nonce", nonce).put("code", code).put("identity", identityJson(own))).apply {
             addHeader("Connection", "close")
         }
@@ -560,7 +567,7 @@ class LocalBridgeServer(
             try {
                 allocateTransferFiles(transfer)
                 persistIncomingTransfer(transfer)
-                LobbyNotifications.show(context, transferId.hashCode(), "Receiving LoBBY files", "$senderName: ${files.size} file(s) · ${formatBytes(total)}", transferId, openInbox = false)
+                notify(transferId.hashCode(), "Receiving LoBBY files", "$senderName: ${files.size} file(s) · ${formatBytes(total)}", transferId, openInbox = false)
             } catch (e: Exception) {
                 transfer.state = "failed"
                 appendHistory(transfer, "failed", null)
@@ -571,7 +578,7 @@ class LocalBridgeServer(
             }
         } else {
             persistIncomingTransfer(transfer)
-            LobbyNotifications.show(context, transferId.hashCode(), "Incoming LoBBY transfer", "$senderName: ${files.size} file(s) · ${formatBytes(total)}", transferId, openInbox = false)
+            notify(transferId.hashCode(), "Incoming LoBBY transfer", "$senderName: ${files.size} file(s) · ${formatBytes(total)}", transferId, openInbox = false)
         }
         onTransferChanged?.invoke()
         return jsonResponse(JSONObject().put("transferId", transferId).put("status", transfer.state)).apply {
@@ -594,7 +601,7 @@ class LocalBridgeServer(
             allocateTransferFiles(transfer)
             transfer.state = "accepted"
             persistIncomingTransfer(transfer)
-            LobbyNotifications.show(context, transfer.info.id.hashCode(), "LoBBY transfer accepted", "Receiving ${transfer.info.files.size} file(s) from ${transfer.info.senderName}", transfer.info.id, openInbox = false)
+            notify(transfer.info.id.hashCode(), "LoBBY transfer accepted", "Receiving ${transfer.info.files.size} file(s) from ${transfer.info.senderName}", transfer.info.id, openInbox = false)
             onTransferChanged?.invoke()
             "accepted"
         } catch (error: Exception) {
@@ -778,7 +785,7 @@ class LocalBridgeServer(
             transfer.state = "completed"
             appendHistory(transfer, "completed", destinations)
             incomingSessionFolder(id).deleteRecursively()
-            LobbyNotifications.show(context, id.hashCode(), "LoBBY transfer complete", "Received ${transfer.info.files.size} file(s) from ${transfer.info.senderName}", id)
+            notify(id.hashCode(), "LoBBY transfer complete", "Received ${transfer.info.files.size} file(s) from ${transfer.info.senderName}", id)
             onTransferChanged?.invoke()
             jsonResponse(JSONObject().put("status", "completed")).apply {
                 addHeader("Connection", "close")
@@ -1207,7 +1214,7 @@ class LocalBridgeServer(
         TransferHistoryStore.add(context, TransferHistoryEntry(
             id, name, "Browser / local network", size, mime, System.currentTimeMillis(), "completed", uri.toString()
         ))
-        LobbyNotifications.show(context, id.hashCode(), "LoBBY file received", "$name · ${formatBytes(size)}", id)
+        notify(id.hashCode(), "LoBBY file received", "$name · ${formatBytes(size)}", id)
         onTransferChanged?.invoke()
     }
 

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import app.localbridge.shared.*
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.adamglin.PhosphorIcons
@@ -359,19 +360,19 @@ class MainActivity : ComponentActivity() {
                                             }
                                         } else {
                                             val receivedFraction = if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
-                                            Text("${request.status.replaceFirstChar { it.uppercase() }} · ${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}", color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                            Text("${request.status.replaceFirstChar { it.uppercase() }} · ${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}", color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily(), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                             ExpressiveProgressBar(progress = receivedFraction, style = progressBarStyle)
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text(formatSpeed(request.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                                Text(request.etaSeconds?.let { "${formatDuration(it)} left" } ?: "Calculating ETA…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                Text(formatSpeed(request.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily(), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                Text(request.etaSeconds?.let { "${formatDuration(it)} left" } ?: "Calculating ETA…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                             }
                                             request.files.forEachIndexed { fileIndex, file ->
                                                 val fileReceived = request.fileReceivedBytes.getOrNull(fileIndex) ?: 0L
                                                 val fileFraction = if (file.size > 0L) (fileReceived.toFloat() / file.size).coerceIn(0f, 1f) else if (request.status == "receiving") 0f else 1f
                                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                        Text(file.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
-                                                        Text("${(fileFraction * 100).toInt()}% · ${formatFileSize(fileReceived)} / ${formatFileSize(file.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                                                        Text(file.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily(), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
+                                                        Text("${(fileFraction * 100).toInt()}% · ${formatFileSize(fileReceived)} / ${formatFileSize(file.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 10.sp, fontWeight = FontWeight.Medium)
                                                     }
                                                     ExpressiveProgressBar(progress = fileFraction, style = progressBarStyle)
                                                 }
@@ -418,7 +419,7 @@ class MainActivity : ComponentActivity() {
                                                         }
                                                         .padding(horizontal = 14.dp, vertical = 11.dp),
                                                     color = MaterialTheme.colorScheme.primary,
-                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontFamily = JetBrainsMonoFamily(),
                                                     fontWeight = FontWeight.Normal,
                                                     textDecoration = TextDecoration.Underline
                                                 )
@@ -530,7 +531,7 @@ class MainActivity : ComponentActivity() {
                                                 DeviceAvatar(name = device.name, trusted = isTrusted)
                                                 Column(Modifier.weight(1f)) {
                                                     Text(device.name.removePrefix("LoBBY-"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                                    Text("${if (isTrusted) "Trusted · " else ""}${device.host}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp)
+                                                    Text("${if (isTrusted) "Trusted · " else ""}${device.host}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Normal, fontSize = 12.sp)
                                                 }
                                                 Text("Send →", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                             }
@@ -602,12 +603,12 @@ class MainActivity : ComponentActivity() {
                                         incomingTransfers.forEach { request ->
                                             val receivedFraction = if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
                                             Text(request.senderName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                            Text(request.files.joinToString(" · ") { it.name }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 2)
+                                            Text(request.files.joinToString(" · ") { it.name }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 2)
                                             if (request.status != "pending") {
                                                 ExpressiveProgressBar(progress = receivedFraction, style = progressBarStyle)
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text(formatSpeed(request.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                                    Text("${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                    Text(formatSpeed(request.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily(), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                                    Text("${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                                 }
                                             }
                                             if (request != incomingTransfers.last()) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
@@ -628,8 +629,8 @@ class MainActivity : ComponentActivity() {
                                         selectedFiles.forEachIndexed { index, item ->
                                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f)) {
-                                                    Text(item.name, color = MaterialTheme.colorScheme.onSurface, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, maxLines = 2)
-                                                    Text("${formatFileSize(item.size)} · ${item.mimeType}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp)
+                                                    Text(item.name, color = MaterialTheme.colorScheme.onSurface, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, maxLines = 2)
+                                                    Text("${formatFileSize(item.size)} · ${item.mimeType}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp)
                                                 }
                                                 TextButton(enabled = !sending, onClick = { selectedFiles = selectedFiles.filterIndexed { i, _ -> i != index } }) { Text("Remove") }
                                             }
@@ -656,13 +657,13 @@ class MainActivity : ComponentActivity() {
                                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                                                 SectionLabel("LIVE TRANSFER")
                                                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)) {
-                                                    Text("${(fraction * 100).toInt()}%", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp)
+                                                    Text("${(fraction * 100).toInt()}%", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp)
                                                 }
                                             }
                                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
                                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                    Text(formatSpeed(progress.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 20.sp)
-                                                    Text("${formatFileSize(progress.transferredBytes)} / ${formatFileSize(progress.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                                    Text(formatSpeed(progress.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 20.sp)
+                                                    Text("${formatFileSize(progress.transferredBytes)} / ${formatFileSize(progress.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                                 }
                                                 val etaLabel = when {
                                                     progress.error != null -> "Failed"
@@ -671,13 +672,13 @@ class MainActivity : ComponentActivity() {
                                                     progress.transferredBytes <= 0L -> "Starting…"
                                                     else -> "Estimating…"
                                                 }
-                                                Text(etaLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                                                Text(etaLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                             }
                                             ExpressiveProgressBar(progress = fraction, style = progressBarStyle)
                                             if (progress.error != null) {
                                                 Text(progress.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                             } else if (progress.currentFile.isNotBlank() && !progress.finished) {
-                                                Text("Current file: ${progress.currentFile}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1)
+                                                Text("Current file: ${progress.currentFile}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1)
                                             }
                                             progress.fileBytes.forEachIndexed { index, transferred ->
                                                 val item = selectedFiles.getOrNull(index) ?: return@forEachIndexed
@@ -685,8 +686,8 @@ class MainActivity : ComponentActivity() {
                                                 val itemFraction = if (fileTotal > 0L) (transferred.toFloat() / fileTotal).coerceIn(0f, 1f) else 1f
                                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                        Text(item.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                                                        Text("${(itemFraction * 100).toInt()}% · ${formatFileSize(transferred)} / ${formatFileSize(fileTotal)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp)
+                                                        Text(item.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                                                        Text("${(itemFraction * 100).toInt()}% · ${formatFileSize(transferred)} / ${formatFileSize(fileTotal)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp)
                                                     }
                                                     ExpressiveProgressBar(progress = itemFraction, style = progressBarStyle)
                                                 }
@@ -721,7 +722,7 @@ class MainActivity : ComponentActivity() {
                                                     DeviceAvatar(name = device.name, trusted = isTrusted)
                                                     Column(Modifier.weight(1f)) {
                                                         Text(device.name.removePrefix("LoBBY-"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                                        Text("${device.host}:${device.port}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Normal, fontSize = 11.sp)
+                                                        Text("${device.host}:${device.port}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Normal, fontSize = 11.sp)
                                                         Text(if (isTrusted) "Paired · Trusted" else "Not paired yet", color = if (isTrusted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                                                     }
                                                     Text(if (isSelected) "Selected ✓" else "Select", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -849,8 +850,8 @@ class MainActivity : ComponentActivity() {
                                                         Icon(thumbIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
                                                     }
                                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 2)
-                                                        Text("${entry.sender} · ${formatFileSize(entry.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 11.sp)
+                                                        Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 2)
+                                                        Text("${entry.sender} · ${formatFileSize(entry.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp)
                                                     }
                                                 }
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1218,7 +1219,7 @@ class MainActivity : ComponentActivity() {
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                             Column(Modifier.weight(1f)) {
                                                 Text(peer.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-                                                Text(peer.deviceId, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontSize = 10.sp)
+                                                Text(peer.deviceId, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 10.sp)
                                             }
                                             TextButton(onClick = { renamePeer = peer; renameDeviceName = peer.name }) { Text("Rename") }
                                             TextButton(onClick = { LobbyIdentity.removeTrustedPeer(this@MainActivity, peer.deviceId); serverRevision++ }) { Text("Revoke") }
@@ -1277,7 +1278,7 @@ class MainActivity : ComponentActivity() {
                                             if (allFilesGranted) browserFolder.absolutePath else "All Files Access permission required",
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontFamily = JetBrainsMonoFamily,
+                                            fontFamily = JetBrainsMonoFamily(),
                                             fontSize = 11.sp,
                                             maxLines = 1
                                         )
@@ -1318,7 +1319,7 @@ class MainActivity : ComponentActivity() {
                                             shareUri?.lastPathSegment ?: "Choose a folder using Android's folder picker",
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontFamily = JetBrainsMonoFamily,
+                                            fontFamily = JetBrainsMonoFamily(),
                                             fontSize = 11.sp,
                                             maxLines = 1
                                         )
@@ -1367,7 +1368,7 @@ class MainActivity : ComponentActivity() {
                                                         Text(
                                                             option.id,
                                                             color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            fontFamily = JetBrainsMonoFamily,
+                                                            fontFamily = JetBrainsMonoFamily(),
                                                             fontSize = 11.sp
                                                         )
                                                     }
@@ -1401,7 +1402,7 @@ class MainActivity : ComponentActivity() {
                                         siteUri?.lastPathSegment ?: "No custom website selected",
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontFamily = JetBrainsMonoFamily,
+                                        fontFamily = JetBrainsMonoFamily(),
                                         fontSize = 11.sp,
                                         maxLines = 1
                                     )

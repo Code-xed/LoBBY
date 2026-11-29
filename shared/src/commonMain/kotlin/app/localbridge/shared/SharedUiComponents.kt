@@ -1,6 +1,5 @@
-package app.localbridge
+package app.localbridge.shared
 
-import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -24,7 +23,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,16 +44,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -64,16 +61,18 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.localbridge.shared.resources.Res
+import app.localbridge.shared.resources.jetbrains_mono_medium
+import app.localbridge.shared.resources.jetbrains_mono_regular
+import app.localbridge.shared.resources.manrope_wght
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Fill
@@ -87,6 +86,7 @@ import com.adamglin.phosphoricons.fill.ShieldCheck
 import com.adamglin.phosphoricons.regular.ArrowsDownUp
 import com.adamglin.phosphoricons.regular.Gear
 import com.adamglin.phosphoricons.regular.House
+import org.jetbrains.compose.resources.Font
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -123,64 +123,68 @@ private val ExpressiveShapes = Shapes(
 )
 
 @OptIn(ExperimentalTextApi::class)
-internal val ManropeFamily = FontFamily(
+@Composable
+fun ManropeFamily(): FontFamily = FontFamily(
     Font(
-        resId = R.font.manrope_wght,
+        resource = Res.font.manrope_wght,
         weight = FontWeight.Normal,
         variationSettings = FontVariation.Settings(FontVariation.weight(400))
     ),
     Font(
-        resId = R.font.manrope_wght,
+        resource = Res.font.manrope_wght,
         weight = FontWeight.Medium,
         variationSettings = FontVariation.Settings(FontVariation.weight(500))
     ),
     Font(
-        resId = R.font.manrope_wght,
+        resource = Res.font.manrope_wght,
         weight = FontWeight.SemiBold,
         variationSettings = FontVariation.Settings(FontVariation.weight(600))
     ),
     Font(
-        resId = R.font.manrope_wght,
+        resource = Res.font.manrope_wght,
         weight = FontWeight.Bold,
         variationSettings = FontVariation.Settings(FontVariation.weight(700))
     )
 )
 
-internal val JetBrainsMonoFamily = FontFamily(
-    Font(resId = R.font.jetbrains_mono_regular, weight = FontWeight.Normal),
-    Font(resId = R.font.jetbrains_mono_medium, weight = FontWeight.Medium)
-)
-
-private val LobbyTypography = Typography(
-    headlineLarge = TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp),
-    headlineMedium = TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp),
-    titleLarge = TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
-    titleMedium = TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
-    titleSmall = TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
-    bodyLarge = TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
-    bodyMedium = TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp),
-    labelSmall = TextStyle(fontFamily = ManropeFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp)
+@Composable
+fun JetBrainsMonoFamily(): FontFamily = FontFamily(
+    Font(resource = Res.font.jetbrains_mono_regular, weight = FontWeight.Normal),
+    Font(resource = Res.font.jetbrains_mono_medium, weight = FontWeight.Medium)
 )
 
 @Composable
-internal fun LobbyExpressiveTheme(content: @Composable () -> Unit) {
+fun LobbyExpressiveTheme(content: @Composable () -> Unit) {
+    val manrope = ManropeFamily()
+    val typography = remember(manrope) {
+        Typography(
+            headlineLarge = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp),
+            headlineMedium = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp),
+            titleLarge = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
+            titleMedium = TextStyle(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
+            titleSmall = TextStyle(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
+            bodyLarge = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
+            bodyMedium = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
+            bodySmall = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
+            labelLarge = TextStyle(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
+            labelMedium = TextStyle(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp),
+            labelSmall = TextStyle(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp)
+        )
+    }
     MaterialTheme(
         colorScheme = ObsidianDarkColors,
         shapes = ExpressiveShapes,
-        typography = LobbyTypography,
+        typography = typography,
         content = content
     )
 }
 
 @Composable
-internal fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontFamily = ManropeFamily,
+        fontFamily = ManropeFamily(),
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.2.sp,
@@ -189,7 +193,7 @@ internal fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun ExpressiveBeacon(active: Boolean, modifier: Modifier = Modifier) {
+fun ExpressiveBeacon(active: Boolean, modifier: Modifier = Modifier) {
     val primary = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val transition = rememberInfiniteTransition(label = "beacon")
@@ -234,7 +238,7 @@ internal fun ExpressiveBeacon(active: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun StatusPill(active: Boolean, activeText: String, idleText: String) {
+fun StatusPill(active: Boolean, activeText: String, idleText: String) {
     val bg by animateColorAsState(
         targetValue = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -264,7 +268,7 @@ internal fun StatusPill(active: Boolean, activeText: String, idleText: String) {
 }
 
 @Composable
-internal fun BouncyCard(
+fun BouncyCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
@@ -327,10 +331,8 @@ internal fun BouncyCard(
     }
 }
 
-internal typealias ProgressBarStyle = app.localbridge.shared.ProgressBarStyle
-
 @Composable
-internal fun ExpressiveProgressBar(
+fun ExpressiveProgressBar(
     progress: Float,
     style: ProgressBarStyle = ProgressBarStyle.WORMY_LINE,
     modifier: Modifier = Modifier
@@ -363,14 +365,14 @@ internal fun ExpressiveProgressBar(
                 val gap = 4.dp.toPx()
                 val segWidth = (size.width - gap * (segments - 1)) / segments
                 val filledCount = (animatedProgress * segments).toInt()
-                val corner = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
                 for (i in 0 until segments) {
                     val left = i * (segWidth + gap)
                     val color = if (i < filledCount || (animatedProgress >= 0.995f)) primary else track
                     drawRoundRect(
                         color = color,
                         topLeft = Offset(left, 1.dp.toPx()),
-                        size = androidx.compose.ui.geometry.Size(segWidth, size.height - 2.dp.toPx()),
+                        size = Size(segWidth, size.height - 2.dp.toPx()),
                         cornerRadius = corner
                     )
                 }
@@ -408,7 +410,7 @@ internal fun ExpressiveProgressBar(
 }
 
 @Composable
-internal fun WavyProgressBar(
+fun WavyProgressBar(
     progress: Float,
     modifier: Modifier = Modifier
 ) {
@@ -431,7 +433,6 @@ internal fun WavyProgressBar(
         val strokeWidth = 4.dp.toPx()
         val fillX = size.width * clamped
 
-        // Remaining track
         if (fillX < size.width) {
             drawLine(
                 color = track,
@@ -442,7 +443,6 @@ internal fun WavyProgressBar(
             )
         }
 
-        // Animated wavy active segment
         if (fillX > 2f) {
             val amplitude = if (clamped >= 0.995f) 0f else 2.5.dp.toPx()
             val wavelength = 22.dp.toPx()
@@ -465,7 +465,7 @@ internal fun WavyProgressBar(
 }
 
 @Composable
-internal fun DeviceAvatar(name: String, trusted: Boolean, modifier: Modifier = Modifier) {
+fun DeviceAvatar(name: String, trusted: Boolean, modifier: Modifier = Modifier) {
     val clean = name.removePrefix("LoBBY-").ifBlank { "L" }
     val palette = listOf(
         MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer,
@@ -509,7 +509,7 @@ internal fun DeviceAvatar(name: String, trusted: Boolean, modifier: Modifier = M
 }
 
 @Composable
-internal fun ReactiveIconPill(
+fun ReactiveIconPill(
     label: String,
     icon: ImageVector,
     onClick: () -> Unit,
@@ -561,7 +561,7 @@ internal fun ReactiveIconPill(
 }
 
 @Composable
-internal fun SettingsAccordion(
+fun SettingsAccordion(
     title: String,
     subtitle: String,
     expanded: Boolean,
@@ -620,7 +620,7 @@ internal fun SettingsAccordion(
 }
 
 @Composable
-internal fun ExpressiveNavBar(
+fun ExpressiveNavBar(
     currentPage: String,
     inboxBadgeCount: Int,
     onSelect: (String) -> Unit,

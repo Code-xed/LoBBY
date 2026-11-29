@@ -19,10 +19,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -78,6 +81,7 @@ class MainActivity : ComponentActivity() {
     private var activePairingOperation: TransferOperation? = null
     private var activeBenchmarkOperation: TransferOperation? = null
 
+    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -253,50 +257,58 @@ class MainActivity : ComponentActivity() {
                             StatusPill(active = running, activeText = "LIVE", idleText = "IDLE")
                         }
 
-                        if (pairingRequests.isNotEmpty()) {
-                            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AnimatedVisibility(
+                            visible = pairingRequests.isNotEmpty(),
+                            enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
+                        ) {
+                            BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text("PAIRING REQUESTS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                                     pairingRequests.forEach { request ->
                                         Text(request.optString("name", "LoBBY device"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                                         Text("Verification code: ${request.optString("code")} · Compare this code with the sender before accepting.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             Button(onClick = {
                                                 val result = server?.decidePairingLocally(request.optString("nonce"), true) ?: "expired"
                                                 status = if (result == "accepted") "Device paired successfully" else "Pairing failed: $result"
                                                 serverRevision++
-                                            }, modifier = Modifier.weight(1f)) { Text("Accept & trust") }
+                                            }, modifier = Modifier.weight(1f), shape = CircleShape) { Text("Accept & trust") }
                                             OutlinedButton(onClick = {
                                                 server?.decidePairingLocally(request.optString("nonce"), false)
                                                 serverRevision++
-                                            }, modifier = Modifier.weight(1f)) { Text("Decline") }
+                                            }, modifier = Modifier.weight(1f), shape = CircleShape) { Text("Decline") }
                                         }
-                                        if (request != pairingRequests.last()) HorizontalDivider(color = Color(0xFFE7ECE7))
+                                        if (request != pairingRequests.last()) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                                     }
                                 }
                             }
                         }
 
-                        if (incomingTransfers.isNotEmpty()) {
-                            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AnimatedVisibility(
+                            visible = incomingTransfers.isNotEmpty(),
+                            enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
+                        ) {
+                            BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text("INCOMING TRANSFERS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                                     incomingTransfers.forEach { request ->
                                         Text(request.senderName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                                         Text(request.files.joinToString(" · ") { it.name }, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 3)
                                         Text("${request.files.size} file(s) · ${formatFileSize(request.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                         if (request.status == "pending") {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                                 Button(onClick = {
                                                     val result = server?.decideTransferLocally(request.id, true) ?: "expired"
                                                     status = if (result == "accepted") "Transfer accepted" else "Could not accept: $result"
                                                     serverRevision++
-                                                }, modifier = Modifier.weight(1f)) { Text("Accept") }
+                                                }, modifier = Modifier.weight(1f), shape = CircleShape) { Text("Accept") }
                                                 OutlinedButton(onClick = {
                                                     server?.decideTransferLocally(request.id, false)
                                                     status = "Transfer declined"
                                                     serverRevision++
-                                                }, modifier = Modifier.weight(1f)) { Text("Decline") }
+                                                }, modifier = Modifier.weight(1f), shape = CircleShape) { Text("Decline") }
                                             }
                                         } else {
                                             val receivedFraction = if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
@@ -318,7 +330,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
                                         }
-                                        if (request != incomingTransfers.last()) HorizontalDivider(color = Color(0xFFE7ECE7))
+                                        if (request != incomingTransfers.last()) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                                     }
                                 }
                             }
@@ -739,7 +751,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(13.dp)
                                 ) { Text(if (benchmarkRunning) "Benchmarking…" else "Run network + storage benchmark") }
-                                if (benchmarkRunning) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                if (benchmarkRunning) WavyProgressBar(progress = 0.6f)
                                 Text(benchmarkStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                 benchmarkPeer?.let { result ->
                                     Text("Best measured median: %.1f MB/s · %d connection(s) · %d parallel file(s)".format(result.bestMedianMBps, result.optimalConnections, result.optimalParallelFiles), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -869,8 +881,13 @@ class MainActivity : ComponentActivity() {
                                 }
                             } else {
                                 historyEntries.forEach { entry ->
-                                    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().clickable { selectedHistoryTransferId = entry.id }) {
-                                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    BouncyCard(
+                                        onClick = { selectedHistoryTransferId = entry.id },
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        cornerRadius = 20.dp,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontFamily = ManropeFamily, fontWeight = FontWeight.Medium, maxLines = 2)
                                             Text("${entry.sender} · ${formatFileSize(entry.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                             Text("${entry.status.uppercase()} · ${java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(entry.timestamp))}", color = if (entry.status == "completed") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
@@ -905,6 +922,8 @@ class MainActivity : ComponentActivity() {
                         val entries = remember(browserFolder) { browserFolder.listFiles()?.filter { it.isDirectory && it.canRead() }?.sortedBy { it.name.lowercase() } ?: emptyList() }
                         AlertDialog(
                             onDismissRequest = { folderDialog = false },
+                            shape = RoundedCornerShape(28.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             title = { Text("Choose shared folder") },
                             text = {
                                 Column(Modifier.heightIn(max = 420.dp)) {
@@ -930,6 +949,8 @@ class MainActivity : ComponentActivity() {
                     if (pairingCode != null) {
                         AlertDialog(
                             onDismissRequest = { pairingOperation?.cancel(); pairingCode = null },
+                            shape = RoundedCornerShape(28.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             title = { Text("Verify device pairing") },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -946,43 +967,48 @@ class MainActivity : ComponentActivity() {
                     selectedHistoryTransferId?.let { transferId ->
                         val transferEntries = historyEntries.filter { it.id == transferId }
                         if (transferEntries.isNotEmpty()) {
-                            AlertDialog(
+                            ModalBottomSheet(
                                 onDismissRequest = { selectedHistoryTransferId = null },
-                                title = { Text("Transfer details") },
-                                text = {
-                                    Column(
-                                        Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text("${transferEntries.first().sender} · ${formatFileSize(transferEntries.sumOf { it.size.coerceAtLeast(0L) })} · ${transferEntries.size} file(s)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                        transferEntries.forEach { entry ->
-                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            ) {
+                                Column(
+                                    Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp).heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text("Transfer details", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${transferEntries.first().sender} · ${formatFileSize(transferEntries.sumOf { it.size.coerceAtLeast(0L) })} · ${transferEntries.size} file(s)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                    transferEntries.forEach { entry ->
+                                        BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, cornerRadius = 18.dp, border = null, modifier = Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                                 Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                                                 Text("${entry.status.uppercase()} · ${formatFileSize(entry.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                                                 if (entry.status == "completed" && entry.uri.isNotBlank()) {
                                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        OutlinedButton(onClick = { openHistoryEntry(entry, false) }, modifier = Modifier.weight(1f)) { Text("Open") }
-                                                        OutlinedButton(onClick = { openHistoryEntry(entry, true) }, modifier = Modifier.weight(1f)) { Text("Share") }
+                                                        OutlinedButton(onClick = { openHistoryEntry(entry, false) }, modifier = Modifier.weight(1f), shape = CircleShape) { Text("Open") }
+                                                        OutlinedButton(onClick = { openHistoryEntry(entry, true) }, modifier = Modifier.weight(1f), shape = CircleShape) { Text("Share") }
                                                     }
                                                 }
                                             }
-                                            HorizontalDivider(color = Color(0xFFE7ECE7))
                                         }
                                     }
-                                },
-                                confirmButton = { TextButton(onClick = { selectedHistoryTransferId = null }) { Text("Close") } }
-                            )
+                                    OutlinedButton(onClick = { selectedHistoryTransferId = null }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) { Text("Close") }
+                                }
+                            }
                         }
                     }
                     renamePeer?.let { peer ->
                         AlertDialog(
                             onDismissRequest = { renamePeer = null },
+                            shape = RoundedCornerShape(28.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             title = { Text("Rename trusted device") },
                             text = {
                                 OutlinedTextField(
                                     value = renameDeviceName,
                                     onValueChange = { renameDeviceName = it.take(48) },
                                     singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
                                     label = { Text("Device name") }
                                 )
                             },
@@ -998,15 +1024,19 @@ class MainActivity : ComponentActivity() {
                     }
                     if (qrDialog && url != null) {
                         val bitmap = remember(url) { createQrBitmap(url!!) }
-                        Dialog(onDismissRequest = { qrDialog = false }) {
-                            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface) {
-                                Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text("Browser connection QR", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                                    Image(bitmap.asImageBitmap(), contentDescription = "QR code for ${url}", modifier = Modifier.size(240.dp))
-                                    Text(url!!, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, fontSize = 13.sp)
-                                    Text("Connect the other device to the same Wi-Fi or manually created hotspot first. This QR opens the browser fallback, not a Wi-Fi join QR.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, fontSize = 12.sp)
-                                    TextButton(onClick = { qrDialog = false }) { Text("Close") }
+                        ModalBottomSheet(
+                            onDismissRequest = { qrDialog = false },
+                            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Text("Browser connection QR", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                                Surface(shape = RoundedCornerShape(22.dp), color = Color.White, tonalElevation = 2.dp) {
+                                    Image(bitmap.asImageBitmap(), contentDescription = "QR code for ${url}", modifier = Modifier.padding(14.dp).size(220.dp))
                                 }
+                                Text(url!!, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, fontSize = 13.sp)
+                                Text("Connect the other device to the same Wi-Fi or manually created hotspot first. This QR opens the browser fallback, not a Wi-Fi join QR.", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, fontSize = 12.sp)
+                                OutlinedButton(onClick = { qrDialog = false }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) { Text("Close") }
                             }
                         }
                     }

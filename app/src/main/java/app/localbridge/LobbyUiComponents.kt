@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.adamglin.PhosphorIcons
@@ -97,13 +99,16 @@ private val FallbackLightColors = lightColorScheme(
     onSecondaryContainer = Color(0xFF15291E),
     tertiary = Color(0xFF2B638B),
     tertiaryContainer = Color(0xFFD0E7FA),
-    background = Color(0xFFF3F6F3),
+    background = Color(0xFFF1F5F2),
     onBackground = Color(0xFF171F1A),
     surface = Color(0xFFFCFDFC),
     onSurface = Color(0xFF171F1A),
-    surfaceVariant = Color(0xFFE7EDE8),
-    onSurfaceVariant = Color(0xFF56635B),
-    outline = Color(0xFFD4DDD6),
+    surfaceVariant = Color(0xFFE4ECE6),
+    onSurfaceVariant = Color(0xFF526058),
+    surfaceContainerLow = Color(0xFFF7FAF8),
+    surfaceContainer = Color(0xFFEDF3EE),
+    surfaceContainerHigh = Color(0xFFE3ECE5),
+    outline = Color(0xFFD0DBD3),
     error = Color(0xFFBA1A1A)
 )
 
@@ -118,13 +123,16 @@ private val FallbackDarkColors = darkColorScheme(
     onSecondaryContainer = Color(0xFFD5E8DC),
     tertiary = Color(0xFF9ACDF6),
     tertiaryContainer = Color(0xFF0D4A70),
-    background = Color(0xFF0F1512),
+    background = Color(0xFF0E1411),
     onBackground = Color(0xFFE3EAE5),
-    surface = Color(0xFF18201C),
+    surface = Color(0xFF171F1B),
     onSurface = Color(0xFFE3EAE5),
-    surfaceVariant = Color(0xFF242E28),
+    surfaceVariant = Color(0xFF232E28),
     onSurfaceVariant = Color(0xFFA8B6AE),
-    outline = Color(0xFF344139),
+    surfaceContainerLow = Color(0xFF141B17),
+    surfaceContainer = Color(0xFF1C2520),
+    surfaceContainerHigh = Color(0xFF26312B),
+    outline = Color(0xFF334139),
     error = Color(0xFFFFB4AB)
 )
 
@@ -290,9 +298,11 @@ internal fun BouncyCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
-    containerColor: Color = MaterialTheme.colorScheme.surface,
-    shape: Shape = RoundedCornerShape(24.dp),
-    border: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+    selected: Boolean = false,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    cornerRadius: Dp = 24.dp,
+    shape: Shape? = null,
+    border: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (selected) 0.65f else 0.3f)),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -304,6 +314,23 @@ internal fun BouncyCard(
             stiffness = Spring.StiffnessMedium
         ),
         label = "cardScale"
+    )
+    val morphedRadius by animateDpAsState(
+        targetValue = when {
+            pressed && onClick != null && enabled -> (cornerRadius - 7.dp).coerceAtLeast(12.dp)
+            selected -> (cornerRadius + 4.dp)
+            else -> cornerRadius
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "cardCornerMorph"
+    )
+    val animatedColor by animateColorAsState(
+        targetValue = containerColor,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "cardBg"
     )
     val clickableModifier = if (onClick != null) {
         Modifier.clickable(
@@ -321,10 +348,10 @@ internal fun BouncyCard(
                 scaleY = scale
             }
             .then(clickableModifier),
-        color = containerColor,
-        shape = shape,
+        color = animatedColor,
+        shape = shape ?: RoundedCornerShape(morphedRadius),
         border = border,
-        tonalElevation = 1.dp
+        tonalElevation = if (selected) 3.dp else 1.dp
     ) {
         Column(content = content)
     }

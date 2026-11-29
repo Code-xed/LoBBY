@@ -64,4 +64,5 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.adamglin:phosphor-icon:1.0.0")
 }

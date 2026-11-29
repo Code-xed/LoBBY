@@ -1,56 +1,56 @@
-# LocalBridge Web
+# LoBBY WebDAV UIs
 
-Static file-sharing interface for LocalBridge. React 18 + TypeScript + Vite 5 + Tailwind CSS 3.4 + lucide icons.
-Nothing here is Rust-based (no SWC, no Lightning CSS, no Tailwind 4), so it builds on Termux.
+Static, offline-bundled file-sharing web interfaces for **LoBBY** (LocalBridge), built with React 18, TypeScript, Vite 5, Tailwind CSS 3.4, and Lucide icons.
 
-## Build (Termux)
+## Structure
 
-```sh
-pkg install nodejs-lts yarn
-cd localbridge-web
-yarn install
-yarn build          # output: dist/
+All WebDAV interfaces live in a single Vite project under `src/interfaces/`:
+
+```text
+WebDAV-UI/
++-- package.json
++-- vite.config.ts
++-- scripts/
+|   +-- build-interfaces.mjs   # Discovers & builds all interfaces + interfaces.json
++-- src/
+    +-- api/                   # Shared HTTP/WebDAV client & transfer queue
+    +-- components/            # Shared UI components
+    +-- lib/                   # Shared formatting, theme, and file type helpers
+    +-- interfaces/
+        +-- default/           # Default WebDAV UI (index.html, main.tsx, App.tsx, index.css)
+        +-- <new-interface>/   # Add a folder with index.html to register a new UI
 ```
 
-`package.json` maps `esbuild` to `esbuild-wasm`, because Android has no official esbuild binary.
-If Rollup reports a missing native module, add `"rollup": "npm:@rollup/wasm-node"` to `resolutions`
-and run `yarn install` again.
+## Adding a New Interface
 
-Other commands: `yarn typecheck`, and `LB_TARGET=http://PHONE_IP:8765 yarn dev` to develop against a running phone.
+1. Create a new directory under `src/interfaces/<name>/` containing at least `index.html`, `main.tsx`, and `App.tsx`.
+2. Reuse the shared backend modules from `../../api/`, `../../components/`, and `../../lib/`.
+3. Push to `main`—GitHub Actions automatically discovers every directory under `src/interfaces/` that has an `index.html`, builds it with `base: './'`, outputs to `app/src/main/assets/webdav/<name>/`, and regenerates `app/src/main/assets/webdav/interfaces.json`.
+4. Deleting an interface directory automatically removes its stale build from the next APK.
 
-## Deploy into LocalBridge
+## Local Development / Build
 
-1. Copy **everything inside `dist/`** (not the folder itself) to a folder on the phone.
-   `index.html` must sit at that folder's root; `assets/` and `favicon.svg` go beside it.
-2. In LocalBridge, stop sharing, tap **Choose website folder**, pick that folder, start sharing.
-3. Open `http://PHONE_IP:8765/` from any device.
+```sh
+cd WebDAV-UI
+yarn install
+node scripts/build-interfaces.mjs   # Builds all interfaces into ../app/src/main/assets/webdav/
+```
 
-All asset paths are relative and navigation uses `#/folder/path`, so refreshing never needs server support.
-The bundle is emitted as one classic script so it still loads if the storage provider reports a wrong MIME type.
+Other commands:
+- `VITE_INTERFACE=default yarn dev` (or `LB_TARGET=http://PHONE_IP:8765 yarn dev`) to develop against a running phone.
+- `yarn typecheck` to run TypeScript checks.
 
-## Settings
+## Android Runtime Integration
 
-- **File share path** must equal "File share URL path" in the app (default `/files`). The server does not
-  publish it, so it is stored in this browser. The page warns when nothing answers at that path.
+- LoBBY reads `assets/webdav/interfaces.json` dynamically at runtime (no hardcoded interface list).
+- Discovered interfaces appear in **Settings → Storage & website setup → WebDAV UI interface**, persist across restarts, and fall back to `default` if unavailable.
+- The selected interface is served by `LocalBridgeServer` over HTTP and can also be opened directly inside the app via **Open WebDAV UI in WebView**.
 
-## Server routes used (unchanged server)
+## Server Routes Used
 
 | Action | Request |
 | --- | --- |
-| List folder | `GET /api/files?path=a/b` returns `[{name,size,directory}]` |
-| Download / preview | `GET {share}/a/b/file` |
-| Upload | `PUT {share}/a/b/name` (XHR, real progress; replaces same-named files) |
+| List folder | `GET /api/files?path=a/b` |
+| Download / preview | `GET {share}/a/b/file` (supports single `Range` requests) |
+| Upload | `PUT {share}/a/b/name` |
 | Delete | `DELETE {share}/a/b/name` |
-
-## Not offered, because the server has no route for it
-
-- **New folder and rename**: no endpoint exists, so the buttons are not shown.
-- **Modified dates**: the listing returns only name, size and folder flag.
-- **Folder download or upload**: files only.
-- **Resumable transfers**: none; Retry restarts the file.
-- **Cancel after the last byte is sent**: the server is already saving; the row shows "Saving…".
-- **Thumbnails**: there is no thumbnail route, so images up to 6 MB load as-is.
-- **Video and audio seeking on iPhone Safari** needs HTTP Range support, which the server does not send.
-  Preview may fail on iOS and then offers Download instead.
-- Downloads over 64 MB are handed to the browser (no in-page progress, to avoid holding them in memory).
-- Upload to a folder: the folder must exist; the server replaces same-named files, so the page asks first.

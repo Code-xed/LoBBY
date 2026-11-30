@@ -323,7 +323,7 @@ fun SharedInfoPage(
                                 icon = PhosphorIcons.Bold.File,
                                 onClick = {
                                     feedback.selection()
-                                    onOpenUrl("https://buymeacoffee.com/code.xed")
+                                    onOpenUrl("https://buymeacoffee.com/codexed")
                                 }
                             )
                         }

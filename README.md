@@ -90,11 +90,11 @@ their own licenses; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 ## Support the project
 
 LoBBY is free to use. If you find it useful and want to support continued
-maintenance, you can do so voluntarily at https://buymeacoffee.com/code.xed.
+maintenance, you can do so voluntarily at https://buymeacoffee.com/codexed.
 Support is optional and does not unlock features or change app functionality.
 
 ## Project links
 
 - Source code: https://github.com/Code-xed/Local-Bridge
-- Support: https://buymeacoffee.com/code.xed
+- Support: https://buymeacoffee.com/codexed
 - Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

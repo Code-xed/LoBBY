@@ -291,10 +291,10 @@ internal class NativeTransferClient(context: Context) {
                         context,
                         TransferHistoryEntry(
                             id = transferId ?: now.toString(),
-                            name = file.name,
+                            name = file.item.name,
                             sender = device.name.removePrefix("LoBBY-"),
                             size = file.size,
-                            mimeType = file.mimeType,
+                            mimeType = file.item.mimeType,
                             timestamp = now,
                             status = "completed",
                             uri = "",

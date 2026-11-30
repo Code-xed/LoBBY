@@ -345,6 +345,8 @@ class MainActivity : ComponentActivity() {
                 }
 
                 var dismissedIncomingIds by remember { mutableStateOf(setOf<String>()) }
+                val scrollPositions = remember { mutableMapOf<String, androidx.compose.foundation.ScrollState>() }
+                val historyListState = androidx.compose.foundation.lazy.rememberLazyListState()
                 DropletLayer {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     AnimatedContent(
@@ -357,8 +359,13 @@ class MainActivity : ComponentActivity() {
                         label = "pageTransition"
                     ) { activeRoute ->
                     val currentPage = activeRoute.toLegacyPageId()
+                    val scrollKey = when (activeRoute) {
+                        is LobbyRoute.SettingsCategory -> "settings:${activeRoute.id}"
+                        else -> currentPage
+                    }
+                    val activeScrollState = scrollPositions.getOrPut(scrollKey) { androidx.compose.foundation.ScrollState(0) }
                     if (currentPage == "home" || currentPage == "settings" || currentPage == "send") {
-                    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 136.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(activeScrollState).padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 136.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         if (currentPage == "home") {
                             HomeScreen(
                                 running = running,
@@ -797,7 +804,8 @@ class MainActivity : ComponentActivity() {
                                 TransferHistoryStore.clear(this@MainActivity)
                                 historyEntries = emptyList()
                                 hasUnseenHistory = false
-                            }
+                            },
+                            listState = historyListState
                         )
                     } else {
                         var loopbackState by remember { mutableStateOf(LoopbackSelfTest.State()) }

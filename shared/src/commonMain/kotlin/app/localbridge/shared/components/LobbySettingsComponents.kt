@@ -485,13 +485,8 @@ fun SettingsCategoryPage(
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onBack) { Text("← Back") }
-                    Spacer(Modifier.weight(1f))
-                    SectionLabel(eyebrow)
-                }
-                TonalIconChip(icon = icon, accent = accent, sizeDp = 72)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TonalIconChip(icon = icon, accent = accent, sizeDp = 64)
                 Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -499,7 +494,6 @@ fun SettingsCategoryPage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
                 .lobbyReveal(1, key = title),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {

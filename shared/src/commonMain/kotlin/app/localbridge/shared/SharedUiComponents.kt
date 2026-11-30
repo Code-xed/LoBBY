@@ -280,31 +280,28 @@ fun BouncyCard(
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val mode = LocalAnimationMode.current
+    val motion = LocalLobbyMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null && enabled) 0.975f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
+        targetValue = if (pressed && onClick != null && enabled && mode == AnimationMode.FULL) 0.96f else 1f,
+        animationSpec = motion.fastSpatial,
         label = "cardScale"
     )
     val morphedRadius by animateDpAsState(
         targetValue = when {
-            pressed && onClick != null && enabled -> (cornerRadius - 7.dp).coerceAtLeast(12.dp)
+            mode == AnimationMode.OFF -> if (selected) (cornerRadius + 4.dp) else cornerRadius
+            pressed && onClick != null && enabled && mode == AnimationMode.FULL -> (cornerRadius - 7.dp).coerceAtLeast(12.dp)
             selected -> (cornerRadius + 4.dp)
             else -> cornerRadius
         },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = motion.fastSpatialDp,
         label = "cardCornerMorph"
     )
     val animatedColor by animateColorAsState(
         targetValue = containerColor,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = motion.defaultEffects,
         label = "cardBg"
     )
     val clickableModifier = if (onClick != null) {

@@ -1,0 +1,535 @@
+package app.localbridge.shared.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.localbridge.shared.SectionLabel
+import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.LocalAnimationMode
+import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.lobbyPressable
+import app.localbridge.shared.design.lobbyReveal
+import app.localbridge.shared.design.tonal
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.CaretRight
+import com.adamglin.phosphoricons.bold.Check
+import com.adamglin.phosphoricons.bold.X
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+@Composable
+private fun isDarkSurface(): Boolean =
+    MaterialTheme.colorScheme.surface.luminance() < 0.5f || isSystemInDarkTheme() && MaterialTheme.colorScheme.background.luminance() < 0.5f
+
+@Composable
+fun TonalIconChip(
+    icon: ImageVector,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    sizeDp: Int = 44,
+    modifier: Modifier = Modifier
+) {
+    val pair = tonal(accent, isDarkSurface())
+    Box(
+        modifier = modifier
+            .size(sizeDp.dp)
+            .clip(RoundedCornerShape((sizeDp * 0.34f).dp))
+            .background(pair.container),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = pair.content,
+            modifier = Modifier.size((sizeDp * 0.5f).dp)
+        )
+    }
+}
+
+@Composable
+fun SettingsRow(
+    title: String,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    trailingMeta: String? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val rowMod = if (onClick != null) {
+        modifier.fillMaxWidth().lobbyPressable(shape = RoundedCornerShape(4.dp), onClick = onClick)
+    } else {
+        modifier.fillMaxWidth()
+    }
+    Row(
+        modifier = rowMod.padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (icon != null) {
+            TonalIconChip(icon = icon, accent = accent, sizeDp = 42)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (!trailingMeta.isNullOrBlank()) {
+            Text(
+                trailingMeta,
+                style = MaterialTheme.typography.labelMedium,
+                color = accent
+            )
+        }
+        if (trailing != null) {
+            trailing()
+        } else if (onClick != null) {
+            Icon(
+                imageVector = PhosphorIcons.Bold.CaretRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun SettingsToggle(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    icon: ImageVector? = null,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .lobbyPressable(shape = RoundedCornerShape(4.dp), enabled = enabled) {
+                onCheckedChange(!checked)
+            }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (icon != null) {
+            TonalIconChip(icon = icon, accent = accent, sizeDp = 42)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+            thumbContent = {
+                Icon(
+                    imageVector = if (checked) PhosphorIcons.Bold.Check else PhosphorIcons.Bold.X,
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                )
+            }
+        )
+    }
+}
+
+@Composable
+fun SettingsSelectable(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val motion = LocalLobbyMotion.current
+    val radius by animateDpAsState(
+        targetValue = if (selected) 28.dp else 16.dp,
+        animationSpec = motion.fastSpatialDp,
+        label = "selectableRadius"
+    )
+    val bg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        animationSpec = motion.defaultEffects,
+        label = "selectableBg"
+    )
+    val shape = RoundedCornerShape(radius)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .lobbyPressable(shape = shape, onClick = onClick),
+        shape = shape,
+        color = bg
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (selected) {
+                Icon(
+                    imageVector = PhosphorIcons.Bold.Check,
+                    contentDescription = "Selected",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsSlider(
+    title: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int = 0,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(valueLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+            onValueChangeFinished = onValueChangeFinished
+        )
+    }
+}
+
+@Composable
+fun SettingsInfoCard(
+    title: String,
+    body: String,
+    icon: ImageVector,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val pair = tonal(accent, isDarkSurface())
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = pair.container
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(icon, contentDescription = null, tint = pair.content, modifier = Modifier.size(20.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = pair.content)
+                Text(body, style = MaterialTheme.typography.bodySmall, color = pair.content.copy(alpha = 0.85f))
+                if (!actionLabel.isNullOrBlank() && onAction != null) {
+                    TextButton(onClick = onAction) {
+                        Text(actionLabel, color = pair.content, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun QuickToggleTile(
+    title: String,
+    checked: Boolean,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val mode = LocalAnimationMode.current
+    val motion = LocalLobbyMotion.current
+    val radius by animateDpAsState(
+        targetValue = if (checked) 36.dp else 20.dp,
+        animationSpec = motion.fastSpatialDp,
+        label = "tileRadius"
+    )
+    val bg by animateColorAsState(
+        targetValue = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        animationSpec = motion.defaultEffects,
+        label = "tileBg"
+    )
+    val fg = if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val iconScale = remember { Animatable(1f) }
+    LaunchedEffect(checked) {
+        if (mode == AnimationMode.FULL) {
+            iconScale.snapTo(0.6f)
+            iconScale.animateTo(1f, motion.fastSpatial)
+        } else {
+            iconScale.snapTo(1f)
+        }
+    }
+    val shape = RoundedCornerShape(radius)
+    Surface(
+        modifier = modifier
+            .height(76.dp)
+            .lobbyPressable(shape = shape, onClick = onClick),
+        shape = shape,
+        color = bg
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(title, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 2)
+        }
+    }
+}
+
+@Composable
+fun SettingsHubTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    badgeText: String? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pair = tonal(accent, isDarkSurface())
+    val mode = LocalAnimationMode.current
+    val rotation = if (mode == AnimationMode.FULL) {
+        val inf = rememberInfiniteTransition(label = "hubShape")
+        inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Restart),
+            label = "hubRot"
+        ).value
+    } else 0f
+
+    val shape = RoundedCornerShape(24.dp)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .lobbyPressable(shape = shape, onClick = onClick),
+        shape = shape,
+        color = pair.container
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            Canvas(
+                Modifier
+                    .size(120.dp)
+                    .align(Alignment.BottomEnd)
+            ) {
+                val center = Offset(size.width * 0.85f, size.height * 0.85f)
+                rotate(rotation, pivot = center) {
+                    drawPath(
+                        path = buildStarPolygonPath(center, size.minDimension * 0.55f, lobes = 6),
+                        color = pair.content.copy(alpha = 0.1f)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    TonalIconChip(icon = icon, accent = accent, sizeDp = 44)
+                    if (!badgeText.isNullOrBlank()) {
+                        Surface(shape = CircleShape, color = pair.content.copy(alpha = 0.14f)) {
+                            Text(
+                                badgeText,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                color = pair.content,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                Text(title, style = MaterialTheme.typography.titleLarge, color = pair.content)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = pair.content.copy(alpha = 0.82f))
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsCategoryPage(
+    title: String,
+    subtitle: String,
+    eyebrow: String,
+    icon: ImageVector,
+    accent: Color,
+    onBack: () -> Unit,
+    footerTip: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val pair = tonal(accent, isDarkSurface())
+    val mode = LocalAnimationMode.current
+    val slowSpin = if (mode == AnimationMode.FULL) {
+        val inf = rememberInfiniteTransition(label = "catHero")
+        inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(40000, easing = LinearEasing), RepeatMode.Restart),
+            label = "catRot"
+        ).value
+    } else 0f
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 140.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(pair.container.copy(alpha = 0.72f), MaterialTheme.colorScheme.surface)))
+                .padding(horizontal = 20.dp, vertical = 18.dp)
+        ) {
+            Canvas(Modifier.matchParentSize()) {
+                val cornerCenter = Offset(size.width * 0.92f, size.height * 0.2f)
+                rotate(slowSpin, pivot = cornerCenter) {
+                    drawPath(
+                        path = buildStarPolygonPath(cornerCenter, 130.dp.toPx(), lobes = 6),
+                        color = pair.content.copy(alpha = 0.08f)
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onBack) { Text("← Back") }
+                    Spacer(Modifier.weight(1f))
+                    SectionLabel(eyebrow)
+                }
+                TonalIconChip(icon = icon, accent = accent, sizeDp = 72)
+                Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .lobbyReveal(1, key = title),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            content()
+            if (!footerTip.isNullOrBlank()) {
+                Text(
+                    footerTip,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun buildStarPolygonPath(center: Offset, radius: Float, lobes: Int): Path {
+    val path = Path()
+    val steps = lobes * 12
+    for (i in 0..steps) {
+        val angle = (i.toFloat() / steps) * (2f * PI.toFloat())
+        val r = radius * (0.86f + 0.14f * cos(lobes * angle))
+        val x = center.x + r * cos(angle)
+        val y = center.y + r * sin(angle)
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    return path
+}

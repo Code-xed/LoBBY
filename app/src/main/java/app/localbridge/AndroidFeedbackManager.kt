@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import app.localbridge.shared.feedback.FeedbackPort
 import app.localbridge.shared.feedback.FeedbackSettings
 import app.localbridge.shared.feedback.HapticEvent
@@ -131,6 +132,10 @@ class AndroidFeedbackManager(context: Context) : FeedbackPort {
 
     override fun playHaptic(event: HapticEvent) {
         if (!settings.hapticEnabled) return
+        val systemHapticsOn = runCatching {
+            Settings.System.getInt(appContext.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
+        }.getOrDefault(true)
+        if (!systemHapticsOn) return
         val vib = vibrator ?: return
         if (!vib.hasVibrator()) return
 

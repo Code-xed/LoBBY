@@ -46,6 +46,8 @@ import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
 import app.localbridge.shared.components.LocalSheetClose
 import app.localbridge.shared.components.SheetHeader
+import app.localbridge.shared.feedback.HapticEvent
+import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.formatFileSize
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
@@ -79,6 +81,7 @@ fun HistoryScreen(
 ) {
     var filter by remember { mutableStateOf(HistoryFilter.ALL) }
     var detailEntry by remember { mutableStateOf<TransferHistoryEntry?>(null) }
+    val feedback = LocalFeedback.current
 
     val filtered = remember(entries, filter) {
         when (filter) {
@@ -106,7 +109,7 @@ fun HistoryScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Transfer history", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                     if (entries.isNotEmpty()) {
-                        TextButton(onClick = onClearAll) {
+                        TextButton(onClick = { feedback.playHaptic(HapticEvent.WARNING); onClearAll() }) {
                             Icon(PhosphorIcons.Bold.Trash, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Clear all", fontSize = 12.sp)
@@ -117,7 +120,7 @@ fun HistoryScreen(
                     HistoryFilter.values().forEach { item ->
                         FilterChip(
                             selected = filter == item,
-                            onClick = { filter = item },
+                            onClick = { feedback.selection(); filter = item },
                             label = { Text(item.label) }
                         )
                     }
@@ -229,6 +232,7 @@ fun HistoryScreen(
                 }
                 OutlinedButton(
                     onClick = {
+                        feedback.playHaptic(HapticEvent.WARNING)
                         closeSheet()
                         onDeleteEntry(entry)
                     },

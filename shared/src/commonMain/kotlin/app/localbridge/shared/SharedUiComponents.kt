@@ -287,6 +287,7 @@ fun BouncyCard(
 ) {
     val mode = LocalAnimationMode.current
     val motion = LocalLobbyMotion.current
+    val feedback = LocalFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -314,7 +315,10 @@ fun BouncyCard(
             interactionSource = interactionSource,
             indication = null,
             enabled = enabled,
-            onClick = onClick
+            onClick = {
+                feedback.selection()
+                onClick()
+            }
         )
     } else Modifier
 
@@ -637,6 +641,7 @@ fun ExpressiveNavBar(
         val activeIcon: ImageVector
     )
 
+    val feedback = LocalFeedback.current
     val items = listOf(
         NavTab("home", "Home", "Home", PhosphorIcons.Regular.House, PhosphorIcons.Fill.House),
         NavTab("send", null, "Transfer and Files", PhosphorIcons.Regular.ArrowsDownUp, PhosphorIcons.Bold.ArrowsDownUp),
@@ -718,7 +723,10 @@ fun ExpressiveNavBar(
                             if (isCenterTab) translationY = -7.dp.toPx()
                         }
                         .clip(RoundedCornerShape(if (isCenterTab) 28.dp else 24.dp))
-                        .clickable(interactionSource = interactionSource, indication = null) { onSelect(tab.id) }
+                        .clickable(interactionSource = interactionSource, indication = null) {
+                            feedback.selection()
+                            onSelect(tab.id)
+                        }
                 ) {
                     Column(
                         Modifier.padding(

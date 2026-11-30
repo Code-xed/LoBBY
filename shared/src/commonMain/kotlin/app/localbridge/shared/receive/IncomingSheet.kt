@@ -28,6 +28,9 @@ import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
 import app.localbridge.shared.components.LocalSheetClose
+import app.localbridge.shared.feedback.HapticEvent
+import app.localbridge.shared.feedback.LocalFeedback
+import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.screens.IncomingTransferUi
 import com.adamglin.PhosphorIcons
@@ -51,6 +54,7 @@ fun IncomingSheet(
 ) {
     LobbySheet(onDismissRequest = onDismiss) {
         val closeSheet = LocalSheetClose.current
+        val feedback = LocalFeedback.current
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -135,6 +139,7 @@ fun IncomingSheet(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
                 onClick = {
+                    feedback.playHaptic(HapticEvent.WARNING)
                     closeSheet()
                     onDecline()
                 },
@@ -144,6 +149,8 @@ fun IncomingSheet(
             Spacer(Modifier.width(2.dp))
             Button(
                 onClick = {
+                    feedback.playHaptic(HapticEvent.SUCCESS)
+                    feedback.playSound(SoundEvent.RECEIVE_START)
                     closeSheet()
                     onAccept()
                 },

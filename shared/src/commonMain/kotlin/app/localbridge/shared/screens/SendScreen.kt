@@ -52,6 +52,9 @@ import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.FilePreviewStack
 import app.localbridge.shared.design.LocalAnimationMode
+import app.localbridge.shared.feedback.HapticEvent
+import app.localbridge.shared.feedback.LocalFeedback
+import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.formatDuration
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.formatSpeed
@@ -100,11 +103,17 @@ fun SendScreen(
 ) {
     val dropletController = LocalDropletController.current
     val animationMode = LocalAnimationMode.current
+    val feedback = LocalFeedback.current
 
     val activePhase = transferProgress?.resolvedPhase()
     LaunchedEffect(activePhase) {
-        if (activePhase == SendPhase.FAILED || activePhase == SendPhase.DECLINED) {
-            dropletController?.fail()
+        when (activePhase) {
+            SendPhase.FAILED, SendPhase.DECLINED -> dropletController?.fail()
+            SendPhase.COMPLETED -> {
+                feedback.playHaptic(HapticEvent.SUCCESS)
+                feedback.playSound(SoundEvent.TRANSFER_COMPLETE)
+            }
+            else -> Unit
         }
     }
 

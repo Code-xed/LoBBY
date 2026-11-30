@@ -45,10 +45,9 @@ fun LobbySharedScaffold(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         StatusPill(
-                            text = "$platformName scaffold",
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            activeDot = true
+                            active = true,
+                            activeText = "$platformName scaffold",
+                            idleText = "$platformName scaffold"
                         )
                         Text(
                             text = "LoBBY",

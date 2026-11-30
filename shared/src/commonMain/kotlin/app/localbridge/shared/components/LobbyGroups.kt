@@ -83,7 +83,7 @@ fun LobbyGroupItem(
     )
     val bg by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else containerColor,
-        animationSpec = motion.defaultEffects,
+        animationSpec = motion.defaultEffectsColor,
         label = "groupBg"
     )
 

@@ -12,6 +12,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 
 /** User-selectable animation level across all LoBBY surfaces. */
@@ -32,7 +33,8 @@ data class LobbyMotion(
     val defaultSpatialDp: FiniteAnimationSpec<Dp>,
     val fastEffects: FiniteAnimationSpec<Float>,
     val defaultEffects: FiniteAnimationSpec<Float>,
-    val slowEffects: FiniteAnimationSpec<Float>
+    val slowEffects: FiniteAnimationSpec<Float>,
+    val defaultEffectsColor: FiniteAnimationSpec<Color>
 ) {
     companion object {
         val Full = LobbyMotion(
@@ -43,7 +45,8 @@ data class LobbyMotion(
             defaultSpatialDp = spring(dampingRatio = 0.8f, stiffness = 380f),
             fastEffects = spring(dampingRatio = 1.0f, stiffness = 3800f),
             defaultEffects = spring(dampingRatio = 1.0f, stiffness = 1600f),
-            slowEffects = spring(dampingRatio = 1.0f, stiffness = 800f)
+            slowEffects = spring(dampingRatio = 1.0f, stiffness = 800f),
+            defaultEffectsColor = spring(dampingRatio = 1.0f, stiffness = 1600f)
         )
 
         val Reduced = LobbyMotion(
@@ -54,7 +57,8 @@ data class LobbyMotion(
             defaultSpatialDp = snap(),
             fastEffects = tween(durationMillis = 120),
             defaultEffects = tween(durationMillis = 160),
-            slowEffects = tween(durationMillis = 220)
+            slowEffects = tween(durationMillis = 220),
+            defaultEffectsColor = tween(durationMillis = 160)
         )
 
         val Off = LobbyMotion(
@@ -65,7 +69,8 @@ data class LobbyMotion(
             defaultSpatialDp = snap(),
             fastEffects = snap(),
             defaultEffects = snap(),
-            slowEffects = snap()
+            slowEffects = snap(),
+            defaultEffectsColor = snap()
         )
 
         fun forMode(mode: AnimationMode): LobbyMotion = when (mode) {

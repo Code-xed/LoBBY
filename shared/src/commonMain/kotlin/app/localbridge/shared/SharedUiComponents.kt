@@ -301,7 +301,7 @@ fun BouncyCard(
     )
     val animatedColor by animateColorAsState(
         targetValue = containerColor,
-        animationSpec = motion.defaultEffects,
+        animationSpec = motion.defaultEffectsColor,
         label = "cardBg"
     )
     val clickableModifier = if (onClick != null) {

@@ -211,7 +211,7 @@ fun SettingsSelectable(
     )
     val bg by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        animationSpec = motion.defaultEffects,
+        animationSpec = motion.defaultEffectsColor,
         label = "selectableBg"
     )
     val shape = RoundedCornerShape(radius)
@@ -335,7 +335,7 @@ fun QuickToggleTile(
     )
     val bg by animateColorAsState(
         targetValue = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-        animationSpec = motion.defaultEffects,
+        animationSpec = motion.defaultEffectsColor,
         label = "tileBg"
     )
     val fg = if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface

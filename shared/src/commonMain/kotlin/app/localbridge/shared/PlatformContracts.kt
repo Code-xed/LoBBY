@@ -24,3 +24,38 @@ interface WebdavInterfacePort {
     fun selectedInterfaceId(): String
     fun saveSelectedInterface(id: String)
 }
+
+/** Capability state for optional Phase 6 proximity initiation (S4). */
+sealed interface ProximityCapability {
+    data class Unsupported(val reason: String) : ProximityCapability
+    data object PermissionNeeded : ProximityCapability
+    data object Off : ProximityCapability
+    data object Ready : ProximityCapability
+}
+
+/** Ephemeral hint exchanged by proximity hardware; never carries addresses or keys. */
+data class ProximityHint(
+    val deviceId: String,
+    val nonce: String
+)
+
+/** Platform-neutral contract for optional proximity initiation hints (Phase 6). */
+interface ProximityPort {
+    fun currentCapability(): ProximityCapability
+    fun start(
+        onCapabilityChanged: (ProximityCapability) -> Unit = {},
+        onHint: (ProximityHint) -> Unit
+    )
+    fun stop()
+}
+
+object NoOpProximityPort : ProximityPort {
+    override fun currentCapability(): ProximityCapability =
+        ProximityCapability.Unsupported("Proximity initiation is not enabled on this target")
+
+    override fun start(onCapabilityChanged: (ProximityCapability) -> Unit, onHint: (ProximityHint) -> Unit) {
+        onCapabilityChanged(currentCapability())
+    }
+
+    override fun stop() = Unit
+}

@@ -122,4 +122,16 @@ class SharedContractsTest {
         val receivedEntry = TransferHistoryEntry("1", "a.bin", "Peer", 10L, "application/octet-stream", 1L, "completed")
         assertEquals("in", receivedEntry.direction)
     }
+
+    @Test
+    fun proximityPortScaffoldExposesCapabilityAndHints() {
+        assertTrue(NoOpProximityPort.currentCapability() is ProximityCapability.Unsupported)
+        var reported: ProximityCapability? = null
+        NoOpProximityPort.start(onCapabilityChanged = { reported = it }, onHint = {})
+        assertTrue(reported is ProximityCapability.Unsupported)
+
+        val hint = ProximityHint(deviceId = "abc123", nonce = "n1")
+        assertEquals("abc123", hint.deviceId)
+        assertEquals("n1", hint.nonce)
+    }
 }

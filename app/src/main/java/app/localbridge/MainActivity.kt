@@ -15,6 +15,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.localbridge.shared.*
+import app.localbridge.shared.nav.*
+import app.localbridge.shared.screens.*
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.adamglin.PhosphorIcons
@@ -147,12 +150,16 @@ class MainActivity : ComponentActivity() {
                 var benchmarkFile by remember { mutableStateOf<SharedItem?>(null) }
                 var renamePeer by remember { mutableStateOf<LobbyIdentity.TrustedPeer?>(null) }
                 var renameDeviceName by remember { mutableStateOf("") }
-                var page by remember {
-                    mutableStateOf(when {
-                        selectedFiles.isNotEmpty() -> "send"
-                        intent.getBooleanExtra("lobby_open_inbox", false) -> "send"
-                        else -> "home"
-                    })
+                val navigator = rememberLobbyNavigator(
+                    when {
+                        selectedFiles.isNotEmpty() -> LobbyRoute.Send
+                        intent.getBooleanExtra("lobby_open_inbox", false) -> LobbyRoute.Send
+                        else -> LobbyRoute.Home
+                    }
+                )
+                val page = navigator.currentRoute.toLegacyPageId()
+                BackHandler(enabled = navigator.canGoBack) {
+                    navigator.pop()
                 }
                 // All Files Access exists only on Android 11 (API 30) and newer.
                 // Older versions use the Storage Access Framework (SAF).
@@ -175,7 +182,7 @@ class MainActivity : ComponentActivity() {
                             selectedFiles = incoming
                             selectedDevice = null
                             transferStatus = "Files ready to send"
-                            page = "send"
+                            navigator.switchTab(LobbyRoute.Send)
                         }
                         incomingIntent.getStringExtra("lobby_transfer_id")?.let { selectedHistoryTransferId = it }
                         if (incomingIntent.hasExtra("lobby_open_inbox")) {
@@ -187,9 +194,9 @@ class MainActivity : ComponentActivity() {
                         } else {
                             TransferHistoryStore.hasUnseen(this@MainActivity, historyEntries)
                         }
-                                page = "inbox"
+                                navigator.switchTab(LobbyRoute.History)
                             } else if (incoming.isEmpty()) {
-                                page = "home"
+                                navigator.switchTab(LobbyRoute.Home)
                             }
                         }
                     }
@@ -215,7 +222,7 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.LaunchedEffect(selectedHistoryTransferId, historyEntries) {
                     if (selectedHistoryTransferId != null && historyEntries.any { it.id == selectedHistoryTransferId }) {
                         historyExpandedInSend = true
-                        page = "send"
+                        navigator.switchTab(LobbyRoute.Send)
                     }
                 }
 
@@ -297,1071 +304,387 @@ class MainActivity : ComponentActivity() {
                     if (currentPage == "home" || currentPage == "settings" || currentPage == "send") {
                     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 136.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         if (currentPage == "home") {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column {
-                                Text("LoBBY", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.2).sp, color = MaterialTheme.colorScheme.onBackground)
-                                Text("Fast local-network sharing", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                            }
-                            StatusPill(active = running, activeText = "LIVE", idleText = "IDLE")
-                        }
-
-                        AnimatedVisibility(
-                            visible = pairingRequests.isNotEmpty(),
-                            enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
-                        ) {
-                            BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text("PAIRING REQUESTS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                                    pairingRequests.forEach { request ->
-                                        Text(request.optString("name", "LoBBY device"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                        Text("Verification code: ${request.optString("code")} · Compare this code with the sender before accepting.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            Button(onClick = {
-                                                val result = server?.decidePairingLocally(request.optString("nonce"), true) ?: "expired"
-                                                status = if (result == "accepted") "Device paired successfully" else "Pairing failed: $result"
-                                                serverRevision++
-                                            }, modifier = Modifier.weight(1f), shape = CircleShape) { Text("Accept & trust") }
-                                            OutlinedButton(onClick = {
-                                                server?.decidePairingLocally(request.optString("nonce"), false)
-                                                serverRevision++
-                                            }, modifier = Modifier.weight(1f), shape = CircleShape) { Text("Decline") }
-                                        }
-                                        if (request != pairingRequests.last()) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                    }
-                                }
-                            }
-                        }
-
-                        AnimatedVisibility(
-                            visible = incomingTransfers.isNotEmpty(),
-                            enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
-                        ) {
-                            BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text("INCOMING TRANSFERS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                                    incomingTransfers.forEach { request ->
-                                        Text(request.senderName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                        Text(request.files.joinToString(" · ") { it.name }, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 3)
-                                        Text("${request.files.size} file(s) · ${formatFileSize(request.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                        if (request.status == "pending") {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                Button(onClick = {
-                                                    val result = server?.decideTransferLocally(request.id, true) ?: "expired"
-                                                    status = if (result == "accepted") "Transfer accepted" else "Could not accept: $result"
-                                                    serverRevision++
-                                                }, modifier = Modifier.weight(1f), shape = CircleShape) { Text("Accept") }
-                                                OutlinedButton(onClick = {
-                                                    server?.decideTransferLocally(request.id, false)
-                                                    status = "Transfer declined"
-                                                    serverRevision++
-                                                }, modifier = Modifier.weight(1f), shape = CircleShape) { Text("Decline") }
-                                            }
-                                        } else {
-                                            val receivedFraction = if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
-                                            Text("${request.status.replaceFirstChar { it.uppercase() }} · ${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}", color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily(), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                            ExpressiveProgressBar(progress = receivedFraction, style = progressBarStyle)
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text(formatSpeed(request.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily(), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                                Text(request.etaSeconds?.let { "${formatDuration(it)} left" } ?: "Calculating ETA…", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                            }
-                                            request.files.forEachIndexed { fileIndex, file ->
-                                                val fileReceived = request.fileReceivedBytes.getOrNull(fileIndex) ?: 0L
-                                                val fileFraction = if (file.size > 0L) (fileReceived.toFloat() / file.size).coerceIn(0f, 1f) else if (request.status == "receiving") 0f else 1f
-                                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                        Text(file.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily(), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
-                                                        Text("${(fileFraction * 100).toInt()}% · ${formatFileSize(fileReceived)} / ${formatFileSize(file.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                                                    }
-                                                    ExpressiveProgressBar(progress = fileFraction, style = progressBarStyle)
-                                                }
-                                            }
-                                        }
-                                        if (request != incomingTransfers.last()) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                    }
-                                }
-                            }
-                        }
-
-                        BouncyCard(
-                            shape = RoundedCornerShape(28.dp),
-                            containerColor = if (running) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                // Section 1: This device (Receive & broadcast)
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        SectionLabel("THIS DEVICE")
-                                        Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
-                                    }
-                                    Text(if (running) "Ready to catch files" else "Turn on LoBBY to receive", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                    Text(
-                                        if (running) "Discoverable on your local network for nearby LoBBY devices and browsers." else "Make this device discoverable on your local network.",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 13.sp
+                            HomeScreen(
+                                running = running,
+                                status = status,
+                                url = url,
+                                pairingRequests = pairingRequests.map {
+                                    PairingRequestUi(
+                                        nonce = it.optString("nonce"),
+                                        name = it.optString("name", "LoBBY device"),
+                                        code = it.optString("code")
                                     )
-                                    AnimatedVisibility(
-                                        visible = url != null,
-                                        enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                                        exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
-                                    ) {
-                                        if (url != null) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                Text(
-                                                    url!!,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
-                                                        .clickable {
-                                                            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) { status = "No browser available to open the link" }
-                                                        }
-                                                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    fontFamily = JetBrainsMonoFamily(),
-                                                    fontWeight = FontWeight.Normal,
-                                                    textDecoration = TextDecoration.Underline
-                                                )
-                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    OutlinedButton(onClick = { qrDialog = true }, modifier = Modifier.weight(1f), shape = CircleShape) {
-                                                        Icon(PhosphorIcons.Bold.QrCode, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                        Spacer(Modifier.width(6.dp))
-                                                        Text("QR code")
-                                                    }
-                                                    OutlinedButton(onClick = {
-                                                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                        clipboard.setPrimaryClip(ClipData.newPlainText("LoBBY address", url))
-                                                        status = "Address copied"
-                                                    }, modifier = Modifier.weight(1f), shape = CircleShape) {
-                                                        Icon(PhosphorIcons.Bold.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                        Spacer(Modifier.width(6.dp))
-                                                        Text("Copy link")
-                                                    }
-                                                }
-                                            }
-                                        }
+                                },
+                                incomingTransfers = incomingTransfers.map {
+                                    IncomingTransferUi(
+                                        id = it.id,
+                                        senderName = it.senderName,
+                                        files = it.files,
+                                        totalBytes = it.totalBytes,
+                                        receivedBytes = it.receivedBytes,
+                                        speedBytesPerSecond = it.speedBytesPerSecond,
+                                        etaSeconds = it.etaSeconds,
+                                        status = it.status,
+                                        fileReceivedBytes = it.fileReceivedBytes
+                                    )
+                                },
+                                nearbyDevices = nearbyDevices,
+                                isTrustedDevice = { device ->
+                                    device.deviceId?.let { LobbyIdentity.findTrustedPeer(this@MainActivity, it) != null } == true
+                                },
+                                progressBarStyle = progressBarStyle,
+                                historyEntries = historyEntries,
+                                hasUnseenHistory = hasUnseenHistory,
+                                onDecidePairing = { nonce, accept ->
+                                    val result = server?.decidePairingLocally(nonce, accept) ?: "expired"
+                                    if (accept) {
+                                        status = if (result == "accepted") "Device paired successfully" else "Pairing failed: $result"
                                     }
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        ReactiveIconPill(
-                                            label = if (running) "Turn off" else "Turn on",
-                                            icon = if (running) PhosphorIcons.Fill.Stop else PhosphorIcons.Fill.Play,
-                                            onClick = {
-                                                if (!running) try {
-                                                    if (allFilesMode && !allFilesGranted) throw IllegalStateException("Grant All Files Access before starting")
-                                                    if (allFilesMode && (!browserFolder.exists() || !browserFolder.isDirectory)) throw IllegalStateException("Selected folder is unavailable")
-                                                    prefs.edit().putString("share_path", sharePath).apply()
-                                                    prefs.edit().putString("share_path", sharePath)
-                                                        .putString("shared_uri", shareUri?.toString())
-                                                        .putString("website_uri", siteUri?.toString())
-                                                        .putBoolean("all_files_mode", allFilesMode)
-                                                        .putString("file_root", browserFolder.absolutePath)
-                                                        .apply()
-                                                    val serviceIntent = Intent(this@MainActivity, LobbyServerService::class.java)
-                                                    androidx.core.content.ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
-                                                    url = lanIp()?.let { "http://$it:8765" }
-                                                    running = true
-                                                    status = "Starting LoBBY receiving service…"
-                                                } catch (e: Exception) { status = "Start failed: ${e.message}" }
-                                                else {
-                                                    stopService(Intent(this@MainActivity, LobbyServerService::class.java))
-                                                    running = false
-                                                    url = null
-                                                    status = "Server stopped"
-                                                }
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        OutlinedButton(
-                                            onClick = { page = "send" },
-                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                                            shape = CircleShape,
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)),
-                                            colors = ButtonDefaults.outlinedButtonColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                                contentColor = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        ) {
-                                            Icon(PhosphorIcons.Bold.PaperPlaneTilt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(7.dp))
-                                            Text("Send files", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        }
-                                    }
-                                }
-
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-
-                                // Section 2: Nearby devices (Quick send, flat list)
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        SectionLabel("NEARBY DEVICES")
-                                        Row(
-                                            modifier = Modifier
-                                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), CircleShape)
-                                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                        ) {
-                                            ExpressiveBeacon(active = true)
-                                            Text("Scanning", color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                        }
-                                    }
-                                    if (nearbyDevices.isEmpty()) {
-                                        Text(
-                                            "No nearby LoBBY devices yet. Turn on LoBBY on another device on the same Wi-Fi or hotspot.",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 13.sp
-                                        )
+                                    serverRevision++
+                                },
+                                onDecideTransfer = { id, accept ->
+                                    val result = server?.decideTransferLocally(id, accept) ?: "expired"
+                                    status = if (accept) {
+                                        if (result == "accepted") "Transfer accepted" else "Could not accept: $result"
                                     } else {
-                                        nearbyDevices.forEachIndexed { index, device ->
-                                            val isTrusted = device.deviceId?.let { LobbyIdentity.findTrustedPeer(this@MainActivity, it) != null } == true
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                                                    .clickable {
-                                                        selectedDevice = device
-                                                        transferStatus = if (selectedFiles.isEmpty()) "Choose files to send to ${device.name}" else "${selectedFiles.size} file(s) ready for ${device.name}"
-                                                        page = "send"
-                                                    }
-                                                    .padding(12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                            ) {
-                                                DeviceAvatar(name = device.name, trusted = isTrusted)
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(device.name.removePrefix("LoBBY-"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                                    Text("${if (isTrusted) "Trusted · " else ""}${device.host}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Normal, fontSize = 12.sp)
-                                                }
-                                                Text("Send →", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                            }
-                                            if (index != nearbyDevices.lastIndex) {
-                                                Spacer(Modifier.height(2.dp))
-                                            }
-                                        }
+                                        "Transfer declined"
                                     }
+                                    serverRevision++
+                                },
+                                onOpenUrl = { targetUrl ->
+                                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))) }
+                                    catch (_: Exception) { status = "No browser available to open the link" }
+                                },
+                                onShowQr = { qrDialog = true },
+                                onCopyUrl = { targetUrl ->
+                                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("LoBBY address", targetUrl))
+                                    status = "Address copied"
+                                },
+                                onToggleServer = {
+                                    if (!running) try {
+                                        if (allFilesMode && !allFilesGranted) throw IllegalStateException("Grant All Files Access before starting")
+                                        if (allFilesMode && (!browserFolder.exists() || !browserFolder.isDirectory)) throw IllegalStateException("Selected folder is unavailable")
+                                        prefs.edit().putString("share_path", sharePath)
+                                            .putString("shared_uri", shareUri?.toString())
+                                            .putString("website_uri", siteUri?.toString())
+                                            .putBoolean("all_files_mode", allFilesMode)
+                                            .putString("file_root", browserFolder.absolutePath)
+                                            .apply()
+                                        val serviceIntent = Intent(this@MainActivity, LobbyServerService::class.java)
+                                        androidx.core.content.ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
+                                        url = lanIp()?.let { "http://$it:8765" }
+                                        running = true
+                                        status = "Starting LoBBY receiving service…"
+                                    } catch (e: Exception) { status = "Start failed: ${e.message}" }
+                                    else {
+                                        stopService(Intent(this@MainActivity, LobbyServerService::class.java))
+                                        running = false
+                                        url = null
+                                        status = "Server stopped"
+                                    }
+                                },
+                                onOpenSend = { navigator.switchTab(LobbyRoute.Send) },
+                                onSelectDevice = { device ->
+                                    selectedDevice = device
+                                    transferStatus = if (selectedFiles.isEmpty()) "Choose files to send to ${device.name}" else "${selectedFiles.size} file(s) ready for ${device.name}"
+                                    navigator.switchTab(LobbyRoute.Send)
+                                },
+                                onOpenHistory = {
+                                    TransferHistoryStore.markAllSeen(this@MainActivity)
+                                    hasUnseenHistory = false
+                                    historyExpandedInSend = true
+                                    navigator.switchTab(LobbyRoute.Send)
                                 }
-                            }
-                        }
-
-                            BouncyCard(onClick = {
-                                TransferHistoryStore.markAllSeen(this@MainActivity)
-                                hasUnseenHistory = false
-                                historyExpandedInSend = true
-                                page = "send"
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    Box(
-                                        Modifier
-                                            .size(42.dp)
-                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(PhosphorIcons.Bold.Tray, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
-                                        if (hasUnseenHistory) {
-                                            Box(
-                                                Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(4.dp)
-                                                    .size(8.dp)
-                                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                            )
-                                        }
-                                    }
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        SectionLabel("RECEIVED & HISTORY")
-                                        Text(
-                                            if (historyEntries.isEmpty()) "No received files yet" else "${historyEntries.size} transfer(s) in history",
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
-                                    }
-                                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)) {
-                                        Text("View →", modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    }
-                                }
-                            }
+                            )
                         }
 
                         if (currentPage == "send") {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { page = "home" }) { Text("← Home") }
-                                Spacer(Modifier.weight(1f))
-                                SectionLabel("TRANSFER")
-                            }
-                            Text("Send files", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Choose files, pick a nearby LoBBY device, and monitor live throughput.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-
-                            AnimatedVisibility(
-                                visible = incomingTransfers.isNotEmpty(),
-                                enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
-                            ) {
-                                BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        SectionLabel("INCOMING TRANSFERS")
-                                        incomingTransfers.forEach { request ->
-                                            val receivedFraction = if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
-                                            Text(request.senderName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                            Text(request.files.joinToString(" · ") { it.name }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, fontSize = 12.sp, maxLines = 2)
-                                            if (request.status != "pending") {
-                                                ExpressiveProgressBar(progress = receivedFraction, style = progressBarStyle)
-                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text(formatSpeed(request.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily(), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                                    Text("${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                                }
-                                            }
-                                            if (request != incomingTransfers.last()) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                            SendScreen(
+                                incomingTransfers = incomingTransfers.map {
+                                    IncomingTransferUi(
+                                        id = it.id,
+                                        senderName = it.senderName,
+                                        files = it.files,
+                                        totalBytes = it.totalBytes,
+                                        receivedBytes = it.receivedBytes,
+                                        speedBytesPerSecond = it.speedBytesPerSecond,
+                                        etaSeconds = it.etaSeconds,
+                                        status = it.status,
+                                        fileReceivedBytes = it.fileReceivedBytes
+                                    )
+                                },
+                                selectedFiles = selectedFiles.map { QueuedSendFileUi(it.name, it.size, it.mimeType) },
+                                sending = sending,
+                                transferProgress = transferProgress,
+                                nearbyDevices = nearbyDevices,
+                                selectedDevice = selectedDevice,
+                                isTrustedDevice = { device ->
+                                    device.deviceId?.let { LobbyIdentity.findTrustedPeer(this@MainActivity, it) != null } == true
+                                },
+                                pairingInProgress = pairingInProgress,
+                                transferStatus = transferStatus,
+                                progressBarStyle = progressBarStyle,
+                                historyExpandedInSend = historyExpandedInSend,
+                                historyEntries = historyEntries,
+                                formatTimestamp = { timestamp ->
+                                    java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault())
+                                        .format(java.util.Date(timestamp))
+                                },
+                                onBackHome = { navigator.switchTab(LobbyRoute.Home) },
+                                onPickFiles = { sendFilePicker.launch(arrayOf("*/*")) },
+                                onRemoveFile = { index ->
+                                    selectedFiles = selectedFiles.filterIndexed { i, _ -> i != index }
+                                },
+                                onSelectDevice = { device ->
+                                    selectedDevice = device
+                                    transferStatus = "Ready to send to ${device.name.removePrefix("LoBBY-")}"
+                                },
+                                onPairDevice = { selectedPeer ->
+                                    pairingInProgress = true
+                                    pairingSucceeded = false
+                                    pairingCode = null
+                                    pairingStatus = "Waiting for the receiving device to display and approve the same verification code…"
+                                    pairingOperation = NativeTransferClient(this@MainActivity).beginPairing(
+                                        selectedPeer,
+                                        onCode = { code, name, remoteId -> runOnUiThread {
+                                            pairingCode = code
+                                            pairingDeviceName = name
+                                            selectedDevice = selectedPeer.copy(deviceId = remoteId)
+                                            nearbyDevices = nearbyDevices.map { if (it.baseUrl == selectedPeer.baseUrl) it.copy(deviceId = remoteId) else it }
+                                        } },
+                                        onFinished = { success, message -> runOnUiThread {
+                                            pairingInProgress = false
+                                            pairingSucceeded = success
+                                            pairingStatus = message
+                                            if (success) serverRevision++ else pairingCode = null
+                                            transferStatus = message
+                                        } }
+                                    )
+                                    activePairingOperation = pairingOperation
+                                },
+                                onStartTransfer = { target ->
+                                    sending = true
+                                    transferProgress = null
+                                    transferStatus = "Requesting permission from ${target.name.removePrefix("LoBBY-")}…"
+                                    val payloads = selectedFiles.map { TransferPayload(it.uri, it.name, it.mimeType, it.size) }
+                                    transferOperation = NativeTransferClient(this@MainActivity).startTransfer(target, payloads, performanceTuning) { progress ->
+                                        runOnUiThread {
+                                            transferProgress = progress
+                                            transferStatus = progress.status
+                                            if (progress.finished) sending = false
                                         }
                                     }
-                                }
-                            }
-
-                            BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                        SectionLabel("FILES (${selectedFiles.size})")
-                                        OutlinedButton(onClick = { sendFilePicker.launch(arrayOf("*/*")) }, enabled = !sending, shape = CircleShape, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) { Text("+ Add files", fontSize = 12.sp) }
-                                    }
-                                    if (selectedFiles.isEmpty()) {
-                                        Text("No files selected. Add files here, or use Android's Share menu and choose LoBBY.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                    } else {
-                                        selectedFiles.forEachIndexed { index, item ->
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(item.name, color = MaterialTheme.colorScheme.onSurface, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, maxLines = 2)
-                                                    Text("${formatFileSize(item.size)} · ${item.mimeType}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp)
-                                                }
-                                                TextButton(enabled = !sending, onClick = { selectedFiles = selectedFiles.filterIndexed { i, _ -> i != index } }) { Text("Remove") }
-                                            }
-                                            if (index != selectedFiles.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                        }
-                                    }
-                                }
-                            }
-
-                            AnimatedVisibility(
-                                visible = transferProgress != null,
-                                enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
-                            ) {
-                                transferProgress?.let { progress ->
-                                    val fraction = if (progress.error != null) {
-                                        if (progress.totalBytes > 0L) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
-                                    } else if (progress.finished) 1f else if (progress.totalBytes > 0L) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
-                                    BouncyCard(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                                SectionLabel("LIVE TRANSFER")
-                                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)) {
-                                                    Text("${(fraction * 100).toInt()}%", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp)
-                                                }
-                                            }
-                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                    Text(formatSpeed(progress.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 20.sp)
-                                                    Text("${formatFileSize(progress.transferredBytes)} / ${formatFileSize(progress.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 12.sp)
-                                                }
-                                                val etaSeconds = progress.etaSeconds
-                                                val progressError = progress.error
-                                                val etaLabel = when {
-                                                    progressError != null -> "Failed"
-                                                    progress.finished -> "Complete"
-                                                    etaSeconds != null -> "${formatDuration(etaSeconds)} left"
-                                                    progress.transferredBytes <= 0L -> "Starting…"
-                                                    else -> "Estimating…"
-                                                }
-                                                Text(etaLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 12.sp)
-                                            }
-                                            ExpressiveProgressBar(progress = fraction, style = progressBarStyle)
-                                            val transferError = progress.error
-                                            if (transferError != null) {
-                                                Text(transferError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                            } else if (progress.currentFile.isNotBlank() && !progress.finished) {
-                                                Text("Current file: ${progress.currentFile}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1)
-                                            }
-                                            progress.fileBytes.forEachIndexed { index, transferred ->
-                                                val item = selectedFiles.getOrNull(index) ?: return@forEachIndexed
-                                                val fileTotal = progress.fileTotalBytes.getOrNull(index) ?: item.size
-                                                val itemFraction = if (fileTotal > 0L) (transferred.toFloat() / fileTotal).coerceIn(0f, 1f) else 1f
-                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                        Text(item.name, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                                                        Text("${(itemFraction * 100).toInt()}% · ${formatFileSize(transferred)} / ${formatFileSize(fileTotal)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp)
-                                                    }
-                                                    ExpressiveProgressBar(progress = itemFraction, style = progressBarStyle)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    SectionLabel("SEND TO")
-                                    if (nearbyDevices.isEmpty()) {
-                                        Text("Searching for LoBBY devices… Turn on LoBBY on the receiving device.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                    } else {
-                                        nearbyDevices.forEach { device ->
-                                            val isSelected = selectedDevice?.baseUrl == device.baseUrl
-                                            val isTrusted = device.deviceId?.let { LobbyIdentity.findTrustedPeer(this@MainActivity, it) != null } == true
-                                            BouncyCard(
-                                                onClick = {
-                                                    selectedDevice = device
-                                                    transferStatus = "Ready to send to ${device.name.removePrefix("LoBBY-")}"
-                                                },
-                                                enabled = !sending,
-                                                selected = isSelected,
-                                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surfaceContainer,
-                                                cornerRadius = 18.dp,
-                                                border = null,
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                                    DeviceAvatar(name = device.name, trusted = isTrusted)
-                                                    Column(Modifier.weight(1f)) {
-                                                        Text(device.name.removePrefix("LoBBY-"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                                        Text("${device.host}:${device.port}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Normal, fontSize = 11.sp)
-                                                        Text(if (isTrusted) "Paired · Trusted" else "Not paired yet", color = if (isTrusted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
-                                                    }
-                                                    Text(if (isSelected) "Selected ✓" else "Select", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                                }
-                                            }
-                                        }
-                                    }
-                                    val selectedPeer = selectedDevice
-                                    val selectedPeerTrusted = selectedPeer?.deviceId?.let { LobbyIdentity.findTrustedPeer(this@MainActivity, it) != null } == true
-                                    if (selectedPeer != null && !selectedPeerTrusted) {
-                                        OutlinedButton(
-                                            enabled = !pairingInProgress && !sending,
-                                            onClick = {
-                                                pairingInProgress = true
-                                                pairingSucceeded = false
-                                                pairingCode = null
-                                                pairingStatus = "Waiting for the receiving device to display and approve the same verification code…"
-                                                pairingOperation = NativeTransferClient(this@MainActivity).beginPairing(
-                                                    selectedPeer,
-                                                    onCode = { code, name, remoteId -> runOnUiThread {
-                                                        pairingCode = code
-                                                        pairingDeviceName = name
-                                                        selectedDevice = selectedPeer.copy(deviceId = remoteId)
-                                                        nearbyDevices = nearbyDevices.map { if (it.baseUrl == selectedPeer.baseUrl) it.copy(deviceId = remoteId) else it }
-                                                    } },
-                                                    onFinished = { success, message -> runOnUiThread {
-                                                        pairingInProgress = false
-                                                        pairingSucceeded = success
-                                                        pairingStatus = message
-                                                        if (success) serverRevision++ else pairingCode = null
-                                                        transferStatus = message
-                                                    } }
-                                                )
-                                                activePairingOperation = pairingOperation
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = CircleShape
-                                        ) { Text(if (pairingInProgress) "Pairing…" else "Pair this device (optional)") }
-                                        Text("Pairing saves this device as trusted for future automatic acceptance. You can send without pairing.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                    }
-                                    Button(
-                                        enabled = !sending && selectedFiles.isNotEmpty() && selectedPeer != null,
-                                        onClick = {
-                                            val target = selectedPeer ?: return@Button
-                                            sending = true
-                                            transferProgress = null
-                                            transferStatus = "Requesting permission from ${target.name.removePrefix("LoBBY-")}…"
-                                            val payloads = selectedFiles.map { TransferPayload(it.uri, it.name, it.mimeType, it.size) }
-                                            transferOperation = NativeTransferClient(this@MainActivity).startTransfer(target, payloads, performanceTuning) { progress ->
-                                                runOnUiThread {
-                                                    transferProgress = progress
-                                                    transferStatus = progress.status
-                                                    if (progress.finished) sending = false
-                                                }
-                                            }
-                                            activeTransferOperation = transferOperation
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = CircleShape,
-                                        contentPadding = PaddingValues(vertical = 14.dp)
-                                    ) { Text(if (sending) "Sending…" else "Send ${selectedFiles.size} file(s)", fontWeight = FontWeight.SemiBold) }
-                                    if (sending) OutlinedButton(onClick = { transferOperation?.cancel(); transferStatus = "Cancelling transfer…" }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) { Text("Cancel transfer") }
-                                    if (transferStatus.isNotBlank()) Text(transferStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                    selectedDevice?.let { target ->
-                                        OutlinedButton(
-                                            enabled = !sending,
-                                            onClick = {
-                                                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target.baseUrl))) }
-                                                catch (_: Exception) { transferStatus = "No browser available to open this device" }
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = CircleShape
-                                        ) { Text("Open this device in browser instead") }
-                                    }
-                                    Text("Both devices must be on the same local network. Native transfers use signed device identity, receiver approval and parallel HTTP chunk uploads. Browser sharing remains available separately.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                }
-                            }
-
-                            SettingsAccordion(
-                                title = "Received & transfer history",
-                                subtitle = if (historyEntries.isEmpty()) "No received files yet" else "${historyEntries.size} transfer(s) · Tap to view, open, share or delete",
-                                expanded = historyExpandedInSend,
-                                onToggle = {
+                                    activeTransferOperation = transferOperation
+                                },
+                                onCancelTransfer = {
+                                    transferOperation?.cancel()
+                                    transferStatus = "Cancelling transfer…"
+                                },
+                                onOpenDeviceInBrowser = { target ->
+                                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target.baseUrl))) }
+                                    catch (_: Exception) { transferStatus = "No browser available to open this device" }
+                                },
+                                onToggleHistory = {
                                     val next = !historyExpandedInSend
                                     historyExpandedInSend = next
                                     if (next) {
                                         TransferHistoryStore.markAllSeen(this@MainActivity)
                                         hasUnseenHistory = false
                                     }
+                                },
+                                onClearHistory = {
+                                    TransferHistoryStore.clear(this@MainActivity)
+                                    historyEntries = emptyList()
+                                    hasUnseenHistory = false
+                                },
+                                onSelectHistoryEntry = { entry -> selectedHistoryTransferId = entry.id },
+                                onOpenHistoryEntry = { entry, share -> openHistoryEntry(entry, share) },
+                                onDeleteHistoryEntry = { entry ->
+                                    deleteHistoryEntry(entry)
+                                    historyEntries = TransferHistoryStore.load(this@MainActivity)
                                 }
-                            ) {
-                                if (historyEntries.isNotEmpty()) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Completed files are saved in your shared folder.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                                        TextButton(onClick = {
-                                            TransferHistoryStore.clear(this@MainActivity)
-                                            historyEntries = emptyList()
-                                            hasUnseenHistory = false
-                                        }) {
-                                            Icon(PhosphorIcons.Bold.Trash, contentDescription = null, modifier = Modifier.size(14.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Clear all", fontSize = 12.sp)
-                                        }
-                                    }
-                                    historyEntries.forEach { entry ->
-                                        val thumbIcon = when {
-                                            entry.mimeType.startsWith("audio/") || entry.name.endsWith(".mp3", true) || entry.name.endsWith(".flac", true) || entry.name.endsWith(".wav", true) -> PhosphorIcons.Bold.MusicNote
-                                            entry.mimeType.startsWith("image/") -> PhosphorIcons.Bold.Image
-                                            entry.mimeType.startsWith("video/") -> PhosphorIcons.Bold.VideoCamera
-                                            else -> PhosphorIcons.Bold.File
-                                        }
-                                        Surface(
-                                            shape = RoundedCornerShape(18.dp),
-                                            color = MaterialTheme.colorScheme.surfaceContainer,
-                                            modifier = Modifier.fillMaxWidth().clickable { selectedHistoryTransferId = entry.id }
-                                        ) {
-                                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                    Box(
-                                                        Modifier
-                                                            .size(38.dp)
-                                                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), RoundedCornerShape(12.dp)),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(thumbIcon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
-                                                    }
-                                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 2)
-                                                        Text("${entry.sender} · ${formatFileSize(entry.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp)
-                                                    }
-                                                }
-                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(
-                                                        "${entry.status.uppercase()} · ${java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(entry.timestamp))}",
-                                                        color = if (entry.status == "completed") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        fontSize = 10.sp
-                                                    )
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        if (entry.status == "completed" && entry.uri.isNotBlank()) {
-                                                            Button(onClick = { openHistoryEntry(entry, false) }, shape = CircleShape, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Open", fontSize = 11.sp) }
-                                                            OutlinedButton(onClick = { openHistoryEntry(entry, true) }, shape = CircleShape, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) { Text("Share", fontSize = 11.sp) }
-                                                        }
-                                                        OutlinedButton(
-                                                            onClick = {
-                                                                deleteHistoryEntry(entry)
-                                                                historyEntries = TransferHistoryStore.load(this@MainActivity)
-                                                            },
-                                                            shape = CircleShape,
-                                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                                                        ) { Text("Delete", fontSize = 11.sp) }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Text("No transfers yet. Accepted and completed transfers will appear here.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                                }
-                            }
+                            )
                         }
 
                         if (currentPage == "settings") {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { page = "home" }) { Text("← Home") }
-                            Spacer(Modifier.weight(1f))
-                            SectionLabel("SETTINGS")
-                        }
-                        Text("Settings", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                        Text("Configure transfer speed, progress style, device trust, and storage.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-
-                        SettingsAccordion(
-                            title = "Transfer performance & tuning",
-                            subtitle = "${performanceProfile.title} · ${performanceTuning.maxConnections} max connections · ${performanceTuning.chunkSizeMiB} MiB chunks",
-                            expanded = expandedSettingsSection == "performance",
-                            onToggle = { expandedSettingsSection = if (expandedSettingsSection == "performance") null else "performance" }
-                        ) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Choose a speed profile or customize parallel file & chunk connections. No artificial bandwidth cap.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                PerformanceProfileSelector(
-                                    selectedProfile = performanceProfile,
-                                    onSelectProfile = { preset ->
-                                        performanceProfile = preset
-                                        if (preset == TransferProfile.CUSTOM) {
-                                            getSharedPreferences("lobby_performance", MODE_PRIVATE).edit().putString("profile", TransferProfile.CUSTOM.name).apply()
-                                            performanceTuning = TransferPerformance.loadTuning(this@MainActivity)
-                                        } else {
-                                            performanceTuning = TransferTuning.preset(preset)
-                                            TransferPerformance.save(this@MainActivity, preset, performanceTuning)
-                                        }
+                            val trustedPeers = LobbyIdentity.trustedPeers(this@MainActivity)
+                            SettingsScreen(
+                                expandedSection = expandedSettingsSection,
+                                onToggleSection = { section ->
+                                    expandedSettingsSection = if (expandedSettingsSection == section) null else section
+                                },
+                                performanceProfile = performanceProfile,
+                                performanceTuning = performanceTuning,
+                                onSelectProfile = { preset ->
+                                    performanceProfile = preset
+                                    if (preset == TransferProfile.CUSTOM) {
+                                        getSharedPreferences("lobby_performance", MODE_PRIVATE).edit().putString("profile", TransferProfile.CUSTOM.name).apply()
+                                        performanceTuning = TransferPerformance.loadTuning(this@MainActivity)
+                                    } else {
+                                        performanceTuning = TransferTuning.preset(preset)
+                                        TransferPerformance.save(this@MainActivity, preset, performanceTuning)
                                     }
-                                )
-                                if (performanceProfile == TransferProfile.CUSTOM) {
-                                    Text("Custom limits", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                                    Text("Maximum simultaneous files: ${performanceTuning.maxParallelFiles}", fontSize = 12.sp)
-                                    Slider(value = performanceTuning.maxParallelFiles.toFloat(), onValueChange = { value ->
-                                        performanceTuning = performanceTuning.copy(maxParallelFiles = value.toInt()).normalized()
-                                        TransferPerformance.save(this@MainActivity, TransferProfile.CUSTOM, performanceTuning)
-                                    }, valueRange = 1f..8f, steps = 6)
-                                    Text("Connections per file: ${performanceTuning.connectionsPerFile}", fontSize = 12.sp)
-                                    Slider(value = performanceTuning.connectionsPerFile.toFloat(), onValueChange = { value ->
-                                        performanceTuning = performanceTuning.copy(connectionsPerFile = value.toInt()).normalized()
-                                        TransferPerformance.save(this@MainActivity, TransferProfile.CUSTOM, performanceTuning)
-                                    }, valueRange = 1f..8f, steps = 6)
-                                    Text("Maximum total connections: ${performanceTuning.maxConnections}", fontSize = 12.sp)
-                                    Slider(value = performanceTuning.maxConnections.toFloat(), onValueChange = { value ->
-                                        performanceTuning = performanceTuning.copy(maxConnections = value.toInt()).normalized()
-                                        TransferPerformance.save(this@MainActivity, TransferProfile.CUSTOM, performanceTuning)
-                                    }, valueRange = 1f..24f, steps = 22)
-                                    Text("Chunk size: ${performanceTuning.chunkSizeMiB} MiB", fontSize = 12.sp)
-                                    Slider(value = performanceTuning.chunkSizeMiB.toFloat(), onValueChange = { value ->
-                                        performanceTuning = performanceTuning.copy(chunkSizeMiB = value.toInt()).normalized()
-                                        TransferPerformance.save(this@MainActivity, TransferProfile.CUSTOM, performanceTuning)
-                                    }, valueRange = 1f..32f, steps = 30)
-                                    Text("Per-worker buffer: ${performanceTuning.bufferKiB} KiB", fontSize = 12.sp)
-                                    Slider(value = performanceTuning.bufferKiB.toFloat(), onValueChange = { value ->
-                                        performanceTuning = performanceTuning.copy(bufferKiB = value.toInt()).normalized()
-                                        TransferPerformance.save(this@MainActivity, TransferProfile.CUSTOM, performanceTuning)
-                                    }, valueRange = 64f..1024f, steps = 14)
-                                }
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Adaptive optimization", fontWeight = FontWeight.Medium)
-                                        Text("Dynamically adjust worker concurrency during transfers.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                    }
-                                    Switch(checked = performanceTuning.adaptive, onCheckedChange = {
-                                        performanceTuning = performanceTuning.copy(adaptive = it)
-                                        if (performanceProfile != TransferProfile.CUSTOM) performanceProfile = TransferProfile.CUSTOM
-                                        TransferPerformance.save(this@MainActivity, performanceProfile, performanceTuning)
-                                    })
-                                }
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Use saved pair benchmark profiles", fontWeight = FontWeight.Medium)
-                                        Text("Reuse optimal connection counts measured for each paired device.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                    }
-                                    Switch(checked = performanceTuning.automaticBenchmark, onCheckedChange = {
-                                        performanceTuning = performanceTuning.copy(automaticBenchmark = it)
-                                        if (performanceProfile != TransferProfile.CUSTOM) performanceProfile = TransferProfile.CUSTOM
-                                        TransferPerformance.save(this@MainActivity, performanceProfile, performanceTuning)
-                                    })
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                Text("Benchmark throughput", fontWeight = FontWeight.SemiBold)
-                                Text("Test loopback on this device or a paired nearby receiver using generated data or a selected file.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-
-                                Text("Target", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                FilterChip(
-                                    selected = benchmarkLoopback,
-                                    onClick = { benchmarkLoopback = true },
-                                    label = { Text("This device (Loopback 127.0.0.1)") },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                nearbyDevices.forEach { peer ->
-                                    FilterChip(
-                                        selected = !benchmarkLoopback && benchmarkDevice?.baseUrl == peer.baseUrl,
-                                        onClick = {
-                                            benchmarkLoopback = false
-                                            benchmarkDevice = peer
-                                        },
-                                        label = { Text(peer.name.removePrefix("LoBBY-")) },
-                                        modifier = Modifier.fillMaxWidth()
+                                },
+                                onUpdateTuning = { tuned ->
+                                    performanceTuning = tuned
+                                    TransferPerformance.save(this@MainActivity, TransferProfile.CUSTOM, performanceTuning)
+                                },
+                                onToggleAdaptive = { enabled ->
+                                    performanceTuning = performanceTuning.copy(adaptive = enabled)
+                                    if (performanceProfile != TransferProfile.CUSTOM) performanceProfile = TransferProfile.CUSTOM
+                                    TransferPerformance.save(this@MainActivity, performanceProfile, performanceTuning)
+                                },
+                                onToggleAutoBenchmark = { enabled ->
+                                    performanceTuning = performanceTuning.copy(automaticBenchmark = enabled)
+                                    if (performanceProfile != TransferProfile.CUSTOM) performanceProfile = TransferProfile.CUSTOM
+                                    TransferPerformance.save(this@MainActivity, performanceProfile, performanceTuning)
+                                },
+                                nearbyDevices = nearbyDevices,
+                                isTrustedDevice = { device ->
+                                    device.deviceId?.let { LobbyIdentity.findTrustedPeer(this@MainActivity, it) != null } == true
+                                },
+                                benchmarkLoopback = benchmarkLoopback,
+                                benchmarkDevice = benchmarkDevice,
+                                benchmarkPayloadMiB = benchmarkPayloadMiB,
+                                benchmarkFileName = benchmarkFile?.name,
+                                benchmarkFileSize = benchmarkFile?.size,
+                                benchmarkRunning = benchmarkRunning,
+                                benchmarkStatus = benchmarkStatus,
+                                latestBenchmarkHeadline = benchmarkPeer?.let { result ->
+                                    "Best measured median: %.1f MB/s · %d connection(s) · %d parallel file(s)".format(
+                                        result.bestMedianMBps,
+                                        result.optimalConnections,
+                                        result.optimalParallelFiles
                                     )
-                                }
-                                val benchmarkPeerTrusted = benchmarkLoopback || benchmarkDevice?.deviceId?.let {
-                                    LobbyIdentity.findTrustedPeer(this@MainActivity, it) != null
-                                } == true
-                                if (!benchmarkLoopback && benchmarkDevice != null && !benchmarkPeerTrusted) {
-                                    Text("Pair with this device from the Transfer screen before benchmarking.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                }
-
-                                Text("Payload", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(1, 4, 8, 16).forEach { sizeMiB ->
-                                        FilterChip(
-                                            selected = benchmarkFile == null && benchmarkPayloadMiB == sizeMiB,
-                                            onClick = {
-                                                benchmarkFile = null
-                                                benchmarkPayloadMiB = sizeMiB
-                                            },
-                                            label = { Text("${sizeMiB}M") },
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        enabled = !benchmarkRunning,
-                                        onClick = { benchmarkFilePicker.launch(arrayOf("*/*")) },
-                                        modifier = Modifier.weight(1f),
-                                        shape = CircleShape
-                                    ) {
-                                        Text(benchmarkFile?.name?.let { "File: ${it.take(16)}" } ?: "Choose file ›", maxLines = 1)
-                                    }
-                                    if (benchmarkFile != null) {
-                                        TextButton(enabled = !benchmarkRunning, onClick = { benchmarkFile = null }) { Text("Use generated") }
-                                    }
-                                }
-                                benchmarkFile?.let { picked ->
-                                    Text("Using ${picked.name} (${formatFileSize(picked.size)}, capped at 16 MiB/chunk)", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
-                                }
-
-                                Button(
-                                    enabled = !benchmarkRunning && (benchmarkLoopback || (benchmarkDevice != null && benchmarkPeerTrusted)),
-                                    onClick = {
-                                        benchmarkRunning = true
-                                        benchmarkPeer = null
-                                        benchmarkStatus = if (benchmarkLoopback) "Starting loopback benchmark…" else "Preparing network and receiver-storage tests…"
-                                        benchmarkOperation = NativeTransferClient(this@MainActivity).runBenchmark(
-                                            device = if (benchmarkLoopback) null else benchmarkDevice,
-                                            tuningInput = performanceTuning,
-                                            payloadSizeBytes = benchmarkPayloadMiB * 1024 * 1024,
-                                            payloadFileUri = benchmarkFile?.uri,
-                                            loopbackMode = benchmarkLoopback,
-                                            onProgress = { message -> runOnUiThread { benchmarkStatus = message } },
-                                            onFinished = { result, message -> runOnUiThread {
-                                                benchmarkRunning = false
-                                                benchmarkPeer = result
-                                                benchmarkStatus = message
-                                                if (result != null) {
-                                                    val tuned = performanceTuning.copy(
-                                                        maxParallelFiles = result.optimalParallelFiles,
-                                                        connectionsPerFile = (result.optimalConnections / result.optimalParallelFiles).coerceAtLeast(1),
-                                                        maxConnections = result.optimalConnections,
-                                                        chunkSizeMiB = result.chunkSizeMiB
-                                                    ).normalized()
-                                                    if (performanceProfile == TransferProfile.MAXIMUM_THROUGHPUT) {
-                                                        performanceTuning = tuned
-                                                        TransferPerformance.save(this@MainActivity, performanceProfile, performanceTuning)
-                                                    }
+                                },
+                                recentBenchmarkHeadlines = TransferPerformance.loadBenchmarks(this@MainActivity).takeLast(5).asReversed().map { result ->
+                                    "${result.peerId.take(12)} · ${result.direction} · %.1f MB/s · %d workers".format(
+                                        result.bestMedianMBps,
+                                        result.optimalConnections
+                                    )
+                                },
+                                onSelectBenchmarkLoopback = { benchmarkLoopback = true },
+                                onSelectBenchmarkDevice = { peer ->
+                                    benchmarkLoopback = false
+                                    benchmarkDevice = peer
+                                },
+                                onSelectBenchmarkSizeMiB = { sizeMiB ->
+                                    benchmarkFile = null
+                                    benchmarkPayloadMiB = sizeMiB
+                                },
+                                onPickBenchmarkFile = { benchmarkFilePicker.launch(arrayOf("*/*")) },
+                                onClearBenchmarkFile = { benchmarkFile = null },
+                                onRunBenchmark = {
+                                    benchmarkRunning = true
+                                    benchmarkPeer = null
+                                    benchmarkStatus = if (benchmarkLoopback) "Starting loopback benchmark…" else "Preparing network and receiver-storage tests…"
+                                    benchmarkOperation = NativeTransferClient(this@MainActivity).runBenchmark(
+                                        device = if (benchmarkLoopback) null else benchmarkDevice,
+                                        tuningInput = performanceTuning,
+                                        payloadSizeBytes = benchmarkPayloadMiB * 1024 * 1024,
+                                        payloadFileUri = benchmarkFile?.uri,
+                                        loopbackMode = benchmarkLoopback,
+                                        onProgress = { message -> runOnUiThread { benchmarkStatus = message } },
+                                        onFinished = { result, message -> runOnUiThread {
+                                            benchmarkRunning = false
+                                            benchmarkPeer = result
+                                            benchmarkStatus = message
+                                            if (result != null) {
+                                                val tuned = performanceTuning.copy(
+                                                    maxParallelFiles = result.optimalParallelFiles,
+                                                    connectionsPerFile = (result.optimalConnections / result.optimalParallelFiles).coerceAtLeast(1),
+                                                    maxConnections = result.optimalConnections,
+                                                    chunkSizeMiB = result.chunkSizeMiB
+                                                ).normalized()
+                                                if (performanceProfile == TransferProfile.MAXIMUM_THROUGHPUT) {
+                                                    performanceTuning = tuned
+                                                    TransferPerformance.save(this@MainActivity, performanceProfile, performanceTuning)
                                                 }
-                                            } }
-                                        )
-                                        activeBenchmarkOperation = benchmarkOperation
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = CircleShape
-                                ) { Text(if (benchmarkRunning) "Benchmarking…" else if (benchmarkLoopback) "Run loopback benchmark" else "Run network + storage benchmark") }
-                                if (benchmarkRunning) {
-                                    ExpressiveProgressBar(progress = 0.6f, style = progressBarStyle)
-                                    OutlinedButton(onClick = { benchmarkOperation?.cancel(); benchmarkRunning = false; benchmarkStatus = "Benchmark cancelled" }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                                        Text("Cancel benchmark")
-                                    }
-                                }
-                                Text(benchmarkStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                benchmarkPeer?.let { result ->
-                                    Text("Best measured median: %.1f MB/s · %d connection(s) · %d parallel file(s)".format(result.bestMedianMBps, result.optimalConnections, result.optimalParallelFiles), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                }
-                                TransferPerformance.loadBenchmarks(this@MainActivity).takeLast(5).asReversed().forEach { result ->
-                                    Text("${result.peerId.take(12)} · ${result.direction} · %.1f MB/s · %d workers".format(result.bestMedianMBps, result.optimalConnections), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                }
-                            }
-                        }
-
-                        SettingsAccordion(
-                            title = "Progress bar style",
-                            subtitle = "${progressBarStyle.title} · ${progressBarStyle.subtitle}",
-                            expanded = expandedSettingsSection == "progress",
-                            onToggle = { expandedSettingsSection = if (expandedSettingsSection == "progress") null else "progress" }
-                        ) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Applies to outgoing transfers, incoming transfers, and WebDAV uploads.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                ExpressiveProgressBar(progress = 0.68f, style = progressBarStyle)
-                                ProgressStyleSelector(
-                                    selectedStyle = progressBarStyle,
-                                    onSelectStyle = { option ->
-                                        progressBarStyle = option
-                                        prefs.edit().putString("progress_bar_style", option.name).apply()
-                                    }
-                                )
-                            }
-                        }
-
-                        val trustedPeers = LobbyIdentity.trustedPeers(this@MainActivity)
-                        SettingsAccordion(
-                            title = "Receiving & device trust",
-                            subtitle = when {
-                                receiveWithoutConfirmation -> "Auto-accept all · ${trustedPeers.size} paired"
-                                autoAcceptTrusted -> "Auto-accept trusted · ${trustedPeers.size} paired"
-                                else -> "Ask every time · ${trustedPeers.size} paired"
-                            },
-                            expanded = expandedSettingsSection == "trust",
-                            onToggle = { expandedSettingsSection = if (expandedSettingsSection == "trust") null else "trust" }
-                        ) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Receive without confirmation", fontWeight = FontWeight.SemiBold)
-                                        Text("Automatically accept transfers from any device on your local network.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                    }
-                                    Switch(checked = receiveWithoutConfirmation, onCheckedChange = {
-                                        receiveWithoutConfirmation = it
-                                        securityPrefs.edit().putBoolean("receive_without_confirmation", it).apply()
-                                    })
-                                }
-                                if (receiveWithoutConfirmation) {
-                                    Text("WARNING: Anyone on your local network may send files automatically.", color = Color(0xFFFFB74D), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                }
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Automatically accept trusted devices", fontWeight = FontWeight.SemiBold)
-                                        Text("Skip confirmation prompts only for explicitly paired devices.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                    }
-                                    Switch(checked = autoAcceptTrusted, onCheckedChange = {
-                                        autoAcceptTrusted = it
-                                        securityPrefs.edit().putBoolean("auto_accept_trusted", it).apply()
-                                    })
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                if (trustedPeers.isEmpty()) {
-                                    Text("No paired devices yet. Pair from the Transfer screen.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                } else {
-                                    trustedPeers.forEach { peer ->
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f)) {
-                                                Text(peer.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-                                                Text(peer.deviceId, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 10.sp)
                                             }
-                                            TextButton(onClick = { renamePeer = peer; renameDeviceName = peer.name }) { Text("Rename") }
-                                            TextButton(onClick = { LobbyIdentity.removeTrustedPeer(this@MainActivity, peer.deviceId); serverRevision++ }) { Text("Revoke") }
-                                        }
-                                    }
-                                    if (trustedPeers.size > 1) {
-                                        TextButton(onClick = { LobbyIdentity.removeAllTrustedPeers(this@MainActivity); serverRevision++ }) {
-                                            Text("Revoke all trusted devices")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        SettingsAccordion(
-                            title = "Storage & website setup",
-                            subtitle = "${if (allFilesMode) "All Files" else "SAF"} · ${sharePath} · ${if (siteUri != null) "Custom site" else "Built-in UI"}",
-                            expanded = expandedSettingsSection == "storage",
-                            onToggle = { expandedSettingsSection = if (expandedSettingsSection == "storage") null else "storage" },
-                            badge = {
-                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)) {
-                                    Text(if (allFilesMode) "All Files" else "SAF", modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        ) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Choose where received files are saved and which folder is served over HTTP.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text("All Files Access (Android 11+)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                            Text("Direct folder access without SAF picker limits.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                        }
-                                        Switch(
-                                            checked = allFilesMode,
-                                            enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !running,
-                                            onCheckedChange = {
-                                                allFilesMode = it
-                                                prefs.edit().putBoolean("all_files_mode", it).apply()
-                                            }
-                                        )
-                                    }
-                                }
-                                if (allFilesMode) {
-                                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            if (allFilesGranted) browserFolder.absolutePath else "All Files Access permission required",
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontFamily = JetBrainsMonoFamily(),
-                                            fontSize = 11.sp,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    OutlinedButton(enabled = !running, onClick = {
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasAllFilesAccess()) {
+                                        } }
+                                    )
+                                    activeBenchmarkOperation = benchmarkOperation
+                                },
+                                onCancelBenchmark = {
+                                    benchmarkOperation?.cancel()
+                                    benchmarkRunning = false
+                                    benchmarkStatus = "Benchmark cancelled"
+                                },
+                                progressBarStyle = progressBarStyle,
+                                onSelectProgressStyle = { option ->
+                                    progressBarStyle = option
+                                    prefs.edit().putString("progress_bar_style", option.name).apply()
+                                },
+                                receiveWithoutConfirmation = receiveWithoutConfirmation,
+                                autoAcceptTrusted = autoAcceptTrusted,
+                                trustedPeers = trustedPeers.map { TrustedPeerInfo(it.deviceId, it.name, it.publicKey, it.addedAt) },
+                                onToggleReceiveWithoutConfirmation = { enabled ->
+                                    receiveWithoutConfirmation = enabled
+                                    securityPrefs.edit().putBoolean("receive_without_confirmation", enabled).apply()
+                                },
+                                onToggleAutoAcceptTrusted = { enabled ->
+                                    autoAcceptTrusted = enabled
+                                    securityPrefs.edit().putBoolean("auto_accept_trusted", enabled).apply()
+                                },
+                                onRenamePeer = { peer ->
+                                    renamePeer = trustedPeers.firstOrNull { it.deviceId == peer.deviceId }
+                                    renameDeviceName = peer.name
+                                },
+                                onRevokePeer = { peer ->
+                                    LobbyIdentity.removeTrustedPeer(this@MainActivity, peer.deviceId)
+                                    serverRevision++
+                                },
+                                onRevokeAllPeers = {
+                                    LobbyIdentity.removeAllTrustedPeers(this@MainActivity)
+                                    serverRevision++
+                                },
+                                running = running,
+                                allFilesSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+                                allFilesMode = allFilesMode,
+                                allFilesGranted = allFilesGranted,
+                                allFilesPathDisplay = if (allFilesGranted) browserFolder.absolutePath else "All Files Access permission required",
+                                safPathDisplay = shareUri?.lastPathSegment ?: "Choose a folder using Android's folder picker",
+                                sharePath = sharePath,
+                                hasCustomSite = siteUri != null,
+                                sitePathDisplay = siteUri?.lastPathSegment ?: "No custom website selected",
+                                webdavInterfaces = webdavInterfaces,
+                                selectedWebdavInterface = selectedWebdavInterface,
+                                onToggleAllFilesMode = { enabled ->
+                                    allFilesMode = enabled
+                                    prefs.edit().putBoolean("all_files_mode", enabled).apply()
+                                },
+                                onManageAllFiles = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasAllFilesAccess()) {
+                                        try {
+                                            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                                        } catch (_: Exception) {
                                             try {
-                                                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                                                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
                                             } catch (_: Exception) {
-                                                try {
-                                                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-                                                } catch (_: Exception) {
-                                                    status = "All Files Access settings are unavailable. Use SAF instead."
-                                                }
-                                            }
-                                        } else if (hasAllFilesAccess()) {
-                                            folderDialog = true
-                                        } else {
-                                            status = "Use SAF on Android versions below 11."
-                                        }
-                                    }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text(if (allFilesGranted) "Browse internal storage" else "Grant All Files Access")
-                                            Text("›", fontSize = 16.sp)
-                                        }
-                                    }
-                                    if (allFilesGranted) {
-                                        OutlinedButton(enabled = !running, onClick = { folderDialog = true }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                Text("Select this folder / Change folder")
-                                                Text("›", fontSize = 16.sp)
+                                                status = "All Files Access settings are unavailable. Use SAF instead."
                                             }
                                         }
+                                    } else if (hasAllFilesAccess()) {
+                                        folderDialog = true
+                                    } else {
+                                        status = "Use SAF on Android versions below 11."
                                     }
-                                } else {
-                                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            shareUri?.lastPathSegment ?: "Choose a folder using Android's folder picker",
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontFamily = JetBrainsMonoFamily(),
-                                            fontSize = 11.sp,
-                                            maxLines = 1
-                                        )
-                                    }
-                                    OutlinedButton(enabled = !running, onClick = { sharedPicker.launch(shareUri) }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Choose shared folder (SAF)")
-                                            Text("›", fontSize = 16.sp)
-                                        }
-                                    }
-                                }
-                                OutlinedTextField(value = sharePath, onValueChange = { sharePath = it }, enabled = !running, singleLine = true, label = { Text("Share URL path") }, supportingText = { Text("Example: /files") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                Text("WebDAV UI interface", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text("Select which bundled WebDAV web interface is served and previewed in WebView.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                if (webdavInterfaces.isNotEmpty()) {
-                                    Surface(
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainer,
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(Modifier.fillMaxWidth()) {
-                                            webdavInterfaces.forEachIndexed { index, option ->
-                                                val isSelected = selectedWebdavInterface == option.id
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                                        .clickable {
-                                                            selectedWebdavInterface = option.id
-                                                            WebdavInterfaces.saveSelectedInterface(this@MainActivity, option.id)
-                                                            server?.updateSelectedInterface(option.id)
-                                                        }
-                                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween
-                                                ) {
-                                                    Column(Modifier.weight(1f)) {
-                                                        Text(
-                                                            option.name,
-                                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                            fontSize = 14.sp
-                                                        )
-                                                        Text(
-                                                            option.id,
-                                                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            fontFamily = JetBrainsMonoFamily(),
-                                                            fontSize = 11.sp
-                                                        )
-                                                    }
-                                                    if (isSelected) {
-                                                        Text("Active", color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                                    }
-                                                }
-                                                if (index != webdavInterfaces.lastIndex) {
-                                                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Text("No bundled interfaces found in interfaces.json; using fallback.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { webviewDialog = true },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = CircleShape
-                                ) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Open WebDAV UI in WebView")
-                                        Text("›", fontSize = 16.sp)
-                                    }
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                Text("Pluggable website", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                                    Text(
-                                        siteUri?.lastPathSegment ?: "No custom website selected",
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontFamily = JetBrainsMonoFamily(),
-                                        fontSize = 11.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                                OutlinedButton(enabled = !running, onClick = { websitePicker.launch(siteUri) }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Choose website folder")
-                                        Text("›", fontSize = 16.sp)
-                                    }
-                                }
-                            }
-                        }
-
-                        SettingsAccordion(
-                            title = "Help, diagnostics & about",
-                            subtitle = "Loopback self-test, troubleshooting, open-source licenses",
-                            expanded = expandedSettingsSection == "about",
-                            onToggle = { expandedSettingsSection = if (expandedSettingsSection == "about") null else "about" }
-                        ) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedButton(onClick = { page = "help" }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Help & loopback self-test")
-                                        Text("›", fontSize = 16.sp)
-                                    }
-                                }
-                                OutlinedButton(onClick = { page = "about" }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text("About LoBBY & licenses")
-                                        Text("›", fontSize = 16.sp)
-                                    }
-                                }
-                            }
-                        }
-
-                        Text("Stop sharing before changing storage or server settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp))
+                                },
+                                onBrowseAllFilesFolder = { folderDialog = true },
+                                onChooseSafFolder = { sharedPicker.launch(shareUri) },
+                                onSharePathChange = { sharePath = it },
+                                onSelectWebdavInterface = { optionId ->
+                                    selectedWebdavInterface = optionId
+                                    WebdavInterfaces.saveSelectedInterface(this@MainActivity, optionId)
+                                    server?.updateSelectedInterface(optionId)
+                                },
+                                onOpenWebviewPreview = { webviewDialog = true },
+                                onChooseWebsiteFolder = { websitePicker.launch(siteUri) },
+                                onBackHome = { navigator.switchTab(LobbyRoute.Home) },
+                                onOpenHelp = { navigator.navigate(LobbyRoute.Help) },
+                                onOpenAbout = { navigator.navigate(LobbyRoute.About) }
+                            )
                         }
                         }
                     } else {
@@ -1369,7 +692,7 @@ class MainActivity : ComponentActivity() {
                         var loopbackCopied by remember { mutableStateOf(false) }
                         SharedInfoPage(
                             page = currentPage,
-                            onBackToSettings = { page = "settings" },
+                            onBackToSettings = { navigator.switchTab(LobbyRoute.Settings) },
                             onOpenUrl = { url ->
                                 try {
                                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -1398,7 +721,7 @@ class MainActivity : ComponentActivity() {
                         inboxBadgeCount = historyEntries.count { it.status == "completed" },
                         onSelect = { selected ->
                             if (selected == "inbox") historyEntries = TransferHistoryStore.load(this@MainActivity)
-                            page = selected
+                            navigator.navigateLegacy(selected)
                         },
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )

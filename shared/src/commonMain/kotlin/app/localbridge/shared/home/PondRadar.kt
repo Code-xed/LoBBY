@@ -48,6 +48,9 @@ import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.LocalLobbyMotion
 import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.design.rememberLobbyClock
+import app.localbridge.shared.feedback.HapticEvent
+import app.localbridge.shared.feedback.LocalFeedback
+import app.localbridge.shared.feedback.SoundEvent
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
@@ -81,6 +84,7 @@ fun PondRadar(
 ) {
     val mode = LocalAnimationMode.current
     val motion = LocalLobbyMotion.current
+    val feedback = LocalFeedback.current
     val clock by rememberLobbyClock()
 
     var stalledAfterTimeout by remember { mutableStateOf(false) }
@@ -229,6 +233,8 @@ fun PondRadar(
                                 modifier = Modifier
                                     .graphicsLayer { alpha = dimAlpha }
                                     .lobbyPressable(shape = RoundedCornerShape(16.dp)) {
+                                        feedback.playHaptic(HapticEvent.SELECTION)
+                                        feedback.playSound(SoundEvent.DEVICE_SELECT)
                                         onSelectDevice(device)
                                     }
                                     .padding(4.dp),

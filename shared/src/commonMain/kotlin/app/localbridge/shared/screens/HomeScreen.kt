@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DiscoveredDevice
@@ -40,7 +41,6 @@ import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.ManropeFamily
 import app.localbridge.shared.ProgressBarStyle
-import app.localbridge.shared.ReactiveIconPill
 import app.localbridge.shared.SectionLabel
 import app.localbridge.shared.SettingsAccordion
 import app.localbridge.shared.StatusPill
@@ -52,8 +52,11 @@ import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
 import app.localbridge.shared.components.LocalSheetClose
 import app.localbridge.shared.components.SheetHeader
-import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.design.lobbyReveal
+import app.localbridge.shared.feedback.HapticEvent
+import app.localbridge.shared.feedback.LocalFeedback
+import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.formatDuration
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.formatSpeed
@@ -98,7 +101,7 @@ fun HomeScreen(
     selectedDevice: DiscoveredDevice? = null,
     formatTimestamp: (Long) -> String = { "" }
 ) {
-    val motion = LocalLobbyMotion.current
+    val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
     var browserExpanded by remember { mutableStateOf(false) }
 
@@ -287,32 +290,76 @@ fun HomeScreen(
         )
     }
 
-    // Primary actions row
+    // Primary actions row: equal 56 dp height, consistent pill proportions & tactile feedback
     Row(
         Modifier
             .fillMaxWidth()
             .lobbyReveal(2, key = "homeActions"),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        ReactiveIconPill(
-            label = if (running) "Turn off" else "Turn on",
-            icon = if (running) PhosphorIcons.Fill.Stop else PhosphorIcons.Fill.Play,
-            onClick = onToggleServer,
-            modifier = Modifier.weight(1f)
-        )
-        OutlinedButton(
-            onClick = onOpenSend,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .height(56.dp)
+                .lobbyPressable(shape = CircleShape) {
+                    feedback.playHaptic(HapticEvent.MEDIUM)
+                    onToggleServer()
+                },
             shape = CircleShape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = MaterialTheme.colorScheme.onSurface
-            )
+            color = if (running) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primary
         ) {
-            Icon(PhosphorIcons.Bold.PaperPlaneTilt, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(7.dp))
-            Text("Send files", fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = if (running) PhosphorIcons.Fill.Stop else PhosphorIcons.Fill.Play,
+                    contentDescription = null,
+                    tint = if (running) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (running) "Turn off" else "Turn on",
+                    color = if (running) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .height(56.dp)
+                .lobbyPressable(shape = CircleShape) {
+                    onOpenSend()
+                },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = PhosphorIcons.Bold.PaperPlaneTilt,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Send files",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 
@@ -396,12 +443,12 @@ fun HomeScreen(
                         textDecoration = TextDecoration.Underline
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onShowQr, modifier = Modifier.weight(1f), shape = CircleShape) {
+                        OutlinedButton(onClick = { feedback.selection(); onShowQr() }, modifier = Modifier.weight(1f), shape = CircleShape) {
                             Icon(PhosphorIcons.Bold.QrCode, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("QR code")
                         }
-                        OutlinedButton(onClick = { onCopyUrl(url) }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                        OutlinedButton(onClick = { feedback.selection(); onCopyUrl(url) }, modifier = Modifier.weight(1f), shape = CircleShape) {
                             Icon(PhosphorIcons.Bold.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Copy link")

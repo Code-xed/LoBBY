@@ -59,7 +59,7 @@ internal object LoopbackSelfTest {
                 server = localServer
                 val port = localServer.listeningPort
                 if (port <= 0) throw IOException("Loopback server did not bind to a port (listeningPort=$port)")
-                val device = LobbyDiscovery.Device(
+                val device = app.localbridge.shared.DiscoveredDevice(
                     name = "LoBBY-Loopback",
                     host = "127.0.0.1",
                     port = port,

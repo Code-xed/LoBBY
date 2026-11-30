@@ -14,7 +14,6 @@ import java.util.concurrent.ConcurrentHashMap
  * The service record is intentionally small and platform-neutral.
  */
 class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPort {
-    typealias Device = app.localbridge.shared.DiscoveredDevice
     companion object {
         const val SERVICE_TYPE = "_lobby._tcp."
     }

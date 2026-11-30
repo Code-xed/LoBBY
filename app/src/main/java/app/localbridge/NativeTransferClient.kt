@@ -48,7 +48,7 @@ internal class NativeTransferClient(context: Context) {
     private data class Chunk(val fileIndex: Int, val chunkIndex: Int, val offset: Long, val length: Long)
 
     fun beginPairing(
-        device: LobbyDiscovery.Device,
+        device: app.localbridge.shared.DiscoveredDevice,
         onCode: (String, String, String) -> Unit,
         onFinished: (Boolean, String) -> Unit
     ): TransferOperation {
@@ -91,7 +91,7 @@ internal class NativeTransferClient(context: Context) {
     }
 
     fun startTransfer(
-        device: LobbyDiscovery.Device,
+        device: app.localbridge.shared.DiscoveredDevice,
         files: List<TransferPayload>,
         tuningInput: TransferTuning,
         onProgress: (TransferProgress) -> Unit
@@ -310,7 +310,7 @@ internal class NativeTransferClient(context: Context) {
     }
 
     private fun awaitAcceptance(
-        device: LobbyDiscovery.Device,
+        device: app.localbridge.shared.DiscoveredDevice,
         transferId: String,
         cancelled: AtomicBoolean,
         initialState: String,
@@ -387,7 +387,7 @@ internal class NativeTransferClient(context: Context) {
     }
 
     private fun uploadChunk(
-        device: LobbyDiscovery.Device,
+        device: app.localbridge.shared.DiscoveredDevice,
         transferId: String,
         file: PreparedFile,
         chunk: Chunk,
@@ -507,7 +507,7 @@ internal class NativeTransferClient(context: Context) {
     }
 
     fun runBenchmark(
-        device: LobbyDiscovery.Device?,
+        device: app.localbridge.shared.DiscoveredDevice?,
         tuningInput: TransferTuning,
         payloadSizeBytes: Int = 4 * 1024 * 1024,
         payloadFileUri: Uri? = null,
@@ -544,7 +544,7 @@ internal class NativeTransferClient(context: Context) {
                             LobbyIdentity.TrustedPeer(localIdentity.deviceId, "LoBBY-Loopback", localIdentity.publicKey, System.currentTimeMillis())
                         )
                     }
-                    LobbyDiscovery.Device("LoBBY-Loopback", "127.0.0.1", server.listeningPort, "/files", localIdentity.deviceId)
+                    app.localbridge.shared.DiscoveredDevice("LoBBY-Loopback", "127.0.0.1", server.listeningPort, "/files", localIdentity.deviceId)
                 } else {
                     device
                 }
@@ -659,7 +659,7 @@ internal class NativeTransferClient(context: Context) {
     }
 
     private fun sendBenchmarkChunk(
-        device: LobbyDiscovery.Device,
+        device: app.localbridge.shared.DiscoveredDevice,
         testId: String,
         fileCount: Int,
         chunksPerFile: Int,
@@ -714,7 +714,7 @@ internal class NativeTransferClient(context: Context) {
         }
     }
 
-    internal fun probeBenchmarkChunk(device: LobbyDiscovery.Device) {
+    internal fun probeBenchmarkChunk(device: app.localbridge.shared.DiscoveredDevice) {
         val identity = LobbyIdentity.get(context)
         val testId = UUID.randomUUID().toString().replace("-", "")
         val cancelled = AtomicBoolean(false)
@@ -726,7 +726,7 @@ internal class NativeTransferClient(context: Context) {
         }
     }
 
-    private fun cleanupBenchmark(device: LobbyDiscovery.Device, testId: String, identity: LobbyIdentity.Identity) {
+    private fun cleanupBenchmark(device: app.localbridge.shared.DiscoveredDevice, testId: String, identity: LobbyIdentity.Identity) {
         val timestamp = System.currentTimeMillis()
         val nonce = UUID.randomUUID().toString().replace("-", "")
         val canonical = "BENCH-CLEAN|${identity.deviceId}|$timestamp|$nonce|$testId"

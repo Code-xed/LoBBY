@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
                 var siteUri by remember { mutableStateOf(prefs.getString("website_uri", null)?.let(Uri::parse)) }
                 var sharePath by remember { mutableStateOf(prefs.getString("share_path", "/files") ?: "/files") }
                 var selectedFiles by remember { mutableStateOf(readSharedItems(intent)) }
-                var selectedDevice by remember { mutableStateOf<LobbyDiscovery.Device?>(null) }
+                var selectedDevice by remember { mutableStateOf<DiscoveredDevice?>(null) }
                 var transferStatus by remember { mutableStateOf("") }
                 var sending by remember { mutableStateOf(false) }
                 var transferProgress by remember { mutableStateOf<TransferProgress?>(null) }
@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
                 var benchmarkRunning by remember { mutableStateOf(false) }
                 var benchmarkOperation by remember { mutableStateOf<TransferOperation?>(null) }
                 var benchmarkPeer by remember { mutableStateOf<PairBenchmark?>(null) }
-                var benchmarkDevice by remember { mutableStateOf<LobbyDiscovery.Device?>(null) }
+                var benchmarkDevice by remember { mutableStateOf<DiscoveredDevice?>(null) }
                 var benchmarkLoopback by remember { mutableStateOf(true) }
                 var benchmarkPayloadMiB by remember { mutableIntStateOf(4) }
                 var benchmarkFile by remember { mutableStateOf<SharedItem?>(null) }
@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
                 var webviewDialog by remember { mutableStateOf(false) }
                 val webdavInterfaces = remember { WebdavInterfaces.loadInterfaces(this@MainActivity) }
                 var selectedWebdavInterface by remember { mutableStateOf(WebdavInterfaces.selectedInterfaceId(this@MainActivity)) }
-                var nearbyDevices by remember { mutableStateOf<List<LobbyDiscovery.Device>>(emptyList()) }
+                var nearbyDevices by remember { mutableStateOf<List<DiscoveredDevice>>(emptyList()) }
 
                 androidx.compose.runtime.DisposableEffect(Unit) {
                     incomingShareHandler = { incomingIntent ->
@@ -665,18 +665,21 @@ class MainActivity : ComponentActivity() {
                                                     Text(formatSpeed(progress.speedBytesPerSecond), color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 20.sp)
                                                     Text("${formatFileSize(progress.transferredBytes)} / ${formatFileSize(progress.totalBytes)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                                 }
+                                                val etaSeconds = progress.etaSeconds
+                                                val progressError = progress.error
                                                 val etaLabel = when {
-                                                    progress.error != null -> "Failed"
+                                                    progressError != null -> "Failed"
                                                     progress.finished -> "Complete"
-                                                    progress.etaSeconds != null -> "${formatDuration(progress.etaSeconds)} left"
+                                                    etaSeconds != null -> "${formatDuration(etaSeconds)} left"
                                                     progress.transferredBytes <= 0L -> "Starting…"
                                                     else -> "Estimating…"
                                                 }
                                                 Text(etaLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontWeight = FontWeight.Medium, fontSize = 12.sp)
                                             }
                                             ExpressiveProgressBar(progress = fraction, style = progressBarStyle)
-                                            if (progress.error != null) {
-                                                Text(progress.error, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                            val transferError = progress.error
+                                            if (transferError != null) {
+                                                Text(transferError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                             } else if (progress.currentFile.isNotBlank() && !progress.finished) {
                                                 Text("Current file: ${progress.currentFile}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, fontSize = 11.sp, maxLines = 1)
                                             }

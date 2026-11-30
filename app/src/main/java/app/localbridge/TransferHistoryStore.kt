@@ -70,3 +70,14 @@ object TransferHistoryStore {
         return entries.any { it.status == "completed" && it.timestamp > lastSeen }
     }
 }
+
+internal class AndroidHistoryStore(context: Context) : app.localbridge.shared.HistoryStorePort {
+    private val appContext = context.applicationContext
+
+    override fun load(): List<TransferHistoryEntry> = TransferHistoryStore.load(appContext)
+    override fun remove(id: String, name: String) = TransferHistoryStore.remove(appContext, id, name)
+    override fun clear() = TransferHistoryStore.clear(appContext)
+    override fun markAllSeen() = TransferHistoryStore.markAllSeen(appContext)
+    override fun hasUnseen(entries: List<TransferHistoryEntry>): Boolean =
+        TransferHistoryStore.hasUnseen(appContext, entries)
+}

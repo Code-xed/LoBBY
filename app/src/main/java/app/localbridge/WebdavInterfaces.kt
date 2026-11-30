@@ -52,3 +52,11 @@ internal object WebdavInterfaces {
             .apply()
     }
 }
+
+internal class AndroidWebdavInterfaces(context: Context) : app.localbridge.shared.WebdavInterfacePort {
+    private val appContext = context.applicationContext
+
+    override fun loadInterfaces(): List<WebdavInterfaceInfo> = WebdavInterfaces.loadInterfaces(appContext)
+    override fun selectedInterfaceId(): String = WebdavInterfaces.selectedInterfaceId(appContext)
+    override fun saveSelectedInterface(id: String) = WebdavInterfaces.saveSelectedInterface(appContext, id)
+}

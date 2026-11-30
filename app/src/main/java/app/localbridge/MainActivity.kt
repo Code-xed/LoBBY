@@ -905,62 +905,19 @@ class MainActivity : ComponentActivity() {
                         ) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("Choose a speed profile or customize parallel file & chunk connections. No artificial bandwidth cap.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(Modifier.fillMaxWidth()) {
-                                        TransferProfile.values().forEachIndexed { index, preset ->
-                                            val isSelected = performanceProfile == preset
-                                            val presetSpec = if (preset == TransferProfile.CUSTOM) {
-                                                "Your saved custom sliders"
-                                            } else {
-                                                val p = TransferTuning.preset(preset)
-                                                "${p.maxConnections} conn · ${p.maxParallelFiles} files · ${p.chunkSizeMiB} MiB"
-                                            }
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                                    .clickable {
-                                                        performanceProfile = preset
-                                                        if (preset == TransferProfile.CUSTOM) {
-                                                            getSharedPreferences("lobby_performance", MODE_PRIVATE).edit().putString("profile", TransferProfile.CUSTOM.name).apply()
-                                                            performanceTuning = TransferPerformance.loadTuning(this@MainActivity)
-                                                        } else {
-                                                            performanceTuning = TransferTuning.preset(preset)
-                                                            TransferPerformance.save(this@MainActivity, preset, performanceTuning)
-                                                        }
-                                                    }
-                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(
-                                                        preset.title,
-                                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                        fontSize = 14.sp
-                                                    )
-                                                    Text(
-                                                        presetSpec,
-                                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        fontSize = 11.sp
-                                                    )
-                                                }
-                                                if (isSelected) {
-                                                    Text("Active", color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                                }
-                                            }
-                                            if (index != TransferProfile.values().lastIndex) {
-                                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                            }
+                                PerformanceProfileSelector(
+                                    selectedProfile = performanceProfile,
+                                    onSelectProfile = { preset ->
+                                        performanceProfile = preset
+                                        if (preset == TransferProfile.CUSTOM) {
+                                            getSharedPreferences("lobby_performance", MODE_PRIVATE).edit().putString("profile", TransferProfile.CUSTOM.name).apply()
+                                            performanceTuning = TransferPerformance.loadTuning(this@MainActivity)
+                                        } else {
+                                            performanceTuning = TransferTuning.preset(preset)
+                                            TransferPerformance.save(this@MainActivity, preset, performanceTuning)
                                         }
                                     }
-                                }
+                                )
                                 if (performanceProfile == TransferProfile.CUSTOM) {
                                     Text("Custom limits", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                                     Text("Maximum simultaneous files: ${performanceTuning.maxParallelFiles}", fontSize = 12.sp)
@@ -1132,50 +1089,13 @@ class MainActivity : ComponentActivity() {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("Applies to outgoing transfers, incoming transfers, and WebDAV uploads.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                                 ExpressiveProgressBar(progress = 0.68f, style = progressBarStyle)
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(Modifier.fillMaxWidth()) {
-                                        ProgressBarStyle.values().forEachIndexed { index, option ->
-                                            val isSelected = progressBarStyle == option
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                                    .clickable {
-                                                        progressBarStyle = option
-                                                        prefs.edit().putString("progress_bar_style", option.name).apply()
-                                                    }
-                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween
-                                            ) {
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(
-                                                        option.title,
-                                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                        fontSize = 14.sp
-                                                    )
-                                                    Text(
-                                                        option.subtitle,
-                                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        fontSize = 11.sp
-                                                    )
-                                                }
-                                                if (isSelected) {
-                                                    Text("Active", color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                                }
-                                            }
-                                            if (index != ProgressBarStyle.values().lastIndex) {
-                                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                                            }
-                                        }
+                                ProgressStyleSelector(
+                                    selectedStyle = progressBarStyle,
+                                    onSelectStyle = { option ->
+                                        progressBarStyle = option
+                                        prefs.edit().putString("progress_bar_style", option.name).apply()
                                     }
-                                }
+                                )
                             }
                         }
 
@@ -1445,9 +1365,29 @@ class MainActivity : ComponentActivity() {
                         }
                         }
                     } else {
-                        InfoPage(
+                        var loopbackState by remember { mutableStateOf(LoopbackSelfTest.State()) }
+                        var loopbackCopied by remember { mutableStateOf(false) }
+                        SharedInfoPage(
                             page = currentPage,
                             onBackToSettings = { page = "settings" },
+                            onOpenUrl = { url ->
+                                try {
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                } catch (_: Exception) {
+                                }
+                            },
+                            loopbackRunning = loopbackState.running,
+                            loopbackCopied = loopbackCopied,
+                            loopbackSteps = loopbackState.steps,
+                            onRunLoopback = {
+                                loopbackCopied = false
+                                LoopbackSelfTest.run(this@MainActivity) { loopbackState = it }
+                            },
+                            onCopyLoopbackLogs = {
+                                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("LoBBY loopback logs", loopbackState.steps.joinToString("\n")))
+                                loopbackCopied = true
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1802,180 +1742,6 @@ private fun formatSpeed(bytesPerSecond: Double): String = app.localbridge.shared
 private fun formatDuration(seconds: Long): String = app.localbridge.shared.formatDuration(seconds)
 
 private fun formatFileSize(size: Long): String = app.localbridge.shared.formatFileSize(size)
-
-@Composable
-private fun InfoPage(page: String, onBackToSettings: () -> Unit, modifier: Modifier = Modifier) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var loopbackState by remember { mutableStateOf(LoopbackSelfTest.State()) }
-    var loopbackCopied by remember { mutableStateOf(false) }
-
-    fun openLink(url: String) {
-        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) { }
-    }
-
-    Column(
-        modifier
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 140.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBackToSettings) { Text("← Settings") }
-            Spacer(Modifier.weight(1f))
-            SectionLabel(if (page == "help") "HELP" else "ABOUT")
-        }
-        Text("LoBBY", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-        Text(if (page == "help") "Help & troubleshooting" else "About LoBBY", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp)) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                if (page == "help") {
-                    InfoHeading("Connect devices")
-                    Text("For now, connect both devices to the same Wi-Fi network or to the same manually created hotspot. Internet access is not required.")
-                    InfoHeading("Device discovery")
-                    Text("Turn on LoBBY on the receiving device so it can advertise its service. On the sending device, tap the discovered device or share files to LoBBY from Android’s Share menu.")
-                    InfoHeading("Can't find another device?")
-                    Text("Check that both devices are on the same network, that the router allows communication between clients, and that local-network access is not blocked by a guest network or firewall.")
-                    InfoHeading("Browser compatibility")
-                    Text("If the other device does not have a LoBBY app, use the displayed local address or scan the connection QR code in a browser on the same network.")
-                    InfoHeading("Hotspot setup")
-                    Text("You can create a hotspot manually in Android Settings and connect the other device. Automatic temporary hotspot setup and QR-based Wi-Fi joining are planned connection options, not yet enabled in this build.")
-                } else {
-                    InfoHeading("The project")
-                    Text("LoBBY by Code-xed is a local-first file sharing project. Its direction is a shared, cross-platform transfer protocol with platform-specific networking adapters for Android, iOS and desktop systems.")
-                    Text("Android builds provide local HTTP and mDNS discovery, secure paired native transfers with receiver approval, parallel chunk scheduling and a browser compatibility interface. The browser upload routes remain a separate legacy path without native pairing or encryption.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = { openLink("https://github.com/Code-xed/Local-Bridge") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("View LoBBY on GitHub") }
-
-                    InfoHeading("Privacy and network access")
-                    Text("LoBBY does not require an account or cloud service for local transfers. The current browser server uses HTTP without encryption or authentication. Only run it on a trusted network, share folders you intend to expose, and stop sharing when finished.")
-                    Text("This codebase contains no analytics or advertising integration. Android and included open-source libraries remain subject to their own platform and license terms.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-
-                    InfoHeading("Copyright and license")
-                    Text("Copyright © 2026 Code-xed. LoBBY's original source code and project documentation are distributed under the Apache License, Version 2.0.")
-                    OutlinedButton(onClick = { openLink("https://www.apache.org/licenses/LICENSE-2.0") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("Read Apache License 2.0") }
-
-                    InfoHeading("Open-source acknowledgements")
-                    FossCredit("NanoHTTPD 2.3.1", "BSD 3-Clause", "https://github.com/NanoHttpd/nanohttpd")
-                    FossCredit("AndroidX Core KTX 1.15.0", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/core")
-                    FossCredit("AndroidX DocumentFile 1.0.1", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/documentfile")
-                    FossCredit("AndroidX Activity Compose 1.10.0", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/activity")
-                    FossCredit("Jetpack Compose UI and Material 3", "Apache-2.0", "https://developer.android.com/jetpack/compose")
-                    FossCredit("ZXing Core 3.5.3", "Apache-2.0", "https://github.com/zxing/zxing")
-                    Text("See THIRD_PARTY_NOTICES.md for additional dependency notices.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                }
-            }
-        }
-        if (page == "about") {
-            BouncyCard(
-                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                cornerRadius = 24.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Support LoBBY", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface)
-                    Text("LoBBY is free to use. If you want to support its continued development, contributions are entirely optional and do not unlock features.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                    Button(onClick = { openLink("https://buymeacoffee.com/code.xed") }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) { Text("☕  Buy Me a Coffee") }
-                }
-            }
-        }
-        if (page == "help") {
-            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(22.dp)) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    InfoHeading("Native loopback self-test")
-                    Text(
-                        "Test native pairing, encrypted chunked transfer, and benchmark PUT on this device over 127.0.0.1 without needing a second phone.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp
-                    )
-                    Button(
-                        onClick = {
-                            loopbackCopied = false
-                            LoopbackSelfTest.run(context) { loopbackState = it }
-                        },
-                        enabled = !loopbackState.running,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text(if (loopbackState.running) "Running loopback test…" else "Run loopback test")
-                    }
-                    if (loopbackState.steps.isNotEmpty()) {
-                        OutlinedButton(
-                            onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("LoBBY loopback logs", loopbackState.steps.joinToString("\n")))
-                                loopbackCopied = true
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(PhosphorIcons.Bold.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (loopbackCopied) "Logs copied to clipboard" else "Copy logs")
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            androidx.compose.foundation.text.selection.SelectionContainer {
-                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    loopbackState.steps.forEach { step ->
-                                        val stepColor = when {
-                                            step.contains("✗") -> Color(0xFFB3261E)
-                                            step.contains("✓") -> MaterialTheme.colorScheme.primary
-                                            else -> MaterialTheme.colorScheme.onSurface
-                                        }
-                                        Text(step, fontSize = 11.sp, color = stepColor)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FossCredit(name: String, license: String, url: String) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable {
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                } catch (_: Exception) {
-                }
-            }
-    ) {
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(name, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Text(license, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp), color = MaterialTheme.colorScheme.onSecondaryContainer, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)) {
-                Text("View project ↗", modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun InfoHeading(text: String) {
-    Spacer(Modifier.height(12.dp))
-    Text(text, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-    Spacer(Modifier.height(4.dp))
-}
 
 private fun createQrBitmap(value: String): Bitmap {
     val matrix = QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 640, 640)

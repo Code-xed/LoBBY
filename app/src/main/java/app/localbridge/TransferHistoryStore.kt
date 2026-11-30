@@ -18,7 +18,7 @@ object TransferHistoryStore {
             array.put(JSONObject()
                 .put("id", row.id).put("name", row.name).put("sender", row.sender)
                 .put("size", row.size).put("mime", row.mimeType).put("time", row.timestamp)
-                .put("status", row.status).put("uri", row.uri))
+                .put("status", row.status).put("uri", row.uri).put("dir", row.direction))
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString()).apply()
     }
@@ -32,7 +32,8 @@ object TransferHistoryStore {
                 TransferHistoryEntry(
                     row.optString("id"), row.optString("name"), row.optString("sender"),
                     row.optLong("size", -1L), row.optString("mime", "application/octet-stream"),
-                    row.optLong("time"), row.optString("status"), row.optString("uri")
+                    row.optLong("time"), row.optString("status"), row.optString("uri"),
+                    row.optString("dir", "in").ifBlank { "in" }
                 )
             }
         } catch (_: Exception) { emptyList() }
@@ -46,7 +47,7 @@ object TransferHistoryStore {
             array.put(JSONObject()
                 .put("id", row.id).put("name", row.name).put("sender", row.sender)
                 .put("size", row.size).put("mime", row.mimeType).put("time", row.timestamp)
-                .put("status", row.status).put("uri", row.uri))
+                .put("status", row.status).put("uri", row.uri).put("dir", row.direction))
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, array.toString()).apply()
     }

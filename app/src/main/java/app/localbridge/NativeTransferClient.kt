@@ -205,7 +205,8 @@ internal class NativeTransferClient(context: Context) {
                         fileCount = prepared.size,
                         completedFiles = completedFiles,
                         fileBytes = prepared.indices.map { fileBytes.get(it).coerceAtLeast(0L).coerceAtMost(prepared[it].size) },
-                        fileTotalBytes = prepared.map { it.size }
+                        fileTotalBytes = prepared.map { it.size },
+                        phase = app.localbridge.shared.SendPhase.SENDING
                     ))
                     lastTick = now
                     lastBytes = currentBytes
@@ -278,13 +279,30 @@ internal class NativeTransferClient(context: Context) {
                     executor.shutdownNow()
                 }
                 if (totalChunks == 0) {
-                    onProgress(TransferProgress("Sending", 0L, totalBytes, fileCount = prepared.size, fileBytes = prepared.map { it.size }, fileTotalBytes = prepared.map { it.size }))
+                    onProgress(TransferProgress("Sending", 0L, totalBytes, fileCount = prepared.size, fileBytes = prepared.map { it.size }, fileTotalBytes = prepared.map { it.size }, phase = app.localbridge.shared.SendPhase.SENDING))
                 } else {
                     publishProgress(System.nanoTime(), true)
                 }
                 if (cancelled.get()) throw InterruptedException("Transfer cancelled")
                 requestJson(device.baseUrl + "/api/lobby/v1/transfers/$transferId/complete", "POST", JSONObject(), sessionKey, readTimeoutMs = 300_000)
-                onProgress(TransferProgress("Transfer complete", totalBytes, totalBytes, finished = true, fileCount = prepared.size, completedFiles = prepared.size, fileBytes = prepared.map { it.size }, fileTotalBytes = prepared.map { it.size }))
+                val now = System.currentTimeMillis()
+                prepared.forEach { file ->
+                    TransferHistoryStore.add(
+                        context,
+                        TransferHistoryEntry(
+                            id = transferId ?: now.toString(),
+                            name = file.name,
+                            sender = device.name.removePrefix("LoBBY-"),
+                            size = file.size,
+                            mimeType = file.mimeType,
+                            timestamp = now,
+                            status = "completed",
+                            uri = "",
+                            direction = "out"
+                        )
+                    )
+                }
+                onProgress(TransferProgress("Transfer complete", totalBytes, totalBytes, finished = true, fileCount = prepared.size, completedFiles = prepared.size, fileBytes = prepared.map { it.size }, fileTotalBytes = prepared.map { it.size }, phase = app.localbridge.shared.SendPhase.COMPLETED))
             } catch (error: Exception) {
                 transferId?.let { id ->
                     try {
@@ -299,7 +317,8 @@ internal class NativeTransferClient(context: Context) {
                     } catch (_: Exception) { }
                 }
                 val message = if (error is InterruptedException || cancelled.get()) "Transfer cancelled" else (error.message ?: "Transfer failed")
-                onProgress(TransferProgress(message, finished = true, error = message, fileCount = files.size))
+                val failurePhase = if (error is InterruptedException || cancelled.get()) app.localbridge.shared.SendPhase.CANCELLED else app.localbridge.shared.SendPhase.FAILED
+                onProgress(TransferProgress(message, finished = true, error = message, fileCount = files.size, phase = failurePhase))
             } finally {
                 stagedFiles.forEach { it.delete() }
             }

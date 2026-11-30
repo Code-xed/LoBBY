@@ -104,4 +104,22 @@ class SharedContractsTest {
         assertEquals("modern", port.selectedInterfaceId())
         assertEquals(2, port.loadInterfaces().size)
     }
+
+    @Test
+    fun transferProgressResolvesSendPhaseAndHistoryDefaultsDirection() {
+        val sending = TransferProgress(status = "Sending", transferredBytes = 10L, totalBytes = 100L)
+        assertEquals(SendPhase.SENDING, sending.resolvedPhase())
+
+        val done = TransferProgress(status = "Transfer complete", finished = true)
+        assertEquals(SendPhase.COMPLETED, done.resolvedPhase())
+
+        val cancelled = TransferProgress(status = "Transfer cancelled", finished = true, error = "Transfer cancelled")
+        assertEquals(SendPhase.CANCELLED, cancelled.resolvedPhase())
+
+        val explicit = TransferProgress(status = "Any", phase = SendPhase.AWAITING_ACCEPTANCE)
+        assertEquals(SendPhase.AWAITING_ACCEPTANCE, explicit.resolvedPhase())
+
+        val receivedEntry = TransferHistoryEntry("1", "a.bin", "Peer", 10L, "application/octet-stream", 1L, "completed")
+        assertEquals("in", receivedEntry.direction)
+    }
 }

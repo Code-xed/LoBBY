@@ -52,8 +52,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.localbridge.shared.*
 import app.localbridge.shared.design.*
+import app.localbridge.shared.history.*
 import app.localbridge.shared.nav.*
+import app.localbridge.shared.receive.*
 import app.localbridge.shared.screens.*
+import app.localbridge.shared.send.*
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.adamglin.PhosphorIcons
@@ -320,6 +323,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                var dismissedIncomingIds by remember { mutableStateOf(setOf<String>()) }
+                DropletLayer {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     AnimatedContent(
                         targetState = page,
@@ -422,8 +427,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenHistory = {
                                     TransferHistoryStore.markAllSeen(this@MainActivity)
                                     hasUnseenHistory = false
-                                    historyExpandedInSend = true
-                                    navigator.switchTab(LobbyRoute.Send)
+                                    navigator.navigate(LobbyRoute.History)
                                 },
                                 localDeviceName = Build.MODEL ?: "This device",
                                 selectedDevice = selectedDevice,
@@ -722,6 +726,25 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         }
+                    } else if (currentPage == "inbox") {
+                        HistoryScreen(
+                            entries = historyEntries,
+                            formatTimestamp = { timestamp ->
+                                java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault())
+                                    .format(java.util.Date(timestamp))
+                            },
+                            onBack = { if (!navigator.pop()) navigator.switchTab(LobbyRoute.Home) },
+                            onOpenEntry = { entry, share -> openHistoryEntry(entry, share) },
+                            onDeleteEntry = { entry ->
+                                deleteHistoryEntry(entry)
+                                historyEntries = TransferHistoryStore.load(this@MainActivity)
+                            },
+                            onClearAll = {
+                                TransferHistoryStore.clear(this@MainActivity)
+                                historyEntries = emptyList()
+                                hasUnseenHistory = false
+                            }
+                        )
                     } else {
                         var loopbackState by remember { mutableStateOf(LoopbackSelfTest.State()) }
                         var loopbackCopied by remember { mutableStateOf(false) }
@@ -967,6 +990,38 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+
+                    val pendingIncoming = incomingTransfers.firstOrNull { it.status == "pending" && it.id !in dismissedIncomingIds }
+                    if (appActive && pendingIncoming != null) {
+                        IncomingSheet(
+                            request = IncomingTransferUi(
+                                id = pendingIncoming.id,
+                                senderName = pendingIncoming.senderName,
+                                files = pendingIncoming.files,
+                                totalBytes = pendingIncoming.totalBytes,
+                                receivedBytes = pendingIncoming.receivedBytes,
+                                speedBytesPerSecond = pendingIncoming.speedBytesPerSecond,
+                                etaSeconds = pendingIncoming.etaSeconds,
+                                status = pendingIncoming.status,
+                                fileReceivedBytes = pendingIncoming.fileReceivedBytes
+                            ),
+                            senderTrusted = false,
+                            onAccept = {
+                                val result = server?.decideTransferLocally(pendingIncoming.id, true) ?: "expired"
+                                status = if (result == "accepted") "Transfer accepted" else "Could not accept: $result"
+                                serverRevision++
+                            },
+                            onDecline = {
+                                server?.decideTransferLocally(pendingIncoming.id, false)
+                                status = "Transfer declined"
+                                serverRevision++
+                            },
+                            onDismiss = {
+                                dismissedIncomingIds = dismissedIncomingIds + pendingIncoming.id
+                            }
+                        )
+                    }
+                }
                 }
             }
         }

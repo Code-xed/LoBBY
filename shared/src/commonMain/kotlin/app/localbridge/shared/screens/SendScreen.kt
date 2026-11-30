@@ -31,25 +31,32 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.BouncyCard
-import app.localbridge.shared.DeviceAvatar
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.ManropeFamily
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.SectionLabel
+import app.localbridge.shared.SendPhase
 import app.localbridge.shared.SettingsAccordion
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TransferProgress
+import app.localbridge.shared.components.AvatarState
+import app.localbridge.shared.components.DeviceAvatarV2
+import app.localbridge.shared.components.FilePreviewStack
+import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.formatDuration
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.formatSpeed
+import app.localbridge.shared.send.LocalDropletController
+import app.localbridge.shared.send.lobbyAnchor
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.File
@@ -59,7 +66,8 @@ import com.adamglin.phosphoricons.bold.Trash
 import com.adamglin.phosphoricons.bold.VideoCamera
 
 /**
- * Shared Send & Transfer screen extracted from MainActivity for incremental CMP redesign.
+ * Shared Send & Transfer screen (S3 / S5) with [FilePreviewStack], [DeviceAvatarV2],
+ * [SendPhase] status header, and [LocalDropletController] launch on Send.
  */
 @Composable
 fun SendScreen(
@@ -90,6 +98,16 @@ fun SendScreen(
     onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit,
     onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit
 ) {
+    val dropletController = LocalDropletController.current
+    val animationMode = LocalAnimationMode.current
+
+    val activePhase = transferProgress?.resolvedPhase()
+    LaunchedEffect(activePhase) {
+        if (activePhase == SendPhase.FAILED || activePhase == SendPhase.DECLINED) {
+            dropletController?.fail()
+        }
+    }
+
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = onBackHome) { Text("← Home") }
         Spacer(Modifier.weight(1f))
@@ -163,6 +181,7 @@ fun SendScreen(
                     fontSize = 13.sp
                 )
             } else {
+                FilePreviewStack(files = selectedFiles)
                 selectedFiles.forEachIndexed { index, item ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -191,13 +210,35 @@ fun SendScreen(
         exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
     ) {
         transferProgress?.let { progress ->
+            val phase = progress.resolvedPhase()
             val fraction = if (progress.error != null) {
                 if (progress.totalBytes > 0L) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
             } else if (progress.finished) 1f else if (progress.totalBytes > 0L) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
+
+            val headerAvatarState = when (phase) {
+                SendPhase.PREPARING, SendPhase.CONNECTING, SendPhase.PAIRING -> AvatarState.Connecting
+                SendPhase.AWAITING_ACCEPTANCE -> AvatarState.Waiting
+                SendPhase.SENDING, SendPhase.FINALIZING -> AvatarState.Transferring(fraction)
+                SendPhase.COMPLETED -> AvatarState.Done
+                SendPhase.DECLINED, SendPhase.FAILED, SendPhase.CANCELLED -> AvatarState.Error
+            }
+
             BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        SectionLabel("LIVE TRANSFER")
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        selectedDevice?.let { peer ->
+                            DeviceAvatarV2(
+                                name = peer.name,
+                                trusted = isTrustedDevice(peer),
+                                platform = peer.platform,
+                                size = 56.dp,
+                                state = headerAvatarState
+                            )
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            SectionLabel("LIVE TRANSFER")
+                            Text(phase.label, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        }
                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)) {
                             Text(
                                 "${(fraction * 100).toInt()}%",
@@ -229,7 +270,7 @@ fun SendScreen(
                         val etaSeconds = progress.etaSeconds
                         val progressError = progress.error
                         val etaLabel = when {
-                            progressError != null -> "Failed"
+                            progressError != null -> phase.label
                             progress.finished -> "Complete"
                             etaSeconds != null -> "${formatDuration(etaSeconds)} left"
                             progress.transferredBytes <= 0L -> "Starting…"
@@ -247,6 +288,22 @@ fun SendScreen(
                     val transferError = progress.error
                     if (transferError != null) {
                         Text(transferError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        val retryTarget = selectedDevice
+                        if (!sending && retryTarget != null && selectedFiles.isNotEmpty() && (phase == SendPhase.FAILED || phase == SendPhase.DECLINED)) {
+                            OutlinedButton(
+                                onClick = {
+                                    dropletController?.launch(
+                                        sourceKey = "sendButton",
+                                        targetKey = "device:${retryTarget.baseUrl}",
+                                        seedKey = retryTarget.deviceId ?: retryTarget.name,
+                                        mode = animationMode
+                                    )
+                                    onStartTransfer(retryTarget)
+                                },
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Retry transfer") }
+                        }
                     } else if (progress.currentFile.isNotBlank() && !progress.finished) {
                         Text(
                             "Current file: ${progress.currentFile}",
@@ -307,7 +364,14 @@ fun SendScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            DeviceAvatar(name = device.name, trusted = isTrusted)
+                            DeviceAvatarV2(
+                                name = device.name,
+                                trusted = isTrusted,
+                                platform = device.platform,
+                                size = 44.dp,
+                                state = if (isSelected) AvatarState.Selected else AvatarState.Idle,
+                                modifier = Modifier.lobbyAnchor("device:${device.baseUrl}")
+                            )
                             Column(Modifier.weight(1f)) {
                                 Text(device.name.removePrefix("LoBBY-"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                                 Text(
@@ -345,13 +409,32 @@ fun SendScreen(
             }
             Button(
                 enabled = !sending && selectedFiles.isNotEmpty() && selectedPeer != null,
-                onClick = { selectedPeer?.let(onStartTransfer) },
-                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    selectedPeer?.let { target ->
+                        dropletController?.launch(
+                            sourceKey = "sendButton",
+                            targetKey = "device:${target.baseUrl}",
+                            seedKey = target.deviceId ?: target.name,
+                            mode = animationMode
+                        )
+                        onStartTransfer(target)
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .lobbyAnchor("sendButton"),
                 shape = CircleShape,
                 contentPadding = PaddingValues(vertical = 14.dp)
             ) { Text(if (sending) "Sending…" else "Send ${selectedFiles.size} file(s)", fontWeight = FontWeight.SemiBold) }
             if (sending) {
-                OutlinedButton(onClick = onCancelTransfer, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                OutlinedButton(
+                    onClick = {
+                        dropletController?.cancel()
+                        onCancelTransfer()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape
+                ) {
                     Text("Cancel transfer")
                 }
             }

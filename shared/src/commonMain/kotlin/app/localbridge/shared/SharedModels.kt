@@ -14,7 +14,8 @@ data class TransferHistoryEntry(
     val mimeType: String,
     val timestamp: Long,
     val status: String,
-    val uri: String = ""
+    val uri: String = "",
+    val direction: String = "in"
 )
 
 /** User-facing performance presets. Limits are ceilings; the scheduler may use fewer workers. */
@@ -120,6 +121,20 @@ data class TrustedPeerInfo(
     val addedAt: Long
 )
 
+/** Explicit lifecycle phase for an outgoing native transfer (S5). */
+enum class SendPhase(val label: String) {
+    PREPARING("Preparing files…"),
+    CONNECTING("Connecting…"),
+    PAIRING("Pairing…"),
+    AWAITING_ACCEPTANCE("Waiting for approval…"),
+    SENDING("Sending…"),
+    FINALIZING("Finalizing…"),
+    COMPLETED("Transfer complete"),
+    DECLINED("Declined by receiver"),
+    FAILED("Transfer failed"),
+    CANCELLED("Transfer cancelled")
+}
+
 data class TransferProgress(
     val status: String,
     val transferredBytes: Long = 0L,
@@ -133,5 +148,23 @@ data class TransferProgress(
     val fileBytes: List<Long> = emptyList(),
     val fileTotalBytes: List<Long> = emptyList(),
     val finished: Boolean = false,
-    val error: String? = null
-)
+    val error: String? = null,
+    val phase: SendPhase? = null
+) {
+    fun resolvedPhase(): SendPhase {
+        phase?.let { return it }
+        val err = error?.lowercase()
+        return when {
+            err != null && "cancel" in err -> SendPhase.CANCELLED
+            err != null && "declin" in err -> SendPhase.DECLINED
+            err != null -> SendPhase.FAILED
+            finished -> SendPhase.COMPLETED
+            status.contains("finaliz", ignoreCase = true) -> SendPhase.FINALIZING
+            status.contains("approv", ignoreCase = true) || status.contains("wait", ignoreCase = true) -> SendPhase.AWAITING_ACCEPTANCE
+            status.contains("pair", ignoreCase = true) -> SendPhase.PAIRING
+            status.contains("connect", ignoreCase = true) -> SendPhase.CONNECTING
+            status.contains("prepar", ignoreCase = true) -> SendPhase.PREPARING
+            else -> SendPhase.SENDING
+        }
+    }
+}

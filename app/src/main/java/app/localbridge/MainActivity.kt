@@ -365,7 +365,7 @@ class MainActivity : ComponentActivity() {
                     }
                     val activeScrollState = scrollPositions.getOrPut(scrollKey) { androidx.compose.foundation.ScrollState(0) }
                     if (currentPage == "home" || currentPage == "settings" || currentPage == "send") {
-                    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(activeScrollState).padding(top = 18.dp, bottom = 136.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(activeScrollState).padding(horizontal = 12.dp).padding(top = 18.dp, bottom = 136.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         if (currentPage == "home") {
                             HomeScreen(
                                 running = running,

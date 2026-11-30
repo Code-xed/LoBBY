@@ -473,8 +473,9 @@ fun SettingsCategoryPage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
                 .background(Brush.verticalGradient(listOf(pair.container.copy(alpha = 0.72f), MaterialTheme.colorScheme.surface)))
-                .padding(horizontal = 4.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 18.dp)
         ) {
             Canvas(Modifier.matchParentSize()) {
                 val cornerCenter = Offset(size.width * 0.92f, size.height * 0.2f)

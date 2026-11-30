@@ -102,6 +102,7 @@ fun SharedInfoPage(
         modifier
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp)
             .padding(top = 18.dp, bottom = 140.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {

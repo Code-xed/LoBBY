@@ -1,0 +1,111 @@
+package app.localbridge.shared.design
+
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.unit.Dp
+
+/** User-selectable animation level across all LoBBY surfaces. */
+enum class AnimationMode(val title: String, val subtitle: String) {
+    FULL("Full", "Expressive springs, radar rings, and droplet physics"),
+    REDUCED("Reduced", "Gentle fades without scale, travel, or ambient loops"),
+    OFF("Off", "Instant transitions with no motion")
+}
+
+/**
+ * Role-based motion tokens modeled after M3 Expressive spatial vs. effects specs.
+ */
+data class LobbyMotion(
+    val fastSpatial: FiniteAnimationSpec<Float>,
+    val defaultSpatial: FiniteAnimationSpec<Float>,
+    val slowSpatial: FiniteAnimationSpec<Float>,
+    val fastSpatialDp: FiniteAnimationSpec<Dp>,
+    val defaultSpatialDp: FiniteAnimationSpec<Dp>,
+    val fastEffects: FiniteAnimationSpec<Float>,
+    val defaultEffects: FiniteAnimationSpec<Float>,
+    val slowEffects: FiniteAnimationSpec<Float>
+) {
+    companion object {
+        val Full = LobbyMotion(
+            fastSpatial = spring(dampingRatio = 0.6f, stiffness = 800f),
+            defaultSpatial = spring(dampingRatio = 0.8f, stiffness = 380f),
+            slowSpatial = spring(dampingRatio = 0.8f, stiffness = 200f),
+            fastSpatialDp = spring(dampingRatio = 0.6f, stiffness = 800f),
+            defaultSpatialDp = spring(dampingRatio = 0.8f, stiffness = 380f),
+            fastEffects = spring(dampingRatio = 1.0f, stiffness = 3800f),
+            defaultEffects = spring(dampingRatio = 1.0f, stiffness = 1600f),
+            slowEffects = spring(dampingRatio = 1.0f, stiffness = 800f)
+        )
+
+        val Reduced = LobbyMotion(
+            fastSpatial = snap(),
+            defaultSpatial = snap(),
+            slowSpatial = snap(),
+            fastSpatialDp = snap(),
+            defaultSpatialDp = snap(),
+            fastEffects = tween(durationMillis = 120),
+            defaultEffects = tween(durationMillis = 160),
+            slowEffects = tween(durationMillis = 220)
+        )
+
+        val Off = LobbyMotion(
+            fastSpatial = snap(),
+            defaultSpatial = snap(),
+            slowSpatial = snap(),
+            fastSpatialDp = snap(),
+            defaultSpatialDp = snap(),
+            fastEffects = snap(),
+            defaultEffects = snap(),
+            slowEffects = snap()
+        )
+
+        fun forMode(mode: AnimationMode): LobbyMotion = when (mode) {
+            AnimationMode.FULL -> Full
+            AnimationMode.REDUCED -> Reduced
+            AnimationMode.OFF -> Off
+        }
+    }
+}
+
+val LocalAnimationMode = compositionLocalOf { AnimationMode.FULL }
+val LocalLobbyMotion = compositionLocalOf { LobbyMotion.Full }
+val LocalAppActive = compositionLocalOf { true }
+
+/** Helper to pick a snap spec when animations are off or reduced for spatial movement. */
+fun <T> AnimationSpec<T>.orSnap(enabled: Boolean): AnimationSpec<T> =
+    if (enabled) this else snap()
+
+/**
+ * Shared frame clock in seconds for draw-phase ambient animations (radar rings,
+ * idle pond breathing, wavy progress). Pauses when inactive or when mode != FULL.
+ */
+@Composable
+fun rememberLobbyClock(): State<Float> {
+    val active = LocalAppActive.current
+    val mode = LocalAnimationMode.current
+    val elapsed = remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(active, mode) {
+        if (!active || mode != AnimationMode.FULL) return@LaunchedEffect
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastNanos != 0L) {
+                    val deltaSeconds = ((frameNanos - lastNanos).coerceAtLeast(0L)) / 1_000_000_000f
+                    elapsed.floatValue += deltaSeconds.coerceAtMost(0.1f)
+                }
+                lastNanos = frameNanos
+            }
+        }
+    }
+    return elapsed
+}

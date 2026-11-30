@@ -21,6 +21,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -43,10 +44,21 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.LobbyMotion
+import app.localbridge.shared.design.LocalAnimationMode
+import app.localbridge.shared.design.LocalAppActive
+import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.ObsidianDarkColors
+import app.localbridge.shared.design.ObsidianLightColors
+import app.localbridge.shared.design.PlatformSystemBarsSync
+import app.localbridge.shared.design.ThemeMode
+import app.localbridge.shared.design.ThemeRevealHost
+import app.localbridge.shared.design.rememberPlatformDynamicScheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -89,30 +101,6 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
-private val ObsidianDarkColors = darkColorScheme(
-    primary = Color(0xFF5B7CFA),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF283A7A),
-    onPrimaryContainer = Color(0xFFDCE4FF),
-    secondary = Color(0xFF8C9EFF),
-    onSecondary = Color(0xFF0E1638),
-    secondaryContainer = Color(0xFF1F273B),
-    onSecondaryContainer = Color(0xFFD2DBFA),
-    tertiary = Color(0xFF4CD4A9),
-    tertiaryContainer = Color(0xFF14382F),
-    background = Color(0xFF0B0D12),
-    onBackground = Color(0xFFF1F4FA),
-    surface = Color(0xFF131720),
-    onSurface = Color(0xFFF1F4FA),
-    surfaceVariant = Color(0xFF1E2433),
-    onSurfaceVariant = Color(0xFF93A0B8),
-    surfaceContainerLow = Color(0xFF131720),
-    surfaceContainer = Color(0xFF191F2C),
-    surfaceContainerHigh = Color(0xFF222A3A),
-    outline = Color(0xFF2B3548),
-    error = Color(0xFFFF6B6B)
-)
-
 private val ExpressiveShapes = Shapes(
     small = RoundedCornerShape(14.dp),
     medium = RoundedCornerShape(20.dp),
@@ -135,7 +123,26 @@ fun JetBrainsMonoFamily(): FontFamily = FontFamily(
 )
 
 @Composable
-fun LobbyExpressiveTheme(content: @Composable () -> Unit) {
+fun LobbyExpressiveTheme(
+    themeMode: ThemeMode = ThemeMode.DARK,
+    dynamicColor: Boolean = false,
+    animationMode: AnimationMode = AnimationMode.FULL,
+    appActive: Boolean = true,
+    themeTriggerOffset: Offset? = null,
+    content: @Composable () -> Unit
+) {
+    val systemDark = isSystemInDarkTheme()
+    val dark = when (themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val dynamicScheme = if (dynamicColor) rememberPlatformDynamicScheme(dark) else null
+    val colorScheme = dynamicScheme ?: if (dark) ObsidianDarkColors else ObsidianLightColors
+    val motion = remember(animationMode) { LobbyMotion.forMode(animationMode) }
+
+    PlatformSystemBarsSync(dark)
+
     val manrope = ManropeFamily()
     val typography = remember(manrope) {
         Typography(
@@ -152,12 +159,25 @@ fun LobbyExpressiveTheme(content: @Composable () -> Unit) {
             labelSmall = TextStyle(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp)
         )
     }
-    MaterialTheme(
-        colorScheme = ObsidianDarkColors,
-        shapes = ExpressiveShapes,
-        typography = typography,
-        content = content
-    )
+
+    CompositionLocalProvider(
+        LocalAnimationMode provides animationMode,
+        LocalLobbyMotion provides motion,
+        LocalAppActive provides appActive
+    ) {
+        ThemeRevealHost(
+            themeKey = Triple(dark, dynamicColor, themeMode),
+            triggerOffset = themeTriggerOffset,
+            animationMode = animationMode
+        ) {
+            MaterialTheme(
+                colorScheme = colorScheme,
+                shapes = ExpressiveShapes,
+                typography = typography,
+                content = content
+            )
+        }
+    }
 }
 
 @Composable
@@ -257,7 +277,7 @@ fun BouncyCard(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     cornerRadius: Dp = 24.dp,
     shape: Shape? = null,
-    border: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (selected) 0.65f else 0.3f)),
+    border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }

@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.localbridge.shared.*
+import app.localbridge.shared.design.*
 import app.localbridge.shared.nav.*
 import app.localbridge.shared.screens.*
 import com.google.zxing.BarcodeFormat
@@ -102,7 +103,35 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 901)
         }
         setContent {
-            LobbyExpressiveTheme {
+            var themeMode by remember {
+                val saved = prefs.getString("theme_mode", ThemeMode.DARK.name)
+                mutableStateOf(ThemeMode.values().firstOrNull { it.name == saved } ?: ThemeMode.DARK)
+            }
+            var dynamicColor by remember {
+                mutableStateOf(prefs.getBoolean("dynamic_color", false))
+            }
+            var animationMode by remember {
+                val saved = prefs.getString("animation_mode", AnimationMode.FULL.name)
+                mutableStateOf(AnimationMode.values().firstOrNull { it.name == saved } ?: AnimationMode.FULL)
+            }
+            var appActive by remember { mutableStateOf(true) }
+            androidx.compose.runtime.DisposableEffect(this@MainActivity) {
+                val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                    when (event) {
+                        androidx.lifecycle.Lifecycle.Event.ON_START -> appActive = true
+                        androidx.lifecycle.Lifecycle.Event.ON_STOP -> appActive = false
+                        else -> Unit
+                    }
+                }
+                lifecycle.addObserver(observer)
+                onDispose { lifecycle.removeObserver(observer) }
+            }
+            LobbyExpressiveTheme(
+                themeMode = themeMode,
+                dynamicColor = dynamicColor,
+                animationMode = animationMode,
+                appActive = appActive
+            ) {
                 var running by remember { mutableStateOf(LobbyServerService.activeServer != null) }
                 var url by remember { mutableStateOf<String?>(null) }
                 var status by remember { mutableStateOf("Ready when you are") }

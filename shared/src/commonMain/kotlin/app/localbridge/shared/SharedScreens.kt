@@ -284,7 +284,7 @@ fun SharedInfoPage(
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     loopbackSteps.forEach { step ->
                                         val stepColor = when {
-                                            step.contains("✗") -> Color(0xFFB3261E)
+                                            step.contains("✗") -> MaterialTheme.colorScheme.error
                                             step.contains("✓") -> MaterialTheme.colorScheme.primary
                                             else -> MaterialTheme.colorScheme.onSurface
                                         }

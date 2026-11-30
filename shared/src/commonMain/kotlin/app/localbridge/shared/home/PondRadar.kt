@@ -1,0 +1,351 @@
+package app.localbridge.shared.home
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.localbridge.shared.DevicePlatform
+import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.components.AvatarState
+import app.localbridge.shared.components.DeviceAvatarV2
+import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.LocalAnimationMode
+import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.lobbyPressable
+import app.localbridge.shared.design.rememberLobbyClock
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/** Explicit discovery state driving [PondRadar] illustrations (I1, I2, I3). */
+sealed interface DiscoveryUiState {
+    data object Off : DiscoveryUiState
+    data object Starting : DiscoveryUiState
+    data class Scanning(val count: Int) : DiscoveryUiState
+    data object Stalled : DiscoveryUiState
+    data class Error(val reason: String) : DiscoveryUiState
+}
+
+/**
+ * Discovery-centered Pond Radar hero (C10, I1, I2, I3) displaying this device at the
+ * center and up to 6 deterministic nearby device nodes on inner (trusted) and outer orbits.
+ */
+@Composable
+fun PondRadar(
+    localDeviceName: String,
+    discoveryState: DiscoveryUiState,
+    devices: List<DiscoveredDevice>,
+    selectedDevice: DiscoveredDevice?,
+    isTrustedDevice: (DiscoveredDevice) -> Boolean,
+    onSelectDevice: (DiscoveredDevice) -> Unit,
+    onOpenOverflowSheet: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val mode = LocalAnimationMode.current
+    val motion = LocalLobbyMotion.current
+    val clock by rememberLobbyClock()
+
+    var stalledAfterTimeout by remember { mutableStateOf(false) }
+    LaunchedEffect(discoveryState, devices.size) {
+        if (discoveryState is DiscoveryUiState.Scanning && devices.isEmpty()) {
+            stalledAfterTimeout = false
+            delay(8000L)
+            stalledAfterTimeout = true
+        } else {
+            stalledAfterTimeout = false
+        }
+    }
+
+    val effectiveState = if (discoveryState is DiscoveryUiState.Scanning && devices.isEmpty() && stalledAfterTimeout) {
+        DiscoveryUiState.Stalled
+    } else {
+        discoveryState
+    }
+
+    val visibleDevices = devices.take(6)
+    val overflowCount = (devices.size - visibleDevices.size).coerceAtLeast(0)
+
+    val primary = MaterialTheme.colorScheme.primary
+    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(330.dp),
+        shape = RoundedCornerShape(30.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Canvas(Modifier.fillMaxSize()) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val maxR = size.minDimension * 0.46f
+
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            primaryContainer.copy(alpha = 0.22f),
+                            primaryContainer.copy(alpha = 0.08f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = maxR * 1.15f
+                    ),
+                    radius = maxR * 1.15f,
+                    center = center
+                )
+
+                when (effectiveState) {
+                    DiscoveryUiState.Off -> {
+                        val breath = if (mode == AnimationMode.FULL) {
+                            1f + 0.04f * sin(clock * (2f * PI.toFloat() / 3f))
+                        } else 1f
+                        drawCircle(
+                            color = muted.copy(alpha = 0.16f),
+                            radius = maxR * 0.52f * breath,
+                            center = center,
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                    }
+                    DiscoveryUiState.Starting,
+                    is DiscoveryUiState.Scanning,
+                    DiscoveryUiState.Stalled -> {
+                        if (mode == AnimationMode.FULL) {
+                            for (i in 0 until 3) {
+                                val phase = ((clock / 1.8f) + i / 3f) % 1f
+                                val r = maxR * (0.22f + 0.78f * phase)
+                                val alpha = (1f - phase) * 0.35f
+                                val ringColor = if (effectiveState == DiscoveryUiState.Stalled && i == 2) tertiary else primary
+                                drawCircle(
+                                    color = ringColor.copy(alpha = alpha),
+                                    radius = r,
+                                    center = center,
+                                    style = Stroke(width = 2.dp.toPx())
+                                )
+                            }
+                        } else {
+                            drawCircle(
+                                color = primary.copy(alpha = 0.22f),
+                                radius = maxR * 0.55f,
+                                center = center,
+                                style = Stroke(width = 1.5.dp.toPx())
+                            )
+                            drawCircle(
+                                color = primary.copy(alpha = 0.14f),
+                                radius = maxR * 0.85f,
+                                center = center,
+                                style = Stroke(width = 1.5.dp.toPx())
+                            )
+                        }
+                    }
+                    is DiscoveryUiState.Error -> {
+                        drawCircle(
+                            color = muted.copy(alpha = 0.18f),
+                            radius = maxR * 0.65f,
+                            center = center,
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                    }
+                }
+            }
+
+            // Center ("You") + orbiting device nodes positioned via deterministic angles
+            Layout(
+                content = {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        DeviceAvatarV2(
+                            name = localDeviceName,
+                            trusted = true,
+                            platform = DevicePlatform.ANDROID,
+                            size = 64.dp,
+                            state = if (effectiveState is DiscoveryUiState.Scanning || effectiveState is DiscoveryUiState.Starting) {
+                                AvatarState.Selected
+                            } else AvatarState.Idle
+                        )
+                        Text(
+                            "You",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    visibleDevices.forEach { device ->
+                        val isTrusted = isTrustedDevice(device)
+                        val isSelected = selectedDevice?.baseUrl == device.baseUrl
+                        val dimAlpha by animateFloatAsState(
+                            targetValue = if (selectedDevice != null && !isSelected) 0.6f else 1f,
+                            animationSpec = motion.fastEffects,
+                            label = "nodeDim"
+                        )
+                        AnimatedVisibility(
+                            visible = true,
+                            enter = scaleIn(motion.fastSpatial) + fadeIn(motion.defaultEffects),
+                            exit = scaleOut(motion.fastSpatial) + fadeOut(motion.fastEffects)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .graphicsLayer { alpha = dimAlpha }
+                                    .lobbyPressable(shape = RoundedCornerShape(16.dp)) {
+                                        onSelectDevice(device)
+                                    }
+                                    .padding(4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                DeviceAvatarV2(
+                                    name = device.name,
+                                    trusted = isTrusted,
+                                    platform = device.platform,
+                                    size = 52.dp,
+                                    state = if (isSelected) AvatarState.Selected else AvatarState.Idle
+                                )
+                                Text(
+                                    text = device.name.removePrefix("LoBBY-"),
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    if (overflowCount > 0) {
+                        Surface(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .lobbyPressable(shape = CircleShape, onClick = onOpenOverflowSheet),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    "+$overflowCount",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            ) { measurables, constraints ->
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val placeables = measurables.map { it.measure(loose) }
+                val width = constraints.maxWidth
+                val height = constraints.maxHeight
+                val cx = width / 2f
+                val cy = height / 2f
+                val maxOrbitR = (minOf(width, height) / 2f) * 0.78f
+
+                layout(width, height) {
+                    // Place center avatar ("You")
+                    placeables.firstOrNull()?.let { centerPlaceable ->
+                        centerPlaceable.placeRelative(
+                            x = (cx - centerPlaceable.width / 2f).roundToInt(),
+                            y = (cy - centerPlaceable.height / 2f).roundToInt()
+                        )
+                    }
+
+                    // Place visible device nodes deterministically without overlap
+                    val usedAngles = mutableListOf<Float>()
+                    visibleDevices.forEachIndexed { idx, device ->
+                        val p = placeables.getOrNull(idx + 1) ?: return@forEachIndexed
+                        val trusted = isTrustedDevice(device)
+                        val orbitR = maxOrbitR * if (trusted) 0.56f else 0.86f
+                        val key = device.deviceId ?: device.name
+                        var angleDeg = (abs(key.hashCode()) % 360).toFloat()
+                        // Avoid overlapping other nodes on the radar
+                        while (usedAngles.any { abs(it - angleDeg) < 42f }) {
+                            angleDeg = (angleDeg + 48f) % 360f
+                        }
+                        usedAngles.add(angleDeg)
+                        val rad = angleDeg * (PI.toFloat() / 180f)
+                        val nx = cx + orbitR * cos(rad) - p.width / 2f
+                        val ny = cy + orbitR * sin(rad) - p.height / 2f
+                        p.placeRelative(
+                            x = nx.roundToInt().coerceIn(8, (width - p.width - 8).coerceAtLeast(8)),
+                            y = ny.roundToInt().coerceIn(8, (height - p.height - 8).coerceAtLeast(8))
+                        )
+                    }
+
+                    if (overflowCount > 0) {
+                        placeables.lastOrNull()?.let { overflowPlaceable ->
+                            overflowPlaceable.placeRelative(
+                                x = width - overflowPlaceable.width - 16,
+                                y = height - overflowPlaceable.height - 16
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bottom subtle status caption for Off / Stalled / Error
+            val caption = when (effectiveState) {
+                DiscoveryUiState.Off -> "Tap Turn on to become visible nearby"
+                DiscoveryUiState.Starting -> "Starting local discovery…"
+                is DiscoveryUiState.Scanning -> if (devices.isEmpty()) "Scanning local Wi-Fi or hotspot…" else "${devices.size} nearby device(s)"
+                DiscoveryUiState.Stalled -> "Still scanning… ensure both devices share the same network"
+                is DiscoveryUiState.Error -> effectiveState.reason
+            }
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+            ) {
+                Text(
+                    text = caption,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}

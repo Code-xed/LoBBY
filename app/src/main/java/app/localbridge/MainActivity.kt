@@ -424,6 +424,12 @@ class MainActivity : ComponentActivity() {
                                     hasUnseenHistory = false
                                     historyExpandedInSend = true
                                     navigator.switchTab(LobbyRoute.Send)
+                                },
+                                localDeviceName = Build.MODEL ?: "This device",
+                                selectedDevice = selectedDevice,
+                                formatTimestamp = { timestamp ->
+                                    java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault())
+                                        .format(java.util.Date(timestamp))
                                 }
                             )
                         }

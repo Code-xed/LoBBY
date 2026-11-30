@@ -1,12 +1,6 @@
 package app.localbridge.shared.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,37 +18,51 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.localbridge.shared.BouncyCard
-import app.localbridge.shared.DeviceAvatar
 import app.localbridge.shared.DiscoveredDevice
-import app.localbridge.shared.ExpressiveBeacon
 import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.ManropeFamily
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.ReactiveIconPill
 import app.localbridge.shared.SectionLabel
+import app.localbridge.shared.SettingsAccordion
 import app.localbridge.shared.StatusPill
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.components.AvatarState
+import app.localbridge.shared.components.DeviceAvatarV2
+import app.localbridge.shared.components.LobbyGroupItem
+import app.localbridge.shared.components.LobbySection
+import app.localbridge.shared.components.LobbySheet
+import app.localbridge.shared.components.LocalSheetClose
+import app.localbridge.shared.components.SheetHeader
+import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.lobbyReveal
 import app.localbridge.shared.formatDuration
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.formatSpeed
+import app.localbridge.shared.home.DiscoveryUiState
+import app.localbridge.shared.home.PondRadar
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.Copy
 import com.adamglin.phosphoricons.bold.PaperPlaneTilt
 import com.adamglin.phosphoricons.bold.QrCode
@@ -64,7 +71,7 @@ import com.adamglin.phosphoricons.fill.Play
 import com.adamglin.phosphoricons.fill.Stop
 
 /**
- * Shared Home screen extracted from MainActivity for incremental CMP redesign.
+ * Discovery-centered Home screen (S1 / S2) powered by [PondRadar] and grouped sections.
  */
 @Composable
 fun HomeScreen(
@@ -86,10 +93,27 @@ fun HomeScreen(
     onToggleServer: () -> Unit,
     onOpenSend: () -> Unit,
     onSelectDevice: (DiscoveredDevice) -> Unit,
-    onOpenHistory: () -> Unit
+    onOpenHistory: () -> Unit,
+    localDeviceName: String = "This device",
+    selectedDevice: DiscoveredDevice? = null,
+    formatTimestamp: (Long) -> String = { "" }
 ) {
+    val motion = LocalLobbyMotion.current
+    var showDeviceListSheet by remember { mutableStateOf(false) }
+    var browserExpanded by remember { mutableStateOf(false) }
+
+    val discoveryState = remember(running, nearbyDevices.size) {
+        if (running || nearbyDevices.isNotEmpty()) {
+            DiscoveryUiState.Scanning(nearbyDevices.size)
+        } else {
+            DiscoveryUiState.Scanning(0)
+        }
+    }
+
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier
+            .fillMaxWidth()
+            .lobbyReveal(0, key = "homeHeader"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -101,302 +125,133 @@ fun HomeScreen(
                 letterSpacing = (-1.2).sp,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            Text("Fast local-network sharing", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
         }
         StatusPill(active = running, activeText = "LIVE", idleText = "IDLE")
     }
 
-    AnimatedVisibility(
-        visible = pairingRequests.isNotEmpty(),
-        enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-        exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
-    ) {
-        BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "PAIRING REQUESTS",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
-                pairingRequests.forEach { request ->
-                    Text(request.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Verification code: ${request.code} · Compare this code with the sender before accepting.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { onDecidePairing(request.nonce, true) },
-                            modifier = Modifier.weight(1f),
-                            shape = CircleShape
-                        ) { Text("Accept & trust") }
-                        OutlinedButton(
-                            onClick = { onDecidePairing(request.nonce, false) },
-                            modifier = Modifier.weight(1f),
-                            shape = CircleShape
-                        ) { Text("Decline") }
-                    }
-                    if (request != pairingRequests.last()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    }
-                }
-            }
-        }
-    }
-
-    AnimatedVisibility(
-        visible = incomingTransfers.isNotEmpty(),
-        enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-        exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
-    ) {
-        BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "INCOMING TRANSFERS",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
-                incomingTransfers.forEach { request ->
-                    Text(request.senderName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        request.files.joinToString(" · ") { it.name },
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 13.sp,
-                        maxLines = 3
-                    )
-                    Text(
-                        "${request.files.size} file(s) · ${formatFileSize(request.totalBytes)}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp
-                    )
-                    if (request.status == "pending") {
+    // Needs attention: pairing requests
+    AnimatedVisibility(visible = pairingRequests.isNotEmpty()) {
+        LobbySection(title = "Pairing requests", accent = MaterialTheme.colorScheme.primary) {
+            pairingRequests.forEachIndexed { index, request ->
+                LobbyGroupItem(index = index, count = pairingRequests.size) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(request.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Verification code: ${request.code} · Compare this code with the sender before accepting.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = { onDecideTransfer(request.id, true) },
-                                modifier = Modifier.weight(1f),
-                                shape = CircleShape
-                            ) { Text("Accept") }
-                            OutlinedButton(
-                                onClick = { onDecideTransfer(request.id, false) },
-                                modifier = Modifier.weight(1f),
-                                shape = CircleShape
-                            ) { Text("Decline") }
-                        }
-                    } else {
-                        val receivedFraction =
-                            if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
-                        Text(
-                            "${request.status.replaceFirstChar { it.uppercase() }} · ${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontFamily = JetBrainsMonoFamily(),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        ExpressiveProgressBar(progress = receivedFraction, style = progressBarStyle)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                formatSpeed(request.speedBytesPerSecond),
-                                color = MaterialTheme.colorScheme.primary,
-                                fontFamily = JetBrainsMonoFamily(),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                request.etaSeconds?.let { "${formatDuration(it)} left" } ?: "Calculating ETA…",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontFamily = JetBrainsMonoFamily(),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                        request.files.forEachIndexed { fileIndex, file ->
-                            val fileReceived = request.fileReceivedBytes.getOrNull(fileIndex) ?: 0L
-                            val fileFraction = if (file.size > 0L) {
-                                (fileReceived.toFloat() / file.size).coerceIn(0f, 1f)
-                            } else if (request.status == "receiving") 0f else 1f
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(
-                                        file.name,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontFamily = ManropeFamily(),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        "${(fileFraction * 100).toInt()}% · ${formatFileSize(fileReceived)} / ${formatFileSize(file.size)}",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontFamily = JetBrainsMonoFamily(),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                                ExpressiveProgressBar(progress = fileFraction, style = progressBarStyle)
+                            Button(onClick = { onDecidePairing(request.nonce, true) }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                                Text("Accept & trust")
+                            }
+                            OutlinedButton(onClick = { onDecidePairing(request.nonce, false) }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                                Text("Decline")
                             }
                         }
-                    }
-                    if (request != incomingTransfers.last()) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                     }
                 }
             }
         }
     }
 
-    BouncyCard(
-        shape = RoundedCornerShape(28.dp),
-        containerColor = if (running) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SectionLabel("THIS DEVICE")
-                    Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
-                }
-                Text(
-                    if (running) "Ready to catch files" else "Turn on LoBBY to receive",
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    if (running) "Discoverable on your local network for nearby LoBBY devices and browsers."
-                    else "Make this device discoverable on your local network.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
-                )
-                AnimatedVisibility(
-                    visible = url != null,
-                    enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                    exit = shrinkVertically(spring(stiffness = Spring.StiffnessMedium)) + fadeOut()
-                ) {
-                    if (url != null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                url,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
-                                    .clickable { onOpenUrl(url) }
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                fontFamily = JetBrainsMonoFamily(),
-                                fontWeight = FontWeight.Normal,
-                                textDecoration = TextDecoration.Underline
-                            )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = onShowQr, modifier = Modifier.weight(1f), shape = CircleShape) {
-                                    Icon(PhosphorIcons.Bold.QrCode, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("QR code")
-                                }
-                                OutlinedButton(onClick = { onCopyUrl(url) }, modifier = Modifier.weight(1f), shape = CircleShape) {
-                                    Icon(PhosphorIcons.Bold.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Copy link")
+    // Needs attention: incoming transfers
+    AnimatedVisibility(visible = incomingTransfers.isNotEmpty()) {
+        LobbySection(title = "Incoming transfers", accent = MaterialTheme.colorScheme.tertiary) {
+            incomingTransfers.forEachIndexed { index, request ->
+                LobbyGroupItem(index = index, count = incomingTransfers.size) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            val avatarState = when (request.status) {
+                                "pending" -> AvatarState.Waiting
+                                "completed" -> AvatarState.Done
+                                "failed", "declined" -> AvatarState.Error
+                                else -> {
+                                    val frac = if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
+                                    AvatarState.Transferring(frac)
                                 }
                             }
-                        }
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ReactiveIconPill(
-                        label = if (running) "Turn off" else "Turn on",
-                        icon = if (running) PhosphorIcons.Fill.Stop else PhosphorIcons.Fill.Play,
-                        onClick = onToggleServer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedButton(
-                        onClick = onOpenSend,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    ) {
-                        Icon(PhosphorIcons.Bold.PaperPlaneTilt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(7.dp))
-                        Text("Send files", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SectionLabel("NEARBY DEVICES")
-                    Row(
-                        modifier = Modifier
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        ExpressiveBeacon(active = true)
-                        Text(
-                            "Scanning",
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                if (nearbyDevices.isEmpty()) {
-                    Text(
-                        "No nearby LoBBY devices yet. Turn on LoBBY on another device on the same Wi-Fi or hotspot.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp
-                    )
-                } else {
-                    nearbyDevices.forEachIndexed { index, device ->
-                        val isTrusted = isTrustedDevice(device)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-                                .clickable { onSelectDevice(device) }
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            DeviceAvatar(name = device.name, trusted = isTrusted)
-                            Column(Modifier.weight(1f)) {
+                            DeviceAvatarV2(
+                                name = request.senderName,
+                                trusted = true,
+                                size = 48.dp,
+                                state = avatarState,
+                                showIncomingRipple = request.status == "pending"
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(request.senderName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    device.name.removePrefix("LoBBY-"),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    "${if (isTrusted) "Trusted · " else ""}${device.host}",
+                                    "${request.files.size} file(s) · ${formatFileSize(request.totalBytes)}",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontFamily = JetBrainsMonoFamily(),
-                                    fontWeight = FontWeight.Normal,
                                     fontSize = 12.sp
                                 )
                             }
-                            Text("Send →", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
-                        if (index != nearbyDevices.lastIndex) {
-                            Spacer(Modifier.height(2.dp))
+                        Text(request.files.joinToString(" · ") { it.name }, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 2)
+                        if (request.status == "pending") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(onClick = { onDecideTransfer(request.id, true) }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                                    Text("Accept")
+                                }
+                                OutlinedButton(onClick = { onDecideTransfer(request.id, false) }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                                    Text("Decline")
+                                }
+                            }
+                        } else {
+                            val receivedFraction =
+                                if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
+                            Text(
+                                "${request.status.replaceFirstChar { it.uppercase() }} · ${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontFamily = JetBrainsMonoFamily(),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            ExpressiveProgressBar(progress = receivedFraction, style = progressBarStyle)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(
+                                    formatSpeed(request.speedBytesPerSecond),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontFamily = JetBrainsMonoFamily(),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    request.etaSeconds?.let { "${formatDuration(it)} left" } ?: "Calculating ETA…",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontFamily = JetBrainsMonoFamily(),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            request.files.forEachIndexed { fileIndex, file ->
+                                val fileReceived = request.fileReceivedBytes.getOrNull(fileIndex) ?: 0L
+                                val fileFraction = if (file.size > 0L) {
+                                    (fileReceived.toFloat() / file.size).coerceIn(0f, 1f)
+                                } else if (request.status == "receiving") 0f else 1f
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(
+                                            file.name,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontFamily = ManropeFamily(),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            "${(fileFraction * 100).toInt()}% · ${formatFileSize(fileReceived)} / ${formatFileSize(file.size)}",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontFamily = JetBrainsMonoFamily(),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    ExpressiveProgressBar(progress = fileFraction, style = progressBarStyle)
+                                }
+                            }
                         }
                     }
                 }
@@ -404,46 +259,218 @@ fun HomeScreen(
         }
     }
 
-    BouncyCard(onClick = onOpenHistory, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(
-                Modifier
-                    .size(42.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    PhosphorIcons.Bold.Tray,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(20.dp)
-                )
+    // Pond Radar hero + list toggle
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .lobbyReveal(1, key = "homeRadar"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SectionLabel("NEARBY RADAR")
+            TextButton(onClick = { showDeviceListSheet = true }) {
+                Text(if (nearbyDevices.isEmpty()) "List view" else "List (${nearbyDevices.size})")
+            }
+        }
+        PondRadar(
+            localDeviceName = localDeviceName,
+            discoveryState = discoveryState,
+            devices = nearbyDevices,
+            selectedDevice = selectedDevice,
+            isTrustedDevice = isTrustedDevice,
+            onSelectDevice = onSelectDevice,
+            onOpenOverflowSheet = { showDeviceListSheet = true }
+        )
+    }
+
+    // Primary actions row
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .lobbyReveal(2, key = "homeActions"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        ReactiveIconPill(
+            label = if (running) "Turn off" else "Turn on",
+            icon = if (running) PhosphorIcons.Fill.Stop else PhosphorIcons.Fill.Play,
+            onClick = onToggleServer,
+            modifier = Modifier.weight(1f)
+        )
+        OutlinedButton(
+            onClick = onOpenSend,
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            shape = CircleShape,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            )
+        ) {
+            Icon(PhosphorIcons.Bold.PaperPlaneTilt, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(7.dp))
+            Text("Send files", fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+
+    // Recent strip (last 3 entries + See all)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .lobbyReveal(3, key = "homeRecent"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel("RECENT TRANSFERS")
                 if (hasUnseenHistory) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(4.dp)
-                            .size(8.dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape)
-                    )
+                    Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SectionLabel("RECEIVED & HISTORY")
+            TextButton(onClick = onOpenHistory) { Text("See all →") }
+        }
+        val recent = historyEntries.take(3)
+        if (recent.isEmpty()) {
+            LobbySection {
+                LobbyGroupItem(index = 0, count = 1, onClick = onOpenHistory) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(PhosphorIcons.Bold.Tray, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        Text("No transfers yet · View history", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    }
+                }
+            }
+        } else {
+            LobbySection {
+                recent.forEachIndexed { index, entry ->
+                    LobbyGroupItem(index = index, count = recent.size, onClick = onOpenHistory) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium, maxLines = 1)
+                                Text(
+                                    "${entry.sender} · ${formatFileSize(entry.size)}",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontFamily = JetBrainsMonoFamily(),
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Text(
+                                formatTimestamp(entry.timestamp).ifBlank { entry.status },
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Browser access group (collapsed by default)
+    Box(Modifier.lobbyReveal(4, key = "homeBrowser")) {
+        SettingsAccordion(
+            title = "Browser & QR access",
+            subtitle = url ?: "Turn on LoBBY to expose a local browser link",
+            expanded = browserExpanded,
+            onToggle = { browserExpanded = !browserExpanded }
+        ) {
+            if (url != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        url,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
+                            .clickable { onOpenUrl(url) }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        fontFamily = JetBrainsMonoFamily(),
+                        fontWeight = FontWeight.Normal,
+                        textDecoration = TextDecoration.Underline
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onShowQr, modifier = Modifier.weight(1f), shape = CircleShape) {
+                            Icon(PhosphorIcons.Bold.QrCode, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("QR code")
+                        }
+                        OutlinedButton(onClick = { onCopyUrl(url) }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                            Icon(PhosphorIcons.Bold.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy link")
+                        }
+                    }
+                }
+            } else {
                 Text(
-                    if (historyEntries.isEmpty()) "No received files yet" else "${historyEntries.size} transfer(s) in history",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold
+                    "Turn on LoBBY above to generate a local HTTP address and QR code for browsers without the app.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
                 )
             }
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)) {
+        }
+    }
+
+    if (showDeviceListSheet) {
+        LobbySheet(onDismissRequest = { showDeviceListSheet = false }) {
+            val closeSheet = LocalSheetClose.current
+            SheetHeader(
+                title = "Nearby devices",
+                subtitle = if (nearbyDevices.isEmpty()) "Waiting for devices on the same network" else "${nearbyDevices.size} device(s) discovered",
+                icon = PhosphorIcons.Bold.Broadcast
+            )
+            if (nearbyDevices.isEmpty()) {
                 Text(
-                    "View →",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
+                    "Turn on LoBBY on another device connected to the same Wi-Fi or hotspot.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
                 )
+            } else {
+                LobbySection {
+                    nearbyDevices.forEachIndexed { index, device ->
+                        val trusted = isTrustedDevice(device)
+                        LobbyGroupItem(
+                            index = index,
+                            count = nearbyDevices.size,
+                            selected = selectedDevice?.baseUrl == device.baseUrl,
+                            onClick = {
+                                closeSheet()
+                                onSelectDevice(device)
+                            }
+                        ) {
+                            Row(
+                                Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                DeviceAvatarV2(
+                                    name = device.name,
+                                    trusted = trusted,
+                                    platform = device.platform,
+                                    size = 46.dp,
+                                    state = if (selectedDevice?.baseUrl == device.baseUrl) AvatarState.Selected else AvatarState.Idle
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(device.name.removePrefix("LoBBY-"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(
+                                        "${device.platform.label} · ${device.host}:${device.port}",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontFamily = JetBrainsMonoFamily(),
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Text("Send →", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

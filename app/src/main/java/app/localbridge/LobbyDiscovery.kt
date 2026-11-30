@@ -32,6 +32,7 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
     serviceType = SERVICE_TYPE
     setPort(port)
             setAttribute("path", sharePath)
+            setAttribute("plat", "android")
             deviceId?.let { setAttribute("id", it.take(64)) }
         }
         val listener = object : NsdManager.RegistrationListener {
@@ -80,7 +81,17 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
                                 ?.takeIf { it.matches(Regex("/[A-Za-z0-9_/-]+")) && !it.contains("//") }
                                 ?: "/files"
                             val advertisedId = info.attributes["id"]?.toString(Charsets.UTF_8)?.takeIf { it.matches(Regex("[a-fA-F0-9]{16,64}")) }
-                            found[info.serviceName] = app.localbridge.shared.DiscoveredDevice(info.serviceName, host, info.port, advertisedPath, advertisedId)
+                            val advertisedPlatform = app.localbridge.shared.DevicePlatform.fromTxt(
+                                info.attributes["plat"]?.toString(Charsets.UTF_8)
+                            )
+                            found[info.serviceName] = app.localbridge.shared.DiscoveredDevice(
+                                name = info.serviceName,
+                                host = host,
+                                port = info.port,
+                                sharePath = advertisedPath,
+                                deviceId = advertisedId,
+                                platform = advertisedPlatform
+                            )
                             publish()
                         }
                     })

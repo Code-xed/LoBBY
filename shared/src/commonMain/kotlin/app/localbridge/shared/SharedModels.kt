@@ -81,12 +81,29 @@ data class WebdavInterfaceInfo(
     val name: String
 )
 
+enum class DevicePlatform(val txtKey: String, val label: String) {
+    ANDROID("android", "Android"),
+    IOS("ios", "iOS"),
+    WINDOWS("windows", "Windows"),
+    LINUX("linux", "Linux"),
+    MACOS("macos", "macOS"),
+    UNKNOWN("unknown", "Device");
+
+    companion object {
+        fun fromTxt(raw: String?): DevicePlatform {
+            val normalized = raw?.trim()?.lowercase() ?: return UNKNOWN
+            return values().firstOrNull { it.txtKey == normalized } ?: UNKNOWN
+        }
+    }
+}
+
 data class DiscoveredDevice(
     val name: String,
     val host: String,
     val port: Int,
     val sharePath: String = "/files",
-    val deviceId: String? = null
+    val deviceId: String? = null,
+    val platform: DevicePlatform = DevicePlatform.UNKNOWN
 ) {
     val baseUrl: String get() = "http://${if (host.contains(':')) "[$host]" else host}:$port"
 }

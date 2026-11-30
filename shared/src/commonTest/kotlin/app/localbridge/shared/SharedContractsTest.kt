@@ -16,6 +16,17 @@ class SharedContractsTest {
     }
 
     @Test
+    fun devicePlatformParsesTxtAttributesSafely() {
+        assertEquals(DevicePlatform.ANDROID, DevicePlatform.fromTxt("android"))
+        assertEquals(DevicePlatform.IOS, DevicePlatform.fromTxt(" iOS "))
+        assertEquals(DevicePlatform.WINDOWS, DevicePlatform.fromTxt("WINDOWS"))
+        assertEquals(DevicePlatform.LINUX, DevicePlatform.fromTxt("linux"))
+        assertEquals(DevicePlatform.MACOS, DevicePlatform.fromTxt("macos"))
+        assertEquals(DevicePlatform.UNKNOWN, DevicePlatform.fromTxt("solaris"))
+        assertEquals(DevicePlatform.UNKNOWN, DevicePlatform.fromTxt(null))
+    }
+
+    @Test
     fun transferTuningPresetsAndNormalizationStayWithinBounds() {
         TransferProfile.values().forEach { profile ->
             val tuning = TransferTuning.preset(profile)

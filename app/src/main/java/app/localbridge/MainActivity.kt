@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.localbridge.shared.*
 import app.localbridge.shared.design.*
+import app.localbridge.shared.feedback.*
 import app.localbridge.shared.history.*
 import app.localbridge.shared.nav.*
 import app.localbridge.shared.receive.*
@@ -106,6 +107,19 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 901)
         }
         setContent {
+            val feedbackManager = remember { AndroidFeedbackManager(applicationContext) }
+            var feedbackSettings by remember {
+                mutableStateOf(
+                    FeedbackSettings(
+                        soundEnabled = prefs.getBoolean("sound_enabled", true),
+                        soundVolume = prefs.getFloat("sound_volume", 0.8f),
+                        hapticEnabled = prefs.getBoolean("haptic_enabled", true)
+                    )
+                )
+            }
+            androidx.compose.runtime.LaunchedEffect(feedbackSettings) {
+                feedbackManager.updateSettings(feedbackSettings)
+            }
             var themeMode by remember {
                 val saved = prefs.getString("theme_mode", ThemeMode.DARK.name)
                 mutableStateOf(ThemeMode.values().firstOrNull { it.name == saved } ?: ThemeMode.DARK)
@@ -127,13 +141,17 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 lifecycle.addObserver(observer)
-                onDispose { lifecycle.removeObserver(observer) }
+                onDispose {
+                    lifecycle.removeObserver(observer)
+                    feedbackManager.release()
+                }
             }
             LobbyExpressiveTheme(
                 themeMode = themeMode,
                 dynamicColor = dynamicColor,
                 animationMode = animationMode,
-                appActive = appActive
+                appActive = appActive,
+                feedbackPort = feedbackManager
             ) {
                 var running by remember { mutableStateOf(LobbyServerService.activeServer != null) }
                 var url by remember { mutableStateOf<String?>(null) }
@@ -722,7 +740,31 @@ class MainActivity : ComponentActivity() {
                                 onChooseWebsiteFolder = { websitePicker.launch(siteUri) },
                                 onBackHome = { navigator.switchTab(LobbyRoute.Home) },
                                 onOpenHelp = { navigator.navigate(LobbyRoute.Help) },
-                                onOpenAbout = { navigator.navigate(LobbyRoute.About) }
+                                onOpenAbout = { navigator.navigate(LobbyRoute.About) },
+                                themeMode = themeMode,
+                                dynamicColor = dynamicColor,
+                                animationMode = animationMode,
+                                feedbackSettings = feedbackSettings,
+                                onSelectThemeMode = { mode ->
+                                    themeMode = mode
+                                    prefs.edit().putString("theme_mode", mode.name).apply()
+                                },
+                                onToggleDynamicColor = { enabled ->
+                                    dynamicColor = enabled
+                                    prefs.edit().putBoolean("dynamic_color", enabled).apply()
+                                },
+                                onSelectAnimationMode = { mode ->
+                                    animationMode = mode
+                                    prefs.edit().putString("animation_mode", mode.name).apply()
+                                },
+                                onUpdateFeedbackSettings = { updated ->
+                                    feedbackSettings = updated
+                                    prefs.edit()
+                                        .putBoolean("sound_enabled", updated.soundEnabled)
+                                        .putFloat("sound_volume", updated.soundVolume)
+                                        .putBoolean("haptic_enabled", updated.hapticEnabled)
+                                        .apply()
+                                }
                             )
                         }
                         }

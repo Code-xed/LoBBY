@@ -23,6 +23,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,15 +41,44 @@ import app.localbridge.shared.PerformanceProfileSelector
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.ProgressStyleSelector
 import app.localbridge.shared.SectionLabel
-import app.localbridge.shared.SettingsAccordion
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.WebdavInterfaceInfo
+import app.localbridge.shared.components.LobbyGroupItem
+import app.localbridge.shared.components.LobbySection
+import app.localbridge.shared.components.QuickToggleTile
+import app.localbridge.shared.components.SettingsCategoryPage
+import app.localbridge.shared.components.SettingsHubTile
+import app.localbridge.shared.components.SettingsInfoCard
+import app.localbridge.shared.components.SettingsRow
+import app.localbridge.shared.components.SettingsSelectable
+import app.localbridge.shared.components.SettingsSlider
+import app.localbridge.shared.components.SettingsToggle
+import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.ThemeMode
+import app.localbridge.shared.design.lobbyReveal
+import app.localbridge.shared.feedback.FeedbackSettings
+import app.localbridge.shared.feedback.HapticEvent
+import app.localbridge.shared.feedback.LocalFeedback
+import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.formatFileSize
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.bold.ArrowsDownUp
+import com.adamglin.phosphoricons.bold.Broadcast
+import com.adamglin.phosphoricons.bold.File
+import com.adamglin.phosphoricons.bold.Image
+import com.adamglin.phosphoricons.bold.MusicNote
+import com.adamglin.phosphoricons.bold.Tray
+import com.adamglin.phosphoricons.fill.Gear
+import com.adamglin.phosphoricons.fill.ShieldCheck
 
 /**
- * Shared Settings screen extracted from MainActivity for incremental CMP redesign.
+ * Shared Settings Hub & Category Pages (S8) with Quick Settings tiles,
+ * Appearance/Motion, Performance, Trust, Storage/WebDAV UI, Sounds & Haptics,
+ * and Help/About categories.
  */
 @Composable
 fun SettingsScreen(
@@ -106,409 +139,612 @@ fun SettingsScreen(
     onChooseWebsiteFolder: () -> Unit,
     onBackHome: () -> Unit,
     onOpenHelp: () -> Unit,
-    onOpenAbout: () -> Unit
+    onOpenAbout: () -> Unit,
+    themeMode: ThemeMode = ThemeMode.DARK,
+    dynamicColor: Boolean = false,
+    animationMode: AnimationMode = AnimationMode.FULL,
+    feedbackSettings: FeedbackSettings = FeedbackSettings(),
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
+    onToggleDynamicColor: (Boolean) -> Unit = {},
+    onSelectAnimationMode: (AnimationMode) -> Unit = {},
+    onUpdateFeedbackSettings: (FeedbackSettings) -> Unit = {}
 ) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onBackHome) { Text("← Home") }
-        Spacer(Modifier.weight(1f))
-        SectionLabel("SETTINGS")
-    }
-    Text("Settings", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-    Text("Configure transfer speed, progress style, device trust, and storage.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+    val feedback = LocalFeedback.current
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
 
-    SettingsAccordion(
-        title = "Transfer performance & tuning",
-        subtitle = "${performanceProfile.title} · ${performanceTuning.maxConnections} max connections · ${performanceTuning.chunkSizeMiB} MiB chunks",
-        expanded = expandedSection == "performance",
-        onToggle = { onToggleSection("performance") }
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
-                "Choose a speed profile or customize parallel file & chunk connections. No artificial bandwidth cap.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 12.sp
-            )
-            PerformanceProfileSelector(selectedProfile = performanceProfile, onSelectProfile = onSelectProfile)
-            if (performanceProfile == TransferProfile.CUSTOM) {
-                Text("Custom limits", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                Text("Maximum simultaneous files: ${performanceTuning.maxParallelFiles}", fontSize = 12.sp)
-                Slider(
-                    value = performanceTuning.maxParallelFiles.toFloat(),
-                    onValueChange = { onUpdateTuning(performanceTuning.copy(maxParallelFiles = it.toInt()).normalized()) },
-                    valueRange = 1f..8f,
-                    steps = 6
+    when (selectedCategory) {
+        null -> {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .lobbyReveal(0, key = "settingsHubHeader"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onBackHome) { Text("← Home") }
+                Spacer(Modifier.weight(1f))
+                SectionLabel("SETTINGS")
+            }
+            Column(
+                modifier = Modifier.lobbyReveal(1, key = "settingsHubTitle"),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text("Settings", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                Text("Quick controls, theme, transfer engine, trust, and storage.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            }
+
+            // Quick toggles row
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .lobbyReveal(2, key = "settingsQuickTiles"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                QuickToggleTile(
+                    title = "Sounds",
+                    checked = feedbackSettings.soundEnabled,
+                    icon = PhosphorIcons.Bold.MusicNote,
+                    onClick = {
+                        val next = feedbackSettings.copy(soundEnabled = !feedbackSettings.soundEnabled)
+                        onUpdateFeedbackSettings(next)
+                        if (next.soundEnabled) feedback.playSound(SoundEvent.CLICK, preview = true)
+                    },
+                    modifier = Modifier.weight(1f)
                 )
-                Text("Connections per file: ${performanceTuning.connectionsPerFile}", fontSize = 12.sp)
-                Slider(
-                    value = performanceTuning.connectionsPerFile.toFloat(),
-                    onValueChange = { onUpdateTuning(performanceTuning.copy(connectionsPerFile = it.toInt()).normalized()) },
-                    valueRange = 1f..8f,
-                    steps = 6
+                QuickToggleTile(
+                    title = "Haptics",
+                    checked = feedbackSettings.hapticEnabled,
+                    icon = PhosphorIcons.Bold.Broadcast,
+                    onClick = {
+                        val next = feedbackSettings.copy(hapticEnabled = !feedbackSettings.hapticEnabled)
+                        onUpdateFeedbackSettings(next)
+                        if (next.hapticEnabled) feedback.playHaptic(HapticEvent.MEDIUM)
+                    },
+                    modifier = Modifier.weight(1f)
                 )
-                Text("Maximum total connections: ${performanceTuning.maxConnections}", fontSize = 12.sp)
-                Slider(
-                    value = performanceTuning.maxConnections.toFloat(),
-                    onValueChange = { onUpdateTuning(performanceTuning.copy(maxConnections = it.toInt()).normalized()) },
-                    valueRange = 1f..24f,
-                    steps = 22
-                )
-                Text("Chunk size: ${performanceTuning.chunkSizeMiB} MiB", fontSize = 12.sp)
-                Slider(
-                    value = performanceTuning.chunkSizeMiB.toFloat(),
-                    onValueChange = { onUpdateTuning(performanceTuning.copy(chunkSizeMiB = it.toInt()).normalized()) },
-                    valueRange = 1f..32f,
-                    steps = 30
-                )
-                Text("Per-worker buffer: ${performanceTuning.bufferKiB} KiB", fontSize = 12.sp)
-                Slider(
-                    value = performanceTuning.bufferKiB.toFloat(),
-                    onValueChange = { onUpdateTuning(performanceTuning.copy(bufferKiB = it.toInt()).normalized()) },
-                    valueRange = 64f..1024f,
-                    steps = 14
+                QuickToggleTile(
+                    title = "Calm UI",
+                    checked = animationMode != AnimationMode.FULL,
+                    icon = PhosphorIcons.Bold.Image,
+                    onClick = {
+                        val next = if (animationMode == AnimationMode.FULL) AnimationMode.REDUCED else AnimationMode.FULL
+                        onSelectAnimationMode(next)
+                    },
+                    modifier = Modifier.weight(1f)
                 )
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text("Adaptive optimization", fontWeight = FontWeight.Medium)
-                    Text("Dynamically adjust worker concurrency during transfers.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .lobbyReveal(3, key = "settingsHubGrid"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SettingsHubTile(
+                    title = "Appearance & motion",
+                    subtitle = "${themeMode.title} theme · ${animationMode.title} motion · ${progressBarStyle.title}",
+                    icon = PhosphorIcons.Bold.Image,
+                    accent = Color(0xFF5B7CFA),
+                    onClick = { selectedCategory = "appearance" }
+                )
+                SettingsHubTile(
+                    title = "Transfer performance",
+                    subtitle = "${performanceProfile.title} · ${performanceTuning.maxConnections} conn · ${performanceTuning.chunkSizeMiB} MiB",
+                    icon = PhosphorIcons.Bold.ArrowsDownUp,
+                    accent = Color(0xFF4CD4A9),
+                    onClick = { selectedCategory = "performance" }
+                )
+                SettingsHubTile(
+                    title = "Receiving & device trust",
+                    subtitle = when {
+                        receiveWithoutConfirmation -> "Auto-accept all"
+                        autoAcceptTrusted -> "Auto-accept trusted"
+                        else -> "Ask every time"
+                    },
+                    icon = PhosphorIcons.Fill.ShieldCheck,
+                    accent = Color(0xFFFFB74D),
+                    badgeText = "${trustedPeers.size} paired",
+                    onClick = { selectedCategory = "trust" }
+                )
+                SettingsHubTile(
+                    title = "Storage & WebDAV UI",
+                    subtitle = "${if (allFilesMode) "All Files" else "SAF"} · $sharePath · ${if (hasCustomSite) "Custom site" else "Built-in UI"}",
+                    icon = PhosphorIcons.Bold.Tray,
+                    accent = Color(0xFF7C8CFF),
+                    badgeText = if (allFilesMode) "All Files" else "SAF",
+                    onClick = { selectedCategory = "storage" }
+                )
+                SettingsHubTile(
+                    title = "Sounds & haptics",
+                    subtitle = "Sound ${if (feedbackSettings.soundEnabled) "${(feedbackSettings.soundVolume * 100).toInt()}%" else "Off"} · Haptics ${if (feedbackSettings.hapticEnabled) "On" else "Off"}",
+                    icon = PhosphorIcons.Bold.MusicNote,
+                    accent = Color(0xFFE06C9F),
+                    onClick = { selectedCategory = "feedback" }
+                )
+                SettingsHubTile(
+                    title = "Help, diagnostics & about",
+                    subtitle = "Loopback self-test, troubleshooting, open-source licenses",
+                    icon = PhosphorIcons.Fill.Gear,
+                    accent = Color(0xFF64B5F6),
+                    onClick = { selectedCategory = "about" }
+                )
+            }
+        }
+
+        "appearance" -> {
+            SettingsCategoryPage(
+                title = "Appearance & motion",
+                subtitle = "Theme mode, Material You dynamic colors, animation level, and transfer bar style.",
+                eyebrow = "VISUALS",
+                icon = PhosphorIcons.Bold.Image,
+                accent = Color(0xFF5B7CFA),
+                onBack = { selectedCategory = null },
+                footerTip = "Theme and motion changes apply immediately across all LoBBY screens."
+            ) {
+                LobbySection(title = "Theme mode", accent = Color(0xFF5B7CFA)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeMode.values().forEach { mode ->
+                            SettingsSelectable(
+                                title = mode.title,
+                                subtitle = mode.subtitle,
+                                selected = themeMode == mode,
+                                onClick = { onSelectThemeMode(mode) }
+                            )
+                        }
+                    }
                 }
-                Switch(checked = performanceTuning.adaptive, onCheckedChange = onToggleAdaptive)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text("Use saved pair benchmark profiles", fontWeight = FontWeight.Medium)
-                    Text("Reuse optimal connection counts measured for each paired device.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                LobbySection(title = "Dynamic color", accent = Color(0xFF5B7CFA)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        SettingsToggle(
+                            title = "Material You wallpaper palette",
+                            subtitle = "Use Android 12+ system dynamic colors when available.",
+                            checked = dynamicColor,
+                            onCheckedChange = onToggleDynamicColor
+                        )
+                    }
                 }
-                Switch(checked = performanceTuning.automaticBenchmark, onCheckedChange = onToggleAutoBenchmark)
+                LobbySection(title = "Motion & animations", accent = Color(0xFF5B7CFA)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AnimationMode.values().forEach { mode ->
+                            SettingsSelectable(
+                                title = mode.title,
+                                subtitle = mode.subtitle,
+                                selected = animationMode == mode,
+                                onClick = { onSelectAnimationMode(mode) }
+                            )
+                        }
+                    }
+                }
+                LobbySection(title = "Progress bar style", accent = Color(0xFF5B7CFA)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ExpressiveProgressBar(progress = 0.68f, style = progressBarStyle)
+                        ProgressStyleSelector(selectedStyle = progressBarStyle, onSelectStyle = onSelectProgressStyle)
+                    }
+                }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-            Text("Benchmark throughput", fontWeight = FontWeight.SemiBold)
-            Text(
-                "Test loopback on this device or a paired nearby receiver using generated data or a selected file.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp
-            )
-            Text("Target", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            FilterChip(
-                selected = benchmarkLoopback,
-                onClick = onSelectBenchmarkLoopback,
-                label = { Text("This device (Loopback 127.0.0.1)") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            nearbyDevices.forEach { peer ->
-                FilterChip(
-                    selected = !benchmarkLoopback && benchmarkDevice?.baseUrl == peer.baseUrl,
-                    onClick = { onSelectBenchmarkDevice(peer) },
-                    label = { Text(peer.name.removePrefix("LoBBY-")) },
-                    modifier = Modifier.fillMaxWidth()
-                )
+        }
+
+        "performance" -> {
+            SettingsCategoryPage(
+                title = "Transfer performance",
+                subtitle = "Speed profiles, parallel worker limits, and live pair throughput benchmarking.",
+                eyebrow = "ENGINE",
+                icon = PhosphorIcons.Bold.ArrowsDownUp,
+                accent = Color(0xFF4CD4A9),
+                onBack = { selectedCategory = null }
+            ) {
+                LobbySection(title = "Speed profile", accent = Color(0xFF4CD4A9)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "Choose a speed profile or customize parallel file & chunk connections. No artificial bandwidth cap.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                        PerformanceProfileSelector(selectedProfile = performanceProfile, onSelectProfile = onSelectProfile)
+                        if (performanceProfile == TransferProfile.CUSTOM) {
+                            Text("Custom limits", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                            Text("Maximum simultaneous files: ${performanceTuning.maxParallelFiles}", fontSize = 12.sp)
+                            Slider(
+                                value = performanceTuning.maxParallelFiles.toFloat(),
+                                onValueChange = { onUpdateTuning(performanceTuning.copy(maxParallelFiles = it.toInt()).normalized()) },
+                                valueRange = 1f..8f,
+                                steps = 6
+                            )
+                            Text("Connections per file: ${performanceTuning.connectionsPerFile}", fontSize = 12.sp)
+                            Slider(
+                                value = performanceTuning.connectionsPerFile.toFloat(),
+                                onValueChange = { onUpdateTuning(performanceTuning.copy(connectionsPerFile = it.toInt()).normalized()) },
+                                valueRange = 1f..8f,
+                                steps = 6
+                            )
+                            Text("Maximum total connections: ${performanceTuning.maxConnections}", fontSize = 12.sp)
+                            Slider(
+                                value = performanceTuning.maxConnections.toFloat(),
+                                onValueChange = { onUpdateTuning(performanceTuning.copy(maxConnections = it.toInt()).normalized()) },
+                                valueRange = 1f..24f,
+                                steps = 22
+                            )
+                            Text("Chunk size: ${performanceTuning.chunkSizeMiB} MiB", fontSize = 12.sp)
+                            Slider(
+                                value = performanceTuning.chunkSizeMiB.toFloat(),
+                                onValueChange = { onUpdateTuning(performanceTuning.copy(chunkSizeMiB = it.toInt()).normalized()) },
+                                valueRange = 1f..32f,
+                                steps = 30
+                            )
+                            Text("Per-worker buffer: ${performanceTuning.bufferKiB} KiB", fontSize = 12.sp)
+                            Slider(
+                                value = performanceTuning.bufferKiB.toFloat(),
+                                onValueChange = { onUpdateTuning(performanceTuning.copy(bufferKiB = it.toInt()).normalized()) },
+                                valueRange = 64f..1024f,
+                                steps = 14
+                            )
+                        }
+                    }
+                }
+
+                LobbySection(title = "Optimization", accent = Color(0xFF4CD4A9)) {
+                    LobbyGroupItem(index = 0, count = 2) {
+                        SettingsToggle(
+                            title = "Adaptive optimization",
+                            subtitle = "Dynamically adjust worker concurrency during transfers.",
+                            checked = performanceTuning.adaptive,
+                            onCheckedChange = onToggleAdaptive
+                        )
+                    }
+                    LobbyGroupItem(index = 1, count = 2) {
+                        SettingsToggle(
+                            title = "Use saved pair benchmark profiles",
+                            subtitle = "Reuse optimal connection counts measured for each paired device.",
+                            checked = performanceTuning.automaticBenchmark,
+                            onCheckedChange = onToggleAutoBenchmark
+                        )
+                    }
+                }
+
+                LobbySection(title = "Benchmark throughput", accent = Color(0xFF4CD4A9)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "Test loopback on this device or a paired nearby receiver using generated data or a selected file.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                            Text("Target", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            FilterChip(
+                                selected = benchmarkLoopback,
+                                onClick = onSelectBenchmarkLoopback,
+                                label = { Text("This device (Loopback 127.0.0.1)") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            nearbyDevices.forEach { peer ->
+                                FilterChip(
+                                    selected = !benchmarkLoopback && benchmarkDevice?.baseUrl == peer.baseUrl,
+                                    onClick = { onSelectBenchmarkDevice(peer) },
+                                    label = { Text(peer.name.removePrefix("LoBBY-")) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            val benchmarkPeerTrusted = benchmarkLoopback || (benchmarkDevice?.let(isTrustedDevice) == true)
+                            if (!benchmarkLoopback && benchmarkDevice != null && !benchmarkPeerTrusted) {
+                                Text("Pair with this device from the Transfer screen before benchmarking.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            }
+                            Text("Payload", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(1, 4, 8, 16).forEach { sizeMiB ->
+                                    FilterChip(
+                                        selected = benchmarkFileName == null && benchmarkPayloadMiB == sizeMiB,
+                                        onClick = { onSelectBenchmarkSizeMiB(sizeMiB) },
+                                        label = { Text("${sizeMiB}M") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    enabled = !benchmarkRunning,
+                                    onClick = onPickBenchmarkFile,
+                                    modifier = Modifier.weight(1f),
+                                    shape = CircleShape
+                                ) { Text(benchmarkFileName?.let { "File: ${it.take(16)}" } ?: "Choose file ›", maxLines = 1) }
+                                if (benchmarkFileName != null) {
+                                    TextButton(enabled = !benchmarkRunning, onClick = onClearBenchmarkFile) { Text("Use generated") }
+                                }
+                            }
+                            if (benchmarkFileName != null && benchmarkFileSize != null) {
+                                Text("Using $benchmarkFileName (${formatFileSize(benchmarkFileSize)}, capped at 16 MiB/chunk)", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
+                            }
+                            Button(
+                                enabled = !benchmarkRunning && (benchmarkLoopback || (benchmarkDevice != null && benchmarkPeerTrusted)),
+                                onClick = onRunBenchmark,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = CircleShape
+                            ) { Text(if (benchmarkRunning) "Benchmarking…" else if (benchmarkLoopback) "Run loopback benchmark" else "Run network + storage benchmark") }
+                            if (benchmarkRunning) {
+                                ExpressiveProgressBar(progress = 0.6f, style = progressBarStyle)
+                                OutlinedButton(onClick = onCancelBenchmark, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                    Text("Cancel benchmark")
+                                }
+                            }
+                            Text(benchmarkStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            latestBenchmarkHeadline?.let { headline ->
+                                Text(headline, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            }
+                            recentBenchmarkHeadlines.forEach { headline ->
+                                Text(headline, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
             }
-            val benchmarkPeerTrusted = benchmarkLoopback || (benchmarkDevice?.let(isTrustedDevice) == true)
-            if (!benchmarkLoopback && benchmarkDevice != null && !benchmarkPeerTrusted) {
-                Text("Pair with this device from the Transfer screen before benchmarking.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-            }
-            Text("Payload", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1, 4, 8, 16).forEach { sizeMiB ->
-                    FilterChip(
-                        selected = benchmarkFileName == null && benchmarkPayloadMiB == sizeMiB,
-                        onClick = { onSelectBenchmarkSizeMiB(sizeMiB) },
-                        label = { Text("${sizeMiB}M") },
-                        modifier = Modifier.weight(1f)
+        }
+
+        "trust" -> {
+            SettingsCategoryPage(
+                title = "Receiving & device trust",
+                subtitle = "Control incoming confirmation prompts and manage paired devices.",
+                eyebrow = "SECURITY",
+                icon = PhosphorIcons.Fill.ShieldCheck,
+                accent = Color(0xFFFFB74D),
+                onBack = { selectedCategory = null }
+            ) {
+                LobbySection(title = "Acceptance policy", accent = Color(0xFFFFB74D)) {
+                    LobbyGroupItem(index = 0, count = 2) {
+                        SettingsToggle(
+                            title = "Receive without confirmation",
+                            subtitle = "Automatically accept transfers from any device on your local network.",
+                            checked = receiveWithoutConfirmation,
+                            onCheckedChange = onToggleReceiveWithoutConfirmation
+                        )
+                    }
+                    LobbyGroupItem(index = 1, count = 2) {
+                        SettingsToggle(
+                            title = "Automatically accept trusted devices",
+                            subtitle = "Skip confirmation prompts only for explicitly paired devices.",
+                            checked = autoAcceptTrusted,
+                            onCheckedChange = onToggleAutoAcceptTrusted
+                        )
+                    }
+                }
+                if (receiveWithoutConfirmation) {
+                    SettingsInfoCard(
+                        title = "Open network warning",
+                        body = "Anyone on your local network may send files automatically while this is enabled.",
+                        icon = PhosphorIcons.Fill.ShieldCheck,
+                        accent = Color(0xFFFFB74D)
                     )
                 }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    enabled = !benchmarkRunning,
-                    onClick = onPickBenchmarkFile,
-                    modifier = Modifier.weight(1f),
-                    shape = CircleShape
-                ) { Text(benchmarkFileName?.let { "File: ${it.take(16)}" } ?: "Choose file ›", maxLines = 1) }
-                if (benchmarkFileName != null) {
-                    TextButton(enabled = !benchmarkRunning, onClick = onClearBenchmarkFile) { Text("Use generated") }
-                }
-            }
-            if (benchmarkFileName != null && benchmarkFileSize != null) {
-                Text("Using $benchmarkFileName (${formatFileSize(benchmarkFileSize)}, capped at 16 MiB/chunk)", color = MaterialTheme.colorScheme.primary, fontSize = 11.sp)
-            }
-            Button(
-                enabled = !benchmarkRunning && (benchmarkLoopback || (benchmarkDevice != null && benchmarkPeerTrusted)),
-                onClick = onRunBenchmark,
-                modifier = Modifier.fillMaxWidth(),
-                shape = CircleShape
-            ) { Text(if (benchmarkRunning) "Benchmarking…" else if (benchmarkLoopback) "Run loopback benchmark" else "Run network + storage benchmark") }
-            if (benchmarkRunning) {
-                ExpressiveProgressBar(progress = 0.6f, style = progressBarStyle)
-                OutlinedButton(onClick = onCancelBenchmark, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                    Text("Cancel benchmark")
-                }
-            }
-            Text(benchmarkStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            latestBenchmarkHeadline?.let { headline ->
-                Text(headline, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            }
-            recentBenchmarkHeadlines.forEach { headline ->
-                Text(headline, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-            }
-        }
-    }
-
-    SettingsAccordion(
-        title = "Progress bar style",
-        subtitle = "${progressBarStyle.title} · ${progressBarStyle.subtitle}",
-        expanded = expandedSection == "progress",
-        onToggle = { onToggleSection("progress") }
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Applies to outgoing transfers, incoming transfers, and WebDAV uploads.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            ExpressiveProgressBar(progress = 0.68f, style = progressBarStyle)
-            ProgressStyleSelector(selectedStyle = progressBarStyle, onSelectStyle = onSelectProgressStyle)
-        }
-    }
-
-    SettingsAccordion(
-        title = "Receiving & device trust",
-        subtitle = when {
-            receiveWithoutConfirmation -> "Auto-accept all · ${trustedPeers.size} paired"
-            autoAcceptTrusted -> "Auto-accept trusted · ${trustedPeers.size} paired"
-            else -> "Ask every time · ${trustedPeers.size} paired"
-        },
-        expanded = expandedSection == "trust",
-        onToggle = { onToggleSection("trust") }
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text("Receive without confirmation", fontWeight = FontWeight.SemiBold)
-                    Text("Automatically accept transfers from any device on your local network.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                }
-                Switch(checked = receiveWithoutConfirmation, onCheckedChange = onToggleReceiveWithoutConfirmation)
-            }
-            if (receiveWithoutConfirmation) {
-                Text("WARNING: Anyone on your local network may send files automatically.", color = Color(0xFFFFB74D), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text("Automatically accept trusted devices", fontWeight = FontWeight.SemiBold)
-                    Text("Skip confirmation prompts only for explicitly paired devices.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                }
-                Switch(checked = autoAcceptTrusted, onCheckedChange = onToggleAutoAcceptTrusted)
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-            if (trustedPeers.isEmpty()) {
-                Text("No paired devices yet. Pair from the Transfer screen.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            } else {
-                trustedPeers.forEach { peer ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(peer.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-                            Text(peer.deviceId, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 10.sp)
+                LobbySection(title = "Paired devices (${trustedPeers.size})", accent = Color(0xFFFFB74D)) {
+                    if (trustedPeers.isEmpty()) {
+                        LobbyGroupItem(index = 0, count = 1) {
+                            Text(
+                                "No paired devices yet. Pair from the Transfer screen.",
+                                modifier = Modifier.padding(16.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp
+                            )
                         }
-                        TextButton(onClick = { onRenamePeer(peer) }) { Text("Rename") }
-                        TextButton(onClick = { onRevokePeer(peer) }) { Text("Revoke") }
+                    } else {
+                        trustedPeers.forEachIndexed { index, peer ->
+                            LobbyGroupItem(index = index, count = trustedPeers.size) {
+                                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(peer.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
+                                        Text(peer.deviceId, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 10.sp)
+                                    }
+                                    TextButton(onClick = { onRenamePeer(peer) }) { Text("Rename") }
+                                    TextButton(onClick = { onRevokePeer(peer) }) { Text("Revoke") }
+                                }
+                            }
+                        }
                     }
                 }
                 if (trustedPeers.size > 1) {
-                    TextButton(onClick = onRevokeAllPeers) { Text("Revoke all trusted devices") }
+                    OutlinedButton(onClick = onRevokeAllPeers, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                        Text("Revoke all trusted devices")
+                    }
                 }
             }
         }
-    }
 
-    SettingsAccordion(
-        title = "Storage & website setup",
-        subtitle = "${if (allFilesMode) "All Files" else "SAF"} · $sharePath · ${if (hasCustomSite) "Custom site" else "Built-in UI"}",
-        expanded = expandedSection == "storage",
-        onToggle = { onToggleSection("storage") },
-        badge = {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)) {
-                Text(
-                    if (allFilesMode) "All Files" else "SAF",
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Choose where received files are saved and which folder is served over HTTP.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
+        "storage" -> {
+            SettingsCategoryPage(
+                title = "Storage & WebDAV UI",
+                subtitle = "Shared folder mode, HTTP share path, bundled WebDAV UI selector, and pluggable website.",
+                eyebrow = "STORAGE",
+                icon = PhosphorIcons.Bold.Tray,
+                accent = Color(0xFF7C8CFF),
+                onBack = { selectedCategory = null },
+                footerTip = "Stop sharing before changing storage or server settings."
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("All Files Access (Android 11+)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Text("Direct folder access without SAF picker limits.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                LobbySection(title = "Shared folder", accent = Color(0xFF7C8CFF)) {
+                    LobbyGroupItem(index = 0, count = 2) {
+                        SettingsToggle(
+                            title = "All Files Access (Android 11+)",
+                            subtitle = "Direct folder access without SAF picker limits.",
+                            checked = allFilesMode,
+                            enabled = allFilesSupported && !running,
+                            onCheckedChange = onToggleAllFilesMode
+                        )
                     }
-                    Switch(checked = allFilesMode, enabled = allFilesSupported && !running, onCheckedChange = onToggleAllFilesMode)
-                }
-            }
-            if (allFilesMode) {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        allFilesPathDisplay,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontFamily = JetBrainsMonoFamily(),
-                        fontSize = 11.sp,
-                        maxLines = 1
-                    )
-                }
-                OutlinedButton(enabled = !running, onClick = onManageAllFiles, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (allFilesGranted) "Browse internal storage" else "Grant All Files Access")
-                        Text("›", fontSize = 16.sp)
-                    }
-                }
-                if (allFilesGranted) {
-                    OutlinedButton(enabled = !running, onClick = onBrowseAllFilesFolder, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Select this folder / Change folder")
-                            Text("›", fontSize = 16.sp)
-                        }
-                    }
-                }
-            } else {
-                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        safPathDisplay,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontFamily = JetBrainsMonoFamily(),
-                        fontSize = 11.sp,
-                        maxLines = 1
-                    )
-                }
-                OutlinedButton(enabled = !running, onClick = onChooseSafFolder, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Choose shared folder (SAF)")
-                        Text("›", fontSize = 16.sp)
-                    }
-                }
-            }
-            OutlinedTextField(
-                value = sharePath,
-                onValueChange = onSharePathChange,
-                enabled = !running,
-                singleLine = true,
-                label = { Text("Share URL path") },
-                supportingText = { Text("Example: /files") },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp)
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-            Text("WebDAV UI interface", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text("Select which bundled WebDAV web interface is served and previewed in WebView.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-            if (webdavInterfaces.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.fillMaxWidth()) {
-                        webdavInterfaces.forEachIndexed { index, option ->
-                            val isSelected = selectedWebdavInterface == option.id
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                    .clickable { onSelectWebdavInterface(option.id) }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(Modifier.weight(1f)) {
+                    LobbyGroupItem(index = 1, count = 2) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (allFilesMode) {
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                                     Text(
-                                        option.name,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 14.sp
-                                    )
-                                    Text(
-                                        option.id,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        allFilesPathDisplay,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontFamily = JetBrainsMonoFamily(),
-                                        fontSize = 11.sp
+                                        fontSize = 11.sp,
+                                        maxLines = 1
                                     )
                                 }
-                                if (isSelected) {
-                                    Text("Active", color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                OutlinedButton(enabled = !running, onClick = onManageAllFiles, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                    Text(if (allFilesGranted) "Browse internal storage" else "Grant All Files Access")
+                                }
+                                if (allFilesGranted) {
+                                    OutlinedButton(enabled = !running, onClick = onBrowseAllFilesFolder, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                        Text("Select this folder / Change folder")
+                                    }
+                                }
+                            } else {
+                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        safPathDisplay,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontFamily = JetBrainsMonoFamily(),
+                                        fontSize = 11.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                                OutlinedButton(enabled = !running, onClick = onChooseSafFolder, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                    Text("Choose shared folder (SAF)")
                                 }
                             }
-                            if (index != webdavInterfaces.lastIndex) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                            OutlinedTextField(
+                                value = sharePath,
+                                onValueChange = onSharePathChange,
+                                enabled = !running,
+                                singleLine = true,
+                                label = { Text("Share URL path") },
+                                supportingText = { Text("Example: /files") },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                LobbySection(title = "WebDAV UI interface", accent = Color(0xFF7C8CFF)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Select which bundled WebDAV web interface is served and previewed in WebView.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            if (webdavInterfaces.isNotEmpty()) {
+                                webdavInterfaces.forEach { option ->
+                                    SettingsSelectable(
+                                        title = option.name,
+                                        subtitle = option.id,
+                                        selected = selectedWebdavInterface == option.id,
+                                        onClick = { onSelectWebdavInterface(option.id) }
+                                    )
+                                }
+                            } else {
+                                Text("No bundled interfaces found in interfaces.json; using fallback.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            }
+                            OutlinedButton(onClick = onOpenWebviewPreview, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                Text("Open WebDAV UI in WebView")
                             }
                         }
                     }
                 }
-            } else {
-                Text("No bundled interfaces found in interfaces.json; using fallback.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-            }
-            OutlinedButton(onClick = onOpenWebviewPreview, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Open WebDAV UI in WebView")
-                    Text("›", fontSize = 16.sp)
+
+                LobbySection(title = "Pluggable website", accent = Color(0xFF7C8CFF)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    sitePathDisplay,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontFamily = JetBrainsMonoFamily(),
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            OutlinedButton(enabled = !running, onClick = onChooseWebsiteFolder, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                Text("Choose website folder")
+                            }
+                        }
+                    }
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-            Text("Pluggable website", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    sitePathDisplay,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontFamily = JetBrainsMonoFamily(),
-                    fontSize = 11.sp,
-                    maxLines = 1
-                )
+        }
+
+        "feedback" -> {
+            SettingsCategoryPage(
+                title = "Sounds & haptics",
+                subtitle = "Tactile waveforms and custom LoBBY audio cues.",
+                eyebrow = "FEEDBACK",
+                icon = PhosphorIcons.Bold.MusicNote,
+                accent = Color(0xFFE06C9F),
+                onBack = { selectedCategory = null }
+            ) {
+                LobbySection(title = "Sound effects", accent = Color(0xFFE06C9F)) {
+                    LobbyGroupItem(index = 0, count = 2) {
+                        SettingsToggle(
+                            title = "UI & transfer sounds",
+                            subtitle = "Play subtle audio cues for taps, droplet send, and completion.",
+                            checked = feedbackSettings.soundEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateFeedbackSettings(feedbackSettings.copy(soundEnabled = enabled))
+                                if (enabled) feedback.playSound(SoundEvent.TRANSFER_COMPLETE, preview = true)
+                            }
+                        )
+                    }
+                    LobbyGroupItem(index = 1, count = 2) {
+                        SettingsSlider(
+                            title = "Sound volume",
+                            valueLabel = "${(feedbackSettings.soundVolume * 100).toInt()}%",
+                            value = feedbackSettings.soundVolume,
+                            valueRange = 0f..1f,
+                            steps = 19,
+                            onValueChange = { vol ->
+                                onUpdateFeedbackSettings(feedbackSettings.copy(soundVolume = vol))
+                                feedback.playSound(SoundEvent.VOLUME_ADJUST, preview = true)
+                            },
+                            onValueChangeFinished = {
+                                feedback.playSound(SoundEvent.TRANSFER_COMPLETE, preview = true)
+                            }
+                        )
+                    }
+                }
+
+                LobbySection(title = "Haptic feedback", accent = Color(0xFFE06C9F)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        SettingsToggle(
+                            title = "Tactile vibrations",
+                            subtitle = "Explicit-amplitude pulses for selections, droplet impact, and errors.",
+                            checked = feedbackSettings.hapticEnabled,
+                            onCheckedChange = { enabled ->
+                                onUpdateFeedbackSettings(feedbackSettings.copy(hapticEnabled = enabled))
+                                if (enabled) feedback.playHaptic(HapticEvent.SUCCESS)
+                            }
+                        )
+                    }
+                }
             }
-            OutlinedButton(enabled = !running, onClick = onChooseWebsiteFolder, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Choose website folder")
-                    Text("›", fontSize = 16.sp)
+        }
+
+        else -> {
+            SettingsCategoryPage(
+                title = "Help, diagnostics & about",
+                subtitle = "Loopback self-test, network troubleshooting, and open-source licenses.",
+                eyebrow = "DIAGNOSTICS",
+                icon = PhosphorIcons.Fill.Gear,
+                accent = Color(0xFF64B5F6),
+                onBack = { selectedCategory = null }
+            ) {
+                LobbySection(title = "Pages", accent = Color(0xFF64B5F6)) {
+                    LobbyGroupItem(index = 0, count = 2) {
+                        SettingsRow(
+                            title = "Help & loopback self-test",
+                            subtitle = "Verify native pairing, encrypted chunked transfer, and PUT benchmark on 127.0.0.1",
+                            icon = PhosphorIcons.Bold.File,
+                            accent = Color(0xFF64B5F6),
+                            onClick = onOpenHelp
+                        )
+                    }
+                    LobbyGroupItem(index = 1, count = 2) {
+                        SettingsRow(
+                            title = "About LoBBY & licenses",
+                            subtitle = "Project info, privacy, Apache 2.0 license, and open-source acknowledgements",
+                            icon = PhosphorIcons.Fill.Gear,
+                            accent = Color(0xFF64B5F6),
+                            onClick = onOpenAbout
+                        )
+                    }
                 }
             }
         }
     }
-
-    SettingsAccordion(
-        title = "Help, diagnostics & about",
-        subtitle = "Loopback self-test, troubleshooting, open-source licenses",
-        expanded = expandedSection == "about",
-        onToggle = { onToggleSection("about") }
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onOpenHelp, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Help & loopback self-test")
-                    Text("›", fontSize = 16.sp)
-                }
-            }
-            OutlinedButton(onClick = onOpenAbout, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("About LoBBY & licenses")
-                    Text("›", fontSize = 16.sp)
-                }
-            }
-        }
-    }
-
-    Text(
-        "Stop sharing before changing storage or server settings.",
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontSize = 12.sp,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-    )
 }

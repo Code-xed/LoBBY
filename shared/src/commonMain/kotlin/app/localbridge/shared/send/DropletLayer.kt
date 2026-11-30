@@ -32,6 +32,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
+import app.localbridge.shared.feedback.FeedbackPort
+import app.localbridge.shared.feedback.HapticEvent
+import app.localbridge.shared.feedback.LocalFeedback
+import app.localbridge.shared.feedback.NoOpFeedbackPort
+import app.localbridge.shared.feedback.SoundEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -87,7 +92,8 @@ enum class DropletStage {
 @Stable
 class DropletController(
     private val scope: CoroutineScope,
-    private val registry: AnchorRegistry
+    private val registry: AnchorRegistry,
+    private val feedback: FeedbackPort = NoOpFeedbackPort
 ) {
     var stage by mutableStateOf(DropletStage.IDLE)
         private set
@@ -144,6 +150,7 @@ class DropletController(
 
             // P1: Form (0..260 ms)
             stage = DropletStage.FORMING
+            feedback.playSound(SoundEvent.DROP_FORM)
             formProgress.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 900f))
 
             // P2: Detach (80 ms)
@@ -158,6 +165,8 @@ class DropletController(
 
             // P4 & P5: Impact + Wobbly Ripples
             stage = DropletStage.IMPACT
+            feedback.playHaptic(HapticEvent.MEDIUM)
+            feedback.playSound(SoundEvent.DROP_IMPACT)
             launch { impactProgress.animateTo(1f, tween(140, easing = FastOutSlowInEasing)) }
             launch { ripple0.animateTo(1f, tween(820, easing = FastOutSlowInEasing)) }
             launch {
@@ -177,6 +186,8 @@ class DropletController(
 
     fun fail() {
         activeJob?.cancel()
+        feedback.playHaptic(HapticEvent.ERROR)
+        feedback.playSound(SoundEvent.ERROR)
         activeJob = scope.launch {
             stage = DropletStage.FAILED
             fractureProgress.snapTo(0f)
@@ -187,6 +198,7 @@ class DropletController(
 
     fun cancel() {
         activeJob?.cancel()
+        feedback.playHaptic(HapticEvent.LIGHT)
         stage = DropletStage.CANCELLED
         activeJob = scope.launch {
             delay(160L)
@@ -206,7 +218,8 @@ fun DropletLayer(
 ) {
     val registry = remember { AnchorRegistry() }
     val scope = rememberCoroutineScope()
-    val controller = remember(scope, registry) { DropletController(scope, registry) }
+    val feedback = LocalFeedback.current
+    val controller = remember(scope, registry, feedback) { DropletController(scope, registry, feedback) }
     val primary = MaterialTheme.colorScheme.primary
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
     val errorColor = MaterialTheme.colorScheme.error

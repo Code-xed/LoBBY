@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.localbridge.shared.feedback.LocalFeedback
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -36,6 +37,7 @@ fun Modifier.lobbyPressable(
 ): Modifier = composed {
     val mode = LocalAnimationMode.current
     val motion = LocalLobbyMotion.current
+    val feedback = LocalFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
@@ -55,7 +57,10 @@ fun Modifier.lobbyPressable(
             interactionSource = interactionSource,
             indication = LocalIndication.current,
             enabled = enabled,
-            onClick = onClick
+            onClick = {
+                feedback.selection()
+                onClick()
+            }
         )
 }
 

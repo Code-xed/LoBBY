@@ -467,17 +467,14 @@ fun SettingsCategoryPage(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 140.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(pair.container.copy(alpha = 0.72f), MaterialTheme.colorScheme.surface)))
-                .padding(horizontal = 20.dp, vertical = 18.dp)
+                .padding(horizontal = 4.dp, vertical = 14.dp)
         ) {
             Canvas(Modifier.matchParentSize()) {
                 val cornerCenter = Offset(size.width * 0.92f, size.height * 0.2f)

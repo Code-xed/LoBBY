@@ -59,6 +59,9 @@ import app.localbridge.shared.design.PlatformSystemBarsSync
 import app.localbridge.shared.design.ThemeMode
 import app.localbridge.shared.design.ThemeRevealHost
 import app.localbridge.shared.design.rememberPlatformDynamicScheme
+import app.localbridge.shared.feedback.FeedbackPort
+import app.localbridge.shared.feedback.LocalFeedback
+import app.localbridge.shared.feedback.NoOpFeedbackPort
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -129,6 +132,7 @@ fun LobbyExpressiveTheme(
     animationMode: AnimationMode = AnimationMode.FULL,
     appActive: Boolean = true,
     themeTriggerOffset: Offset? = null,
+    feedbackPort: FeedbackPort = NoOpFeedbackPort,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -163,7 +167,8 @@ fun LobbyExpressiveTheme(
     CompositionLocalProvider(
         LocalAnimationMode provides animationMode,
         LocalLobbyMotion provides motion,
-        LocalAppActive provides appActive
+        LocalAppActive provides appActive,
+        LocalFeedback provides feedbackPort
     ) {
         ThemeRevealHost(
             themeKey = Triple(dark, dynamicColor, themeMode),

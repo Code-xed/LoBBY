@@ -25,7 +25,10 @@ class LobbyNavigator(initialRoute: LobbyRoute = LobbyRoute.Home) {
 
     fun switchTab(route: LobbyRoute) {
         backStack.clear()
-        backStack.add(route)
+        backStack.add(LobbyRoute.Home)
+        if (route != LobbyRoute.Home) {
+            backStack.add(route)
+        }
     }
 
     fun navigateLegacy(pageId: String) {

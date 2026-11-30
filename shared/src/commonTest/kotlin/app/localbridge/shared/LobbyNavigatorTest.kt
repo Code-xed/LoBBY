@@ -23,10 +23,18 @@ class LobbyNavigatorTest {
         assertFalse(nav.canGoBack)
 
         nav.switchTab(LobbyRoute.Send)
+        assertTrue(nav.canGoBack)
         nav.navigate(LobbyRoute.About)
         assertTrue(nav.canGoBack)
         nav.switchTab(LobbyRoute.Settings)
         assertEquals(LobbyRoute.Settings, nav.currentRoute)
+        assertTrue(nav.canGoBack)
+        nav.navigate(LobbyRoute.SettingsCategory("appearance"))
+        assertEquals(LobbyRoute.SettingsCategory("appearance"), nav.currentRoute)
+        assertTrue(nav.pop())
+        assertEquals(LobbyRoute.Settings, nav.currentRoute)
+        assertTrue(nav.pop())
+        assertEquals(LobbyRoute.Home, nav.currentRoute)
         assertFalse(nav.canGoBack)
     }
 

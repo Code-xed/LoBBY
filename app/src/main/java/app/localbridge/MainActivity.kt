@@ -208,8 +208,11 @@ class MainActivity : ComponentActivity() {
                     }
                 )
                 val page = navigator.currentRoute.toLegacyPageId()
-                BackHandler(enabled = navigator.canGoBack) {
-                    navigator.pop()
+                var showExitConfirmDialog by remember { mutableStateOf(false) }
+                BackHandler(enabled = true) {
+                    if (!navigator.pop()) {
+                        showExitConfirmDialog = true
+                    }
                 }
                 // All Files Access exists only on Android 11 (API 30) and newer.
                 // Older versions use the Storage Access Framework (SAF).
@@ -345,14 +348,15 @@ class MainActivity : ComponentActivity() {
                 DropletLayer {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     AnimatedContent(
-                        targetState = page,
+                        targetState = navigator.currentRoute,
                         transitionSpec = {
                             (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
                                 slideInVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) { it / 24 })
                                 .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMedium)))
                         },
                         label = "pageTransition"
-                    ) { currentPage ->
+                    ) { activeRoute ->
+                    val currentPage = activeRoute.toLegacyPageId()
                     if (currentPage == "home" || currentPage == "settings" || currentPage == "send") {
                     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 136.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         if (currentPage == "home") {
@@ -764,6 +768,14 @@ class MainActivity : ComponentActivity() {
                                         .putFloat("sound_volume", updated.soundVolume)
                                         .putBoolean("haptic_enabled", updated.hapticEnabled)
                                         .apply()
+                                },
+                                selectedCategory = (activeRoute as? LobbyRoute.SettingsCategory)?.id,
+                                onSelectCategory = { cat ->
+                                    if (cat == null) {
+                                        if (!navigator.pop()) navigator.switchTab(LobbyRoute.Settings)
+                                    } else {
+                                        navigator.navigate(LobbyRoute.SettingsCategory(cat))
+                                    }
                                 }
                             )
                         }
@@ -1060,6 +1072,29 @@ class MainActivity : ComponentActivity() {
                             },
                             onDismiss = {
                                 dismissedIncomingIds = dismissedIncomingIds + pendingIncoming.id
+                            }
+                        )
+                    }
+                    if (showExitConfirmDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showExitConfirmDialog = false },
+                            shape = RoundedCornerShape(28.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            title = { Text("Exit LoBBY?") },
+                            text = {
+                                Text(
+                                    if (running) "LoBBY is currently active for receiving. Closing the app will exit the main window."
+                                    else "Are you sure you want to exit LoBBY?"
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    showExitConfirmDialog = false
+                                    finish()
+                                }) { Text("Exit") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showExitConfirmDialog = false }) { Text("Stay") }
                             }
                         )
                     }

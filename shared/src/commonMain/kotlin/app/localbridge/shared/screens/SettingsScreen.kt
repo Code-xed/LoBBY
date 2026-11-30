@@ -147,10 +147,11 @@ fun SettingsScreen(
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     onToggleDynamicColor: (Boolean) -> Unit = {},
     onSelectAnimationMode: (AnimationMode) -> Unit = {},
-    onUpdateFeedbackSettings: (FeedbackSettings) -> Unit = {}
+    onUpdateFeedbackSettings: (FeedbackSettings) -> Unit = {},
+    selectedCategory: String? = null,
+    onSelectCategory: (String?) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
 
     when (selectedCategory) {
         null -> {
@@ -224,14 +225,14 @@ fun SettingsScreen(
                     subtitle = "${themeMode.title} theme · ${animationMode.title} motion · ${progressBarStyle.title}",
                     icon = PhosphorIcons.Bold.Image,
                     accent = Color(0xFF5B7CFA),
-                    onClick = { selectedCategory = "appearance" }
+                    onClick = { onSelectCategory("appearance") }
                 )
                 SettingsHubTile(
                     title = "Transfer performance",
                     subtitle = "${performanceProfile.title} · ${performanceTuning.maxConnections} conn · ${performanceTuning.chunkSizeMiB} MiB",
                     icon = PhosphorIcons.Bold.ArrowsDownUp,
                     accent = Color(0xFF4CD4A9),
-                    onClick = { selectedCategory = "performance" }
+                    onClick = { onSelectCategory("performance") }
                 )
                 SettingsHubTile(
                     title = "Receiving & device trust",
@@ -243,7 +244,7 @@ fun SettingsScreen(
                     icon = PhosphorIcons.Fill.ShieldCheck,
                     accent = Color(0xFFFFB74D),
                     badgeText = "${trustedPeers.size} paired",
-                    onClick = { selectedCategory = "trust" }
+                    onClick = { onSelectCategory("trust") }
                 )
                 SettingsHubTile(
                     title = "Storage & WebDAV UI",
@@ -251,21 +252,21 @@ fun SettingsScreen(
                     icon = PhosphorIcons.Bold.Tray,
                     accent = Color(0xFF7C8CFF),
                     badgeText = if (allFilesMode) "All Files" else "SAF",
-                    onClick = { selectedCategory = "storage" }
+                    onClick = { onSelectCategory("storage") }
                 )
                 SettingsHubTile(
                     title = "Sounds & haptics",
                     subtitle = "Sound ${if (feedbackSettings.soundEnabled) "${(feedbackSettings.soundVolume * 100).toInt()}%" else "Off"} · Haptics ${if (feedbackSettings.hapticEnabled) "On" else "Off"}",
                     icon = PhosphorIcons.Bold.MusicNote,
                     accent = Color(0xFFE06C9F),
-                    onClick = { selectedCategory = "feedback" }
+                    onClick = { onSelectCategory("feedback") }
                 )
                 SettingsHubTile(
                     title = "Help, diagnostics & about",
                     subtitle = "Loopback self-test, troubleshooting, open-source licenses",
                     icon = PhosphorIcons.Fill.Gear,
                     accent = Color(0xFF64B5F6),
-                    onClick = { selectedCategory = "about" }
+                    onClick = { onSelectCategory("about") }
                 )
             }
         }
@@ -277,7 +278,7 @@ fun SettingsScreen(
                 eyebrow = "VISUALS",
                 icon = PhosphorIcons.Bold.Image,
                 accent = Color(0xFF5B7CFA),
-                onBack = { selectedCategory = null },
+                onBack = { onSelectCategory(null) },
                 footerTip = "Theme and motion changes apply immediately across all LoBBY screens."
             ) {
                 LobbySection(title = "Theme mode", accent = Color(0xFF5B7CFA)) {
@@ -330,7 +331,7 @@ fun SettingsScreen(
                 eyebrow = "ENGINE",
                 icon = PhosphorIcons.Bold.ArrowsDownUp,
                 accent = Color(0xFF4CD4A9),
-                onBack = { selectedCategory = null }
+                onBack = { onSelectCategory(null) }
             ) {
                 LobbySection(title = "Speed profile", accent = Color(0xFF4CD4A9)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -484,7 +485,7 @@ fun SettingsScreen(
                 eyebrow = "SECURITY",
                 icon = PhosphorIcons.Fill.ShieldCheck,
                 accent = Color(0xFFFFB74D),
-                onBack = { selectedCategory = null }
+                onBack = { onSelectCategory(null) }
             ) {
                 LobbySection(title = "Acceptance policy", accent = Color(0xFFFFB74D)) {
                     LobbyGroupItem(index = 0, count = 2) {
@@ -552,7 +553,7 @@ fun SettingsScreen(
                 eyebrow = "STORAGE",
                 icon = PhosphorIcons.Bold.Tray,
                 accent = Color(0xFF7C8CFF),
-                onBack = { selectedCategory = null },
+                onBack = { onSelectCategory(null) },
                 footerTip = "Stop sharing before changing storage or server settings."
             ) {
                 LobbySection(title = "Shared folder", accent = Color(0xFF7C8CFF)) {
@@ -667,7 +668,7 @@ fun SettingsScreen(
                 eyebrow = "FEEDBACK",
                 icon = PhosphorIcons.Bold.MusicNote,
                 accent = Color(0xFFE06C9F),
-                onBack = { selectedCategory = null }
+                onBack = { onSelectCategory(null) }
             ) {
                 LobbySection(title = "Sound effects", accent = Color(0xFFE06C9F)) {
                     LobbyGroupItem(index = 0, count = 2) {
@@ -722,7 +723,7 @@ fun SettingsScreen(
                 eyebrow = "DIAGNOSTICS",
                 icon = PhosphorIcons.Fill.Gear,
                 accent = Color(0xFF64B5F6),
-                onBack = { selectedCategory = null }
+                onBack = { onSelectCategory(null) }
             ) {
                 LobbySection(title = "Pages", accent = Color(0xFF64B5F6)) {
                     LobbyGroupItem(index = 0, count = 2) {

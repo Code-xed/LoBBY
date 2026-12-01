@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        ConfigBackupStore.restoreIfNeeded(this)
         val prefs = getSharedPreferences("localbridge", MODE_PRIVATE)
         discovery = LobbyDiscovery(this)
         LobbyNotifications.createChannel(this)
@@ -132,11 +133,47 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(AnimationMode.values().firstOrNull { it.name == saved } ?: AnimationMode.FULL)
             }
             var appActive by remember { mutableStateOf(true) }
+            var storagePermissionDialog by remember { mutableStateOf(false) }
+            fun evaluateStoragePrompt(forceOnReset: Boolean = true): Boolean {
+                return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    val granted = hasAllFilesAccess()
+                    if (granted) {
+                        prefs.edit().putBoolean("was_all_files_granted", true).apply()
+                        false
+                    } else {
+                        val firstBoot = !prefs.getBoolean("storage_onboarding_shown", false)
+                        val wasGranted = prefs.getBoolean("was_all_files_granted", false)
+                        if (wasGranted && forceOnReset) {
+                            prefs.edit().putBoolean("was_all_files_granted", false).apply()
+                        }
+                        firstBoot || wasGranted
+                    }
+                } else {
+                    val savedUri = prefs.getString("shared_uri", null)?.let(Uri::parse)
+                    val hasSaf = savedUri != null && contentResolver.persistedUriPermissions.any {
+                        it.uri == savedUri && it.isWritePermission
+                    }
+                    if (hasSaf) {
+                        false
+                    } else {
+                        val firstBoot = !prefs.getBoolean("storage_onboarding_shown", false)
+                        firstBoot || savedUri != null
+                    }
+                }
+            }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                if (evaluateStoragePrompt()) {
+                    storagePermissionDialog = true
+                }
+            }
             androidx.compose.runtime.DisposableEffect(this@MainActivity) {
                 val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                     when (event) {
                         androidx.lifecycle.Lifecycle.Event.ON_START -> appActive = true
-                        androidx.lifecycle.Lifecycle.Event.ON_STOP -> appActive = false
+                        androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                            appActive = false
+                            ConfigBackupStore.saveSnapshot(this@MainActivity)
+                        }
                         else -> Unit
                     }
                 }
@@ -294,6 +331,9 @@ class MainActivity : ComponentActivity() {
                     val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                         if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                             allFilesGranted = hasAllFilesAccess()
+                            if (evaluateStoragePrompt()) {
+                                storagePermissionDialog = true
+                            }
                             historyEntries = TransferHistoryStore.load(this@MainActivity)
                         hasUnseenHistory = if (page == "send" && historyExpandedInSend) {
                             TransferHistoryStore.markAllSeen(this@MainActivity)
@@ -1103,6 +1143,63 @@ class MainActivity : ComponentActivity() {
                             },
                             dismissButton = {
                                 TextButton(onClick = { showExitConfirmDialog = false }) { Text("Stay") }
+                            }
+                        )
+                    }
+                    if (storagePermissionDialog) {
+                        val isApi30Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                        AlertDialog(
+                            onDismissRequest = {
+                                prefs.edit().putBoolean("storage_onboarding_shown", true).apply()
+                                storagePermissionDialog = false
+                            },
+                            shape = RoundedCornerShape(28.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            title = { Text(if (isApi30Plus) "Storage access needed" else "Choose shared folder") },
+                            text = {
+                                Text(
+                                    if (isApi30Plus) {
+                                        "Grant All Files Access so LoBBY can browse and save received files directly in your shared folder, or pick a folder with SAF."
+                                    } else {
+                                        "Choose a folder so LoBBY can save received files and share files over your local network."
+                                    }
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    prefs.edit().putBoolean("storage_onboarding_shown", true).apply()
+                                    storagePermissionDialog = false
+                                    if (isApi30Plus) {
+                                        allFilesMode = true
+                                        prefs.edit().putBoolean("all_files_mode", true).apply()
+                                        try {
+                                            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                                        } catch (_: Exception) {
+                                            try {
+                                                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                            } catch (_: Exception) {
+                                                sharedPicker.launch(shareUri)
+                                            }
+                                        }
+                                    } else {
+                                        sharedPicker.launch(shareUri)
+                                    }
+                                }) {
+                                    Text(if (isApi30Plus) "Grant All Files Access" else "Choose folder")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    prefs.edit().putBoolean("storage_onboarding_shown", true).apply()
+                                    storagePermissionDialog = false
+                                    if (isApi30Plus) {
+                                        allFilesMode = false
+                                        prefs.edit().putBoolean("all_files_mode", false).apply()
+                                        sharedPicker.launch(shareUri)
+                                    }
+                                }) {
+                                    Text(if (isApi30Plus) "Use SAF instead" else "Later")
+                                }
                             }
                         )
                     }

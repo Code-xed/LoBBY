@@ -1,0 +1,119 @@
+package app.localbridge
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Durable JSON mirror in `filesDir` (unaffected by cache clears and preserved across
+ * app updates) that backs up core LoBBY preferences and restores missing keys without
+ * overwriting existing values.
+ */
+object ConfigBackupStore {
+    private const val FILE_NAME = "lobby_config_snapshot.json"
+    private const val PREFS_MAIN = "localbridge"
+    private const val PREFS_SECURITY = "lobby_security"
+    private const val PREFS_PERF = "lobby_performance"
+
+    @Synchronized
+    fun saveSnapshot(context: Context) {
+        val appCtx = context.applicationContext
+        val main = appCtx.getSharedPreferences(PREFS_MAIN, Context.MODE_PRIVATE)
+        val security = appCtx.getSharedPreferences(PREFS_SECURITY, Context.MODE_PRIVATE)
+        val perf = appCtx.getSharedPreferences(PREFS_PERF, Context.MODE_PRIVATE)
+
+        val root = JSONObject()
+            .put("version", 1)
+            .put("theme_mode", main.getString("theme_mode", null))
+            .put("dynamic_color", main.getBoolean("dynamic_color", false))
+            .put("animation_mode", main.getString("animation_mode", null))
+            .put("sound_enabled", main.getBoolean("sound_enabled", true))
+            .put("sound_volume", main.getFloat("sound_volume", 0.8f).toDouble())
+            .put("haptic_enabled", main.getBoolean("haptic_enabled", true))
+            .put("progress_bar_style", main.getString("progress_bar_style", null))
+            .put("share_path", main.getString("share_path", "/files"))
+            .put("all_files_mode", main.getBoolean("all_files_mode", false))
+            .put("file_root", main.getString("file_root", null))
+            .put("shared_uri", main.getString("shared_uri", null))
+            .put("website_uri", main.getString("website_uri", null))
+            .put("storage_onboarding_shown", main.getBoolean("storage_onboarding_shown", false))
+            .put("auto_accept_trusted", security.getBoolean("auto_accept_trusted", false))
+            .put("receive_without_confirmation", security.getBoolean("receive_without_confirmation", false))
+            .put("profile", perf.getString("profile", null))
+
+        runCatching {
+            val target = File(appCtx.filesDir, FILE_NAME)
+            val tmp = File(appCtx.filesDir, "$FILE_NAME.tmp")
+            tmp.writeText(root.toString())
+            if (!tmp.renameTo(target)) {
+                target.writeText(root.toString())
+                tmp.delete()
+            }
+        }
+    }
+
+    @Synchronized
+    fun restoreIfNeeded(context: Context) {
+        val appCtx = context.applicationContext
+        val file = File(appCtx.filesDir, FILE_NAME)
+        if (!file.exists()) return
+        val json = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return
+
+        val main = appCtx.getSharedPreferences(PREFS_MAIN, Context.MODE_PRIVATE)
+        val mainEd = main.edit()
+        var mainChanged = false
+
+        fun restoreString(key: String) {
+            if (!main.contains(key) && !json.isNull(key)) {
+                json.optString(key).takeIf { it.isNotBlank() }?.let {
+                    mainEd.putString(key, it)
+                    mainChanged = true
+                }
+            }
+        }
+        fun restoreBool(key: String) {
+            if (!main.contains(key) && json.has(key)) {
+                mainEd.putBoolean(key, json.optBoolean(key))
+                mainChanged = true
+            }
+        }
+
+        restoreString("theme_mode")
+        restoreBool("dynamic_color")
+        restoreString("animation_mode")
+        restoreBool("sound_enabled")
+        if (!main.contains("sound_volume") && json.has("sound_volume")) {
+            mainEd.putFloat("sound_volume", json.optDouble("sound_volume", 0.8).toFloat())
+            mainChanged = true
+        }
+        restoreBool("haptic_enabled")
+        restoreString("progress_bar_style")
+        restoreString("share_path")
+        restoreBool("all_files_mode")
+        restoreString("file_root")
+        restoreString("shared_uri")
+        restoreString("website_uri")
+        restoreBool("storage_onboarding_shown")
+        if (mainChanged) mainEd.apply()
+
+        val sec = appCtx.getSharedPreferences(PREFS_SECURITY, Context.MODE_PRIVATE)
+        val secEd = sec.edit()
+        var secChanged = false
+        if (!sec.contains("auto_accept_trusted") && json.has("auto_accept_trusted")) {
+            secEd.putBoolean("auto_accept_trusted", json.optBoolean("auto_accept_trusted"))
+            secChanged = true
+        }
+        if (!sec.contains("receive_without_confirmation") && json.has("receive_without_confirmation")) {
+            secEd.putBoolean("receive_without_confirmation", json.optBoolean("receive_without_confirmation"))
+            secChanged = true
+        }
+        if (secChanged) secEd.apply()
+
+        val perf = appCtx.getSharedPreferences(PREFS_PERF, Context.MODE_PRIVATE)
+        if (!perf.contains("profile") && !json.isNull("profile")) {
+            json.optString("profile").takeIf { it.isNotBlank() }?.let {
+                perf.edit().putString("profile", it).apply()
+            }
+        }
+    }
+}

@@ -38,7 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.design.AnimationMode
@@ -66,9 +67,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Alternate discovery radar modeled after Circuit Flash: orthogonal/45-degree PCB traces,
- * glowing via pads, and animated energy pulses radiating from this device to nearby peers.
- * Tapping any node inside the circuit selects it directly.
+ * Circuit Flash alternate discovery radar: twinkling dot-matrix field (~9 px cell, 1.33 aspect,
+ * ~0.66 coverage), corner-bracket tracking boxes, signal rays, and live monospace coordinates.
  */
 @Composable
 fun CircuitFlashRadar(
@@ -125,13 +125,12 @@ fun CircuitFlashRadar(
     val visibleDevices = devices.take(6)
     val overflowCount = (devices.size - visibleDevices.size).coerceAtLeast(0)
 
+    val signalColor = Color(0xFF96E4CB)
+    val accentColor = Color(0xFF88E7EA)
     val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
-    val outline = MaterialTheme.colorScheme.outline
     val surfaceBg = MaterialTheme.colorScheme.surfaceContainerLow
 
-    // Remember calculated node centers (normalized 0..1) so PCB traces connect to exact nodes
-    val nodeAnchors = remember { mutableStateOf<List<Offset>>(emptyList()) }
+    val nodeCenters = remember { mutableStateOf<List<Offset>>(emptyList()) }
 
     Surface(
         modifier = modifier
@@ -145,109 +144,127 @@ fun CircuitFlashRadar(
                 val cx = size.width / 2f
                 val cy = size.height / 2f
                 val center = Offset(cx, cy)
-                val maxR = size.minDimension * 0.44f
+                val maxR = size.minDimension * 0.45f
 
-                // Subtle PCB radial core glow
+                // 1. Dot-matrix field (9 dp cell, 1.33 aspect, ~0.66 coverage)
+                val cellW = 10.dp.toPx()
+                val cellH = cellW * 1.33f
+                val cols = (size.width / cellW).toInt()
+                val rows = (size.height / cellH).toInt()
+                for (r in 1 until rows) {
+                    val y = r * cellH
+                    for (c in 1 until cols) {
+                        val x = c * cellW
+                        val hash = ((c * 73856093) xor (r * 19349663)) and 0xFF
+                        if (hash > 168) continue // ~66% coverage
+                        val twinkle = if (mode == AnimationMode.FULL) {
+                            0.45f + 0.55f * (0.5f + 0.5f * sin(clock * (1.8f + (hash % 7) * 0.35f) + hash))
+                        } else 0.7f
+                        val dotColor = if (hash % 5 == 0) accentColor else signalColor
+                        val baseAlpha = 0.08f + 0.22f * scanEnergy
+                        drawCircle(
+                            color = dotColor.copy(alpha = baseAlpha * twinkle),
+                            radius = 1.3.dp.toPx(),
+                            center = Offset(x, y)
+                        )
+                    }
+                }
+
+                // 2. Central radial ambient glow
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            primary.copy(alpha = 0.06f + 0.14f * scanEnergy),
+                            signalColor.copy(alpha = 0.05f + 0.14f * scanEnergy),
                             Color.Transparent
                         ),
                         center = center,
-                        radius = maxR * 1.1f
+                        radius = maxR * 1.15f
                     ),
-                    radius = maxR * 1.1f,
+                    radius = maxR * 1.15f,
                     center = center
                 )
 
-                // Ambient background bus lines (8 directions with 45-degree doglegs)
-                val traceCount = 8
-                for (i in 0 until traceCount) {
-                    val angle = i * (2f * PI.toFloat() / traceCount)
-                    val inner = Offset(cx + cos(angle) * (maxR * 0.28f), cy + sin(angle) * (maxR * 0.28f))
-                    val knee = Offset(cx + cos(angle) * (maxR * 0.56f), cy + sin(angle) * (maxR * 0.56f))
-                    val bendAngle = angle + if (i % 2 == 0) 0.22f else -0.22f
-                    val outer = Offset(cx + cos(bendAngle) * (maxR * 0.96f), cy + sin(bendAngle) * (maxR * 0.96f))
-
-                    val tracePath = Path().apply {
-                        moveTo(inner.x, inner.y)
-                        lineTo(knee.x, knee.y)
-                        lineTo(outer.x, outer.y)
-                    }
-                    drawPath(
-                        path = tracePath,
-                        color = outline.copy(alpha = 0.28f + 0.22f * scanEnergy),
-                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                    // Via pad at outer end
-                    drawCircle(
-                        color = outline.copy(alpha = 0.35f + 0.25f * scanEnergy),
-                        radius = 3.dp.toPx(),
-                        center = outer,
-                        style = Stroke(width = 1.4.dp.toPx())
-                    )
-
-                    if (scanEnergy > 0.01f && mode == AnimationMode.FULL) {
-                        val pulseT = ((clock * 0.85f) + (i * 0.17f)) % 1f
-                        val p = if (pulseT < 0.45f) {
-                            val u = pulseT / 0.45f
-                            Offset(inner.x + (knee.x - inner.x) * u, inner.y + (knee.y - inner.y) * u)
-                        } else {
-                            val u = (pulseT - 0.45f) / 0.55f
-                            Offset(knee.x + (outer.x - knee.x) * u, knee.y + (outer.y - knee.y) * u)
-                        }
-                        val flashColor = if (effectiveState == DiscoveryUiState.Stalled && i % 2 == 0) tertiary else primary
-                        drawCircle(
-                            color = flashColor.copy(alpha = 0.25f * scanEnergy),
-                            radius = 7.dp.toPx(),
-                            center = p
-                        )
-                        drawCircle(
-                            color = flashColor.copy(alpha = 0.95f * scanEnergy),
-                            radius = 2.6.dp.toPx(),
-                            center = p
+                // 3. Scanning rays radiating across the dot-matrix field
+                if (scanEnergy > 0.01f) {
+                    val rayCount = 6
+                    for (i in 0 until rayCount) {
+                        val baseAngle = (i * (2f * PI.toFloat() / rayCount)) + if (mode == AnimationMode.FULL) clock * 0.35f else 0f
+                        val end = Offset(cx + cos(baseAngle) * maxR, cy + sin(baseAngle) * maxR)
+                        drawLine(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    accentColor.copy(alpha = 0.32f * scanEnergy),
+                                    Color.Transparent
+                                ),
+                                start = center,
+                                end = end
+                            ),
+                            start = center,
+                            end = end,
+                            strokeWidth = 1.3.dp.toPx(),
+                            cap = StrokeCap.Round
                         )
                     }
                 }
 
-                // Bright direct traces + pulses to live discovered device nodes
-                nodeAnchors.value.forEachIndexed { idx, target ->
-                    val mid = Offset((cx + target.x) / 2f, cy + (target.y - cy) * 0.25f)
-                    val path = Path().apply {
-                        moveTo(cx, cy)
-                        lineTo(mid.x, mid.y)
-                        lineTo(target.x, target.y)
-                    }
-                    drawPath(
-                        path = path,
-                        color = tertiary.copy(alpha = 0.55f * scanEnergy),
-                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                // 4. Corner-bracket tracking box around center ("You")
+                drawTrackingBox(
+                    center = center,
+                    halfW = 40.dp.toPx(),
+                    halfH = 44.dp.toPx(),
+                    bracketLen = 10.dp.toPx(),
+                    color = accentColor.copy(alpha = 0.35f + 0.55f * scanEnergy),
+                    strokeWidth = 1.6.dp.toPx()
+                )
+
+                // 5. Locked rays + corner-bracket tracking boxes on live peer nodes
+                nodeCenters.value.forEachIndexed { idx, target ->
+                    drawLine(
+                        color = signalColor.copy(alpha = 0.5f * scanEnergy),
+                        start = center,
+                        end = target,
+                        strokeWidth = 1.5.dp.toPx(),
+                        cap = StrokeCap.Round
                     )
                     if (mode == AnimationMode.FULL && scanEnergy > 0.05f) {
-                        val t = ((clock * 1.15f) + idx * 0.23f) % 1f
-                        val pulsePos = if (t < 0.5f) {
-                            val u = t * 2f
-                            Offset(cx + (mid.x - cx) * u, cy + (mid.y - cy) * u)
-                        } else {
-                            val u = (t - 0.5f) * 2f
-                            Offset(mid.x + (target.x - mid.x) * u, mid.y + (target.y - mid.y) * u)
-                        }
-                        drawCircle(color = tertiary.copy(alpha = 0.95f * scanEnergy), radius = 3.2.dp.toPx(), center = pulsePos)
+                        val t = ((clock * 1.1f) + idx * 0.27f) % 1f
+                        val pulsePos = Offset(cx + (target.x - cx) * t, cy + (target.y - cy) * t)
+                        drawCircle(color = accentColor.copy(alpha = 0.95f * scanEnergy), radius = 3.dp.toPx(), center = pulsePos)
                     }
+                    drawTrackingBox(
+                        center = target,
+                        halfW = 34.dp.toPx(),
+                        halfH = 38.dp.toPx(),
+                        bracketLen = 8.dp.toPx(),
+                        color = signalColor.copy(alpha = 0.85f * scanEnergy),
+                        strokeWidth = 1.6.dp.toPx()
+                    )
                 }
 
-                // Intro flash pulse on Turn On
+                // 6. Intro flash ring on Turn On
                 val flash = introFlash.value
                 if (flash < 0.99f && mode == AnimationMode.FULL) {
                     drawCircle(
-                        color = primary.copy(alpha = (1f - flash) * 0.5f),
-                        radius = maxR * (0.18f + 0.8f * flash),
+                        color = primary.copy(alpha = (1f - flash) * 0.45f),
+                        radius = maxR * (0.2f + 0.8f * flash),
                         center = center,
-                        style = Stroke(width = 2.5.dp.toPx())
+                        style = Stroke(width = 2.dp.toPx())
                     )
                 }
             }
+
+            // Live coordinate HUD top-left
+            val coordX = if (mode == AnimationMode.FULL && isRadarActive) ((120 + 60 * sin(clock * 0.9f)).roundToInt()) else 120
+            val coordY = if (mode == AnimationMode.FULL && isRadarActive) ((240 + 40 * cos(clock * 0.7f)).roundToInt()) else 240
+            Text(
+                text = if (isRadarActive) "XY $coordX.$coordY · LOCK ${visibleDevices.size}" else "IDLE · 000.000",
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                fontFamily = JetBrainsMonoFamily(),
+                fontSize = 10.sp,
+                color = signalColor.copy(alpha = if (isRadarActive) 0.85f else 0.45f)
+            )
 
             Layout(
                 content = {
@@ -293,13 +310,13 @@ fun CircuitFlashRadar(
                                     }
                                     .padding(4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 DeviceAvatarV2(
                                     name = device.name,
                                     trusted = isTrusted,
                                     platform = device.platform,
-                                    size = 52.dp,
+                                    size = 50.dp,
                                     state = if (isSelected) AvatarState.Selected else AvatarState.Idle
                                 )
                                 Text(
@@ -309,6 +326,12 @@ fun CircuitFlashRadar(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = device.host.substringAfterLast('.').let { "NODE .$it" },
+                                    fontFamily = JetBrainsMonoFamily(),
+                                    fontSize = 9.sp,
+                                    color = signalColor.copy(alpha = 0.85f)
                                 )
                             }
                         }
@@ -368,8 +391,8 @@ fun CircuitFlashRadar(
                         anchors.add(Offset(px + p.width / 2f, py + p.height / 2f))
                         p.placeRelative(x = px, y = py)
                     }
-                    if (nodeAnchors.value != anchors) {
-                        nodeAnchors.value = anchors
+                    if (nodeCenters.value != anchors) {
+                        nodeCenters.value = anchors
                     }
 
                     if (overflowCount > 0) {
@@ -384,9 +407,9 @@ fun CircuitFlashRadar(
             }
 
             val caption = when (effectiveState) {
-                DiscoveryUiState.Off -> "Tap Turn on to energize circuit"
-                DiscoveryUiState.Starting -> "Energizing local discovery…"
-                is DiscoveryUiState.Scanning -> if (devices.isEmpty()) "Circuit scanning local Wi-Fi or hotspot…" else "${devices.size} nearby node(s)"
+                DiscoveryUiState.Off -> "Tap Turn on to activate Circuit Flash"
+                DiscoveryUiState.Starting -> "Locking signals…"
+                is DiscoveryUiState.Scanning -> if (devices.isEmpty()) "Scanning dot-matrix field…" else "${devices.size} target(s) locked"
                 DiscoveryUiState.Stalled -> "Still scanning… ensure both devices share the same network"
                 is DiscoveryUiState.Error -> effectiveState.reason
             }
@@ -412,4 +435,29 @@ fun CircuitFlashRadar(
             }
         }
     }
+}
+
+private fun DrawScope.drawTrackingBox(
+    center: Offset,
+    halfW: Float,
+    halfH: Float,
+    bracketLen: Float,
+    color: Color,
+    strokeWidth: Float
+) {
+    val l = center.x - halfW
+    val r = center.x + halfW
+    val t = center.y - halfH
+    val b = center.y + halfH
+    val path = Path().apply {
+        // Top-left
+        moveTo(l, t + bracketLen); lineTo(l, t); lineTo(l + bracketLen, t)
+        // Top-right
+        moveTo(r - bracketLen, t); lineTo(r, t); lineTo(r, t + bracketLen)
+        // Bottom-right
+        moveTo(r, b - bracketLen); lineTo(r, b); lineTo(r - bracketLen, b)
+        // Bottom-left
+        moveTo(l + bracketLen, b); lineTo(l, b); lineTo(l, b - bracketLen)
+    }
+    drawPath(path = path, color = color, style = Stroke(width = strokeWidth, cap = StrokeCap.Square))
 }

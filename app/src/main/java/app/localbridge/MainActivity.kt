@@ -268,6 +268,11 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 var folderDialog by remember { mutableStateOf(false) }
+                var folderDialogTarget by remember { mutableStateOf("receiving") }
+                var webdavUri by remember { mutableStateOf(prefs.getString("webdav_uri", null)?.let(Uri::parse)) }
+                var webdavFileRoot by remember {
+                    mutableStateOf(prefs.getString("webdav_file_root", null)?.takeIf { it.isNotBlank() }?.let(::File))
+                }
                 var browserFolder by remember {
                     val defaultDir = ConfigBackupStore.defaultShareFolder()
                     val savedPath = prefs.getString("file_root", null)?.takeIf { it.isNotBlank() }
@@ -386,7 +391,17 @@ class MainActivity : ComponentActivity() {
                         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) { }
                         shareUri = uri
                         prefs.edit().putString("shared_uri", uri.toString()).apply()
+                        ConfigBackupStore.saveSnapshot(this@MainActivity)
                         status = "Shared folder updated"
+                    }
+                }
+                val webdavFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                    if (uri != null) {
+                        try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) { }
+                        webdavUri = uri
+                        prefs.edit().putString("webdav_uri", uri.toString()).apply()
+                        ConfigBackupStore.saveSnapshot(this@MainActivity)
+                        status = "WebDAV serve folder updated"
                     }
                 }
                 val sendFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -818,12 +833,13 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     } else if (hasAllFilesAccess()) {
+                                        folderDialogTarget = "receiving"
                                         folderDialog = true
                                     } else {
                                         status = "Use SAF on Android versions below 11."
                                     }
                                 },
-                                onBrowseAllFilesFolder = { folderDialog = true },
+                                onBrowseAllFilesFolder = { folderDialogTarget = "receiving"; folderDialog = true },
                                 onChooseSafFolder = { sharedPicker.launch(shareUri) },
                                 onSharePathChange = { sharePath = it },
                                 onSelectWebdavInterface = { optionId ->
@@ -871,6 +887,31 @@ class MainActivity : ComponentActivity() {
                                     } else {
                                         navigator.navigate(LobbyRoute.SettingsCategory(cat))
                                     }
+                                },
+                                webdavServeFolderDisplay = if (allFilesMode) {
+                                    webdavFileRoot?.absolutePath ?: "Same as receiving folder (${browserFolder.name})"
+                                } else {
+                                    webdavUri?.lastPathSegment ?: "Same as receiving folder"
+                                },
+                                hasCustomWebdavServeFolder = if (allFilesMode) webdavFileRoot != null else webdavUri != null,
+                                onChooseWebdavServeFolder = {
+                                    if (allFilesMode) {
+                                        folderDialogTarget = "webdav"
+                                        folderDialog = true
+                                    } else {
+                                        webdavFolderPicker.launch(webdavUri ?: shareUri)
+                                    }
+                                },
+                                onResetWebdavServeFolder = {
+                                    if (allFilesMode) {
+                                        webdavFileRoot = null
+                                        prefs.edit().remove("webdav_file_root").apply()
+                                    } else {
+                                        webdavUri = null
+                                        prefs.edit().remove("webdav_uri").apply()
+                                    }
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                    status = "WebDAV folder reset to receiving folder"
                                 }
                             )
                         }
@@ -940,15 +981,24 @@ class MainActivity : ComponentActivity() {
                             onDismissRequest = { folderDialog = false },
                             shape = RoundedCornerShape(28.dp),
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            title = { Text("Choose shared folder") },
+                            title = { Text(if (folderDialogTarget == "webdav") "Choose WebDAV serve folder" else "Choose shared folder") },
                             text = {
                                 Column(Modifier.heightIn(max = 420.dp)) {
                                     Text(browserFolder.absolutePath, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         TextButton(onClick = { browserFolder.parentFile?.let { browserFolder = it } }) { Text("Up") }
                                         TextButton(onClick = {
-                                            prefs.edit().putString("file_root", browserFolder.absolutePath).putBoolean("all_files_mode", true).apply()
-                                            allFilesMode = true; shareUri = null; folderDialog = false; status = "Shared folder selected"
+                                            if (folderDialogTarget == "webdav") {
+                                                webdavFileRoot = browserFolder
+                                                prefs.edit().putString("webdav_file_root", browserFolder.absolutePath).apply()
+                                                ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                                folderDialog = false
+                                                status = "WebDAV serve folder selected"
+                                            } else {
+                                                prefs.edit().putString("file_root", browserFolder.absolutePath).putBoolean("all_files_mode", true).apply()
+                                                ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                                allFilesMode = true; shareUri = null; folderDialog = false; status = "Shared folder selected"
+                                            }
                                         }) { Text("Select this folder") }
                                     }
                                     androidx.compose.foundation.lazy.LazyColumn {

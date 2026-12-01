@@ -38,7 +38,9 @@ class LocalBridgeServer(
     private val onTransferChanged: (() -> Unit)? = null,
     port: Int = 8765,
     private val recordHistory: Boolean = true,
-    private val suppressNotifications: Boolean = false
+    private val suppressNotifications: Boolean = false,
+    private val webdavTreeUri: Uri? = null,
+    selectedWebdavFileRoot: File? = null
 ) : NanoHTTPD("0.0.0.0", port) {
 
     private val sharePath = normalizePath(sharePathInput)
@@ -46,6 +48,12 @@ class LocalBridgeServer(
     private val sharedFileRoot: File? = selectedFileRoot ?: if (sharedTreeUri == null) defaultSharedFolder else null
     private val sharedRoot: DocumentFile? = sharedTreeUri?.let { DocumentFile.fromTreeUri(context, it) }
         ?: DocumentFile.fromFile(sharedFileRoot ?: defaultSharedFolder)
+    private val webdavFileRoot: File? = selectedWebdavFileRoot ?: if (webdavTreeUri != null) null else sharedFileRoot
+    private val webdavRoot: DocumentFile? = when {
+        webdavTreeUri != null -> DocumentFile.fromTreeUri(context, webdavTreeUri)
+        webdavFileRoot != null -> DocumentFile.fromFile(webdavFileRoot)
+        else -> sharedRoot
+    }
     private val websiteRoot = websiteTreeUri?.let { DocumentFile.fromTreeUri(context, it) }
     @Volatile private var selectedWebdavInterface: String = WebdavInterfaces.selectedInterfaceId(context)
     private val pendingPairs = ConcurrentHashMap<String, PendingPair>()
@@ -161,13 +169,13 @@ class LocalBridgeServer(
         .also { parts -> require(parts.all { it != "." && it != ".." && !it.contains('/') && !it.contains('\\') }) { "Invalid path" } }
 
     private fun resolveDocument(path: String): DocumentFile? {
-        var current = sharedRoot?.takeIf { it.exists() && it.isDirectory } ?: return null
+        var current = webdavRoot?.takeIf { it.exists() && it.isDirectory } ?: return null
         decodedSegments(path).forEach { segment -> current = current.findFile(segment) ?: return null }
         return current
     }
 
     private fun resolveFile(path: String): File? {
-        val root = sharedFileRoot ?: return null
+        val root = webdavFileRoot ?: return null
         val candidate = decodedSegments(path).fold(root) { parent, child -> File(parent, child) }
         val canonicalRoot = root.canonicalFile
         val canonical = candidate.canonicalFile
@@ -176,7 +184,7 @@ class LocalBridgeServer(
 
     /** Uses DocumentsContract's children query for one directory only. */
     private fun listing(relativePath: String): Response {
-        if (sharedFileRoot != null) {
+        if (webdavFileRoot != null) {
             val directory = resolveFile(relativePath) ?: return text(Response.Status.NOT_FOUND, "Folder not found")
             if (!directory.exists() || !directory.isDirectory) return text(Response.Status.NOT_FOUND, "Folder not found")
             val array = JSONArray()
@@ -186,7 +194,7 @@ class LocalBridgeServer(
             }
             return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", array.toString())
         }
-        val directory = if (relativePath.isBlank()) sharedRoot else resolveDocument(relativePath)
+        val directory = if (relativePath.isBlank()) webdavRoot else resolveDocument(relativePath)
             ?: return text(Response.Status.NOT_FOUND, "Folder not found")
         if (directory == null || !directory.exists() || !directory.isDirectory) return text(Response.Status.NOT_FOUND, "Folder not found")
         val rows = JSONArray()
@@ -1281,7 +1289,7 @@ class LocalBridgeServer(
         val uploadId = UUID.randomUUID().toString().replace("-", "")
         val contentLength = session.headers["content-length"]?.toLongOrNull()?.takeIf { it >= 0L }
 
-        if (sharedFileRoot != null) {
+        if (webdavFileRoot != null) {
             val destination = resolveFile(relativePath) ?: return text(Response.Status.BAD_REQUEST, "Invalid destination")
             val parent = destination.parentFile ?: return text(Response.Status.BAD_REQUEST, "Invalid destination")
             if (!parent.exists() || !parent.isDirectory) return text(Response.Status.NOT_FOUND, "Folder does not exist")
@@ -1321,7 +1329,7 @@ class LocalBridgeServer(
         }
         val segments = decodedSegments(relativePath)
         if (segments.isEmpty()) return text(Response.Status.BAD_REQUEST, "Missing filename")
-        var parent = sharedRoot?.takeIf { it.exists() && it.isDirectory } ?: return text(Response.Status.INTERNAL_ERROR, "Choose a shared folder in LoBBY")
+        var parent = webdavRoot?.takeIf { it.exists() && it.isDirectory } ?: return text(Response.Status.INTERNAL_ERROR, "Choose a shared folder in LoBBY")
         segments.dropLast(1).forEach { segment -> parent = parent.findFile(segment)?.takeIf { it.isDirectory } ?: return text(Response.Status.NOT_FOUND, "Folder does not exist") }
         val name = segments.last()
         val mime = mimeType(name)
@@ -1364,7 +1372,7 @@ class LocalBridgeServer(
     }
 
     private fun delete(relativePath: String): Response {
-        if (sharedFileRoot != null) {
+        if (webdavFileRoot != null) {
             val file = resolveFile(relativePath)?.takeIf { it.exists() } ?: return text(Response.Status.NOT_FOUND, "Not found")
             return if (file.deleteRecursively()) newFixedLengthResponse(Response.Status.NO_CONTENT, "text/plain", "") else text(Response.Status.INTERNAL_ERROR, "Could not delete")
         }

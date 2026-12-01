@@ -62,6 +62,10 @@ class LobbyServerService : Service() {
         } else null
         if (fileRoot != null && (!fileRoot.exists() || !fileRoot.isDirectory)) throw IllegalStateException("Selected shared folder is unavailable")
         val sharedUri = if (allFilesMode) null else prefs.getString("shared_uri", null)?.let(Uri::parse)
+        val webdavUri = if (allFilesMode) null else prefs.getString("webdav_uri", null)?.let(Uri::parse)
+        val webdavFileRoot = if (allFilesMode) {
+            prefs.getString("webdav_file_root", null)?.takeIf { it.isNotBlank() }?.let(::File)
+        } else null
         val websiteUri = prefs.getString("website_uri", null)?.let(Uri::parse)
         val sharePath = prefs.getString("share_path", "/files") ?: "/files"
         val server = LocalBridgeServer(
@@ -70,7 +74,9 @@ class LobbyServerService : Service() {
             websiteUri,
             sharePath,
             fileRoot,
-            onTransferChanged = { uiListener?.invoke() }
+            onTransferChanged = { uiListener?.invoke() },
+            webdavTreeUri = webdavUri,
+            selectedWebdavFileRoot = webdavFileRoot
         )
         server.start()
         activeServer = server

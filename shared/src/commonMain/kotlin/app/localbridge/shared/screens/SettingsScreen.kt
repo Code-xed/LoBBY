@@ -150,7 +150,11 @@ fun SettingsScreen(
     onSelectAnimationMode: (AnimationMode) -> Unit = {},
     onUpdateFeedbackSettings: (FeedbackSettings) -> Unit = {},
     selectedCategory: String? = null,
-    onSelectCategory: (String?) -> Unit = {}
+    onSelectCategory: (String?) -> Unit = {},
+    webdavServeFolderDisplay: String = "Same as receiving folder",
+    hasCustomWebdavServeFolder: Boolean = false,
+    onChooseWebdavServeFolder: () -> Unit = {},
+    onResetWebdavServeFolder: () -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -647,7 +651,23 @@ fun SettingsScreen(
                 }
 
                 LobbySection(title = "WebDAV web interface", accent = Color(0xFF7C8CFF)) {
-                    LobbyGroupItem(index = 0, count = 2) {
+                    LobbyGroupItem(index = 0, count = 3) {
+                        SettingsRow(
+                            title = "WebDAV serve folder",
+                            subtitle = webdavServeFolderDisplay,
+                            icon = PhosphorIcons.Bold.Tray,
+                            accent = Color(0xFF7C8CFF),
+                            trailing = if (hasCustomWebdavServeFolder) {
+                                {
+                                    TextButton(enabled = !running, onClick = onResetWebdavServeFolder) {
+                                        Text("Reset")
+                                    }
+                                }
+                            } else null,
+                            onClick = if (!running) onChooseWebdavServeFolder else null
+                        )
+                    }
+                    LobbyGroupItem(index = 1, count = 3) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 "Select which bundled WebDAV web interface is served to browsers.",
@@ -668,7 +688,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    LobbyGroupItem(index = 1, count = 2) {
+                    LobbyGroupItem(index = 2, count = 3) {
                         SettingsRow(
                             title = "Preview WebDAV UI in WebView",
                             subtitle = "Test the active browser interface directly inside LoBBY.",

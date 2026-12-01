@@ -1,11 +1,16 @@
 package app.localbridge.shared.home
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -104,6 +109,25 @@ fun PondRadar(
         discoveryState
     }
 
+    val isRadarActive = effectiveState is DiscoveryUiState.Starting ||
+        effectiveState is DiscoveryUiState.Scanning ||
+        effectiveState == DiscoveryUiState.Stalled
+
+    val scanEnergy by animateFloatAsState(
+        targetValue = if (isRadarActive) 1f else 0f,
+        animationSpec = tween(durationMillis = if (mode == AnimationMode.OFF) 0 else 550, easing = FastOutSlowInEasing),
+        label = "pondScanEnergy"
+    )
+    val introSplash = remember { Animatable(1f) }
+    var wasRadarActive by remember { mutableStateOf(isRadarActive) }
+    LaunchedEffect(isRadarActive) {
+        if (isRadarActive && !wasRadarActive && mode == AnimationMode.FULL) {
+            introSplash.snapTo(0f)
+            introSplash.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
+        }
+        wasRadarActive = isRadarActive
+    }
+
     val visibleDevices = devices.take(6)
     val overflowCount = (devices.size - visibleDevices.size).coerceAtLeast(0)
 
@@ -127,68 +151,80 @@ fun PondRadar(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            primaryContainer.copy(alpha = 0.22f),
-                            primaryContainer.copy(alpha = 0.08f),
+                            primaryContainer.copy(alpha = 0.14f + 0.10f * scanEnergy),
+                            primaryContainer.copy(alpha = 0.04f + 0.05f * scanEnergy),
                             Color.Transparent
                         ),
                         center = center,
-                        radius = maxR * 1.15f
+                        radius = maxR * (0.95f + 0.22f * scanEnergy)
                     ),
-                    radius = maxR * 1.15f,
+                    radius = maxR * (0.95f + 0.22f * scanEnergy),
                     center = center
                 )
 
-                when (effectiveState) {
-                    DiscoveryUiState.Off -> {
-                        val breath = if (mode == AnimationMode.FULL) {
-                            1f + 0.04f * sin(clock * (2f * PI.toFloat() / 3f))
-                        } else 1f
-                        drawCircle(
-                            color = muted.copy(alpha = 0.16f),
-                            radius = maxR * 0.52f * breath,
-                            center = center,
-                            style = Stroke(width = 1.5.dp.toPx())
-                        )
-                    }
-                    DiscoveryUiState.Starting,
-                    is DiscoveryUiState.Scanning,
-                    DiscoveryUiState.Stalled -> {
-                        if (mode == AnimationMode.FULL) {
-                            for (i in 0 until 3) {
-                                val phase = ((clock / 1.8f) + i / 3f) % 1f
-                                val r = maxR * (0.22f + 0.78f * phase)
-                                val alpha = (1f - phase) * 0.35f
-                                val ringColor = if (effectiveState == DiscoveryUiState.Stalled && i == 2) tertiary else primary
-                                drawCircle(
-                                    color = ringColor.copy(alpha = alpha),
-                                    radius = r,
-                                    center = center,
-                                    style = Stroke(width = 2.dp.toPx())
-                                )
-                            }
-                        } else {
+                // Idle pond breathing ring (extro / off state)
+                val idleAlpha = (1f - scanEnergy) * 0.18f
+                if (idleAlpha > 0.005f) {
+                    val breath = if (mode == AnimationMode.FULL) {
+                        1f + 0.04f * sin(clock * (2f * PI.toFloat() / 3f))
+                    } else 1f
+                    drawCircle(
+                        color = muted.copy(alpha = idleAlpha),
+                        radius = maxR * 0.52f * breath,
+                        center = center,
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                }
+
+                // Intro splash ring when transitioning Off -> Scanning
+                val splashVal = introSplash.value
+                if (splashVal < 0.99f && mode == AnimationMode.FULL) {
+                    drawCircle(
+                        color = primary.copy(alpha = (1f - splashVal) * 0.45f),
+                        radius = maxR * (0.18f + 0.72f * splashVal),
+                        center = center,
+                        style = Stroke(width = (3f - 1.5f * splashVal).dp.toPx())
+                    )
+                }
+
+                // Active scanning rings (fade/scale smoothly during intro & extro)
+                if (scanEnergy > 0.01f) {
+                    if (mode == AnimationMode.FULL) {
+                        for (i in 0 until 3) {
+                            val phase = ((clock / 1.8f) + i / 3f) % 1f
+                            val r = maxR * (0.22f + 0.78f * phase) * (0.7f + 0.3f * scanEnergy)
+                            val alpha = (1f - phase) * 0.35f * scanEnergy
+                            val ringColor = if (effectiveState == DiscoveryUiState.Stalled && i == 2) tertiary else primary
                             drawCircle(
-                                color = primary.copy(alpha = 0.22f),
-                                radius = maxR * 0.55f,
+                                color = ringColor.copy(alpha = alpha),
+                                radius = r,
                                 center = center,
-                                style = Stroke(width = 1.5.dp.toPx())
-                            )
-                            drawCircle(
-                                color = primary.copy(alpha = 0.14f),
-                                radius = maxR * 0.85f,
-                                center = center,
-                                style = Stroke(width = 1.5.dp.toPx())
+                                style = Stroke(width = 2.dp.toPx())
                             )
                         }
-                    }
-                    is DiscoveryUiState.Error -> {
+                    } else {
                         drawCircle(
-                            color = muted.copy(alpha = 0.18f),
-                            radius = maxR * 0.65f,
+                            color = primary.copy(alpha = 0.22f * scanEnergy),
+                            radius = maxR * 0.55f,
+                            center = center,
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                        drawCircle(
+                            color = primary.copy(alpha = 0.14f * scanEnergy),
+                            radius = maxR * 0.85f,
                             center = center,
                             style = Stroke(width = 1.5.dp.toPx())
                         )
                     }
+                }
+
+                if (effectiveState is DiscoveryUiState.Error) {
+                    drawCircle(
+                        color = muted.copy(alpha = 0.18f),
+                        radius = maxR * 0.65f,
+                        center = center,
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
                 }
             }
 
@@ -345,12 +381,18 @@ fun PondRadar(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
             ) {
-                Text(
-                    text = caption,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                AnimatedContent(
+                    targetState = caption,
+                    transitionSpec = { fadeIn(motion.fastEffects) togetherWith fadeOut(motion.fastEffects) },
+                    label = "pondCaption"
+                ) { labelText ->
+                    Text(
+                        text = labelText,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

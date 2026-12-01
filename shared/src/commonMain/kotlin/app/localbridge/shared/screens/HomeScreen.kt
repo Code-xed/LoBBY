@@ -106,10 +106,10 @@ fun HomeScreen(
     var browserExpanded by remember { mutableStateOf(false) }
 
     val discoveryState = remember(running, nearbyDevices.size) {
-        if (running || nearbyDevices.isNotEmpty()) {
+        if (running) {
             DiscoveryUiState.Scanning(nearbyDevices.size)
         } else {
-            DiscoveryUiState.Scanning(0)
+            DiscoveryUiState.Off
         }
     }
 
@@ -282,7 +282,7 @@ fun HomeScreen(
         PondRadar(
             localDeviceName = localDeviceName,
             discoveryState = discoveryState,
-            devices = nearbyDevices,
+            devices = if (running) nearbyDevices else emptyList(),
             selectedDevice = selectedDevice,
             isTrustedDevice = isTrustedDevice,
             onSelectDevice = onSelectDevice,

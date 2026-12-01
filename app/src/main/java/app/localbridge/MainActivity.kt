@@ -268,7 +268,15 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 var folderDialog by remember { mutableStateOf(false) }
-                var browserFolder by remember { mutableStateOf(File(prefs.getString("file_root", "/storage/emulated/0") ?: "/storage/emulated/0")) }
+                var browserFolder by remember {
+                    val defaultDir = ConfigBackupStore.defaultShareFolder()
+                    val savedPath = prefs.getString("file_root", null)?.takeIf { it.isNotBlank() }
+                    val initial = savedPath?.let(::File) ?: defaultDir
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasAllFilesAccess() && initial.absolutePath == defaultDir.absolutePath) {
+                        ConfigBackupStore.ensureDefaultShareFolder()
+                    }
+                    mutableStateOf(initial)
+                }
                 var qrDialog by remember { mutableStateOf(false) }
                 var webviewDialog by remember { mutableStateOf(false) }
                 val webdavInterfaces = remember { WebdavInterfaces.loadInterfaces(this@MainActivity) }
@@ -342,8 +350,11 @@ class MainActivity : ComponentActivity() {
                         if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                             val grantedNow = hasAllFilesAccess()
                             allFilesGranted = grantedNow
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && grantedNow && !prefs.getBoolean("user_prefers_saf", false)) {
-                                if (!allFilesMode) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && grantedNow) {
+                                if (browserFolder.absolutePath == ConfigBackupStore.defaultShareFolder().absolutePath) {
+                                    ConfigBackupStore.ensureDefaultShareFolder()
+                                }
+                                if (!prefs.getBoolean("user_prefers_saf", false) && !allFilesMode) {
                                     allFilesMode = true
                                     prefs.edit().putBoolean("all_files_mode", true).apply()
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)

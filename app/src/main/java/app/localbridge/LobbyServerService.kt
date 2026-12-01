@@ -51,9 +51,15 @@ class LobbyServerService : Service() {
     private fun startLocalServer() {
         if (activeServer != null) return
         val prefs = getSharedPreferences("localbridge", MODE_PRIVATE)
-        val allFilesMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && prefs.getBoolean("all_files_mode", false)
+        val userPrefersSaf = prefs.getBoolean("user_prefers_saf", false)
+        val grantedNow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+        val allFilesMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            (prefs.getBoolean("all_files_mode", grantedNow) || (grantedNow && !userPrefersSaf))
         if (allFilesMode && !Environment.isExternalStorageManager()) throw IllegalStateException("All Files Access permission is missing")
-        val fileRoot = if (allFilesMode) File(prefs.getString("file_root", "/storage/emulated/0") ?: "/storage/emulated/0") else null
+        val fileRoot = if (allFilesMode) {
+            val saved = prefs.getString("file_root", null)?.takeIf { it.isNotBlank() }
+            if (saved != null) File(saved).also { if (!it.exists()) it.mkdirs() } else ConfigBackupStore.ensureDefaultShareFolder()
+        } else null
         if (fileRoot != null && (!fileRoot.exists() || !fileRoot.isDirectory)) throw IllegalStateException("Selected shared folder is unavailable")
         val sharedUri = if (allFilesMode) null else prefs.getString("shared_uri", null)?.let(Uri::parse)
         val websiteUri = prefs.getString("website_uri", null)?.let(Uri::parse)

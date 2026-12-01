@@ -77,6 +77,11 @@ enum class ProgressBarStyle(val title: String, val subtitle: String) {
     PULSE_TRACK("Pulse glow", "Track with active beacon")
 }
 
+enum class RadarStyle(val title: String, val subtitle: String) {
+    POND_RADAR("Pond Radar", "Expanding concentric water ripples"),
+    CIRCUIT_FLASH("Circuit Flash", "Animated PCB traces with glowing pulse nodes")
+}
+
 data class WebdavInterfaceInfo(
     val id: String,
     val name: String

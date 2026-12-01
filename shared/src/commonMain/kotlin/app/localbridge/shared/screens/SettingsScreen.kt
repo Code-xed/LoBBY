@@ -40,6 +40,7 @@ import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.PerformanceProfileSelector
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.ProgressStyleSelector
+import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.SectionLabel
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
@@ -154,7 +155,9 @@ fun SettingsScreen(
     webdavServeFolderDisplay: String = "Same as receiving folder",
     hasCustomWebdavServeFolder: Boolean = false,
     onChooseWebdavServeFolder: () -> Unit = {},
-    onResetWebdavServeFolder: () -> Unit = {}
+    onResetWebdavServeFolder: () -> Unit = {},
+    radarStyle: RadarStyle = RadarStyle.POND_RADAR,
+    onSelectRadarStyle: (RadarStyle) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -306,6 +309,18 @@ fun SettingsScreen(
                                 subtitle = mode.subtitle,
                                 selected = animationMode == mode,
                                 onClick = { onSelectAnimationMode(mode) }
+                            )
+                        }
+                    }
+                }
+                LobbySection(title = "Home radar style", accent = Color(0xFF5B7CFA)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RadarStyle.values().forEach { style ->
+                            SettingsSelectable(
+                                title = style.title,
+                                subtitle = style.subtitle,
+                                selected = radarStyle == style,
+                                onClick = { onSelectRadarStyle(style) }
                             )
                         }
                     }

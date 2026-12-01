@@ -227,6 +227,12 @@ class MainActivity : ComponentActivity() {
                         ProgressBarStyle.values().firstOrNull { it.name == saved } ?: ProgressBarStyle.WORMY_LINE
                     )
                 }
+                var radarStyle by remember {
+                    val saved = prefs.getString("radar_style", RadarStyle.POND_RADAR.name)
+                    mutableStateOf(
+                        RadarStyle.values().firstOrNull { it.name == saved } ?: RadarStyle.POND_RADAR
+                    )
+                }
                 var benchmarkStatus by remember { mutableStateOf("No benchmark run yet") }
                 var benchmarkRunning by remember { mutableStateOf(false) }
                 var benchmarkOperation by remember { mutableStateOf<TransferOperation?>(null) }
@@ -547,7 +553,8 @@ class MainActivity : ComponentActivity() {
                                 formatTimestamp = { timestamp ->
                                     java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault())
                                         .format(java.util.Date(timestamp))
-                                }
+                                },
+                                radarStyle = radarStyle
                             )
                         }
 
@@ -912,6 +919,12 @@ class MainActivity : ComponentActivity() {
                                     }
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)
                                     status = "WebDAV folder reset to receiving folder"
+                                },
+                                radarStyle = radarStyle,
+                                onSelectRadarStyle = { style ->
+                                    radarStyle = style
+                                    prefs.edit().putString("radar_style", style.name).apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
                                 }
                             )
                         }

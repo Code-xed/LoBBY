@@ -41,6 +41,7 @@ import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.ManropeFamily
 import app.localbridge.shared.ProgressBarStyle
+import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.SectionLabel
 import app.localbridge.shared.SettingsAccordion
 import app.localbridge.shared.StatusPill
@@ -60,6 +61,7 @@ import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.formatDuration
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.formatSpeed
+import app.localbridge.shared.home.CircuitFlashRadar
 import app.localbridge.shared.home.DiscoveryUiState
 import app.localbridge.shared.home.PondRadar
 import com.adamglin.PhosphorIcons
@@ -99,7 +101,8 @@ fun HomeScreen(
     onOpenHistory: () -> Unit,
     localDeviceName: String = "This device",
     selectedDevice: DiscoveredDevice? = null,
-    formatTimestamp: (Long) -> String = { "" }
+    formatTimestamp: (Long) -> String = { "" },
+    radarStyle: RadarStyle = RadarStyle.POND_RADAR
 ) {
     val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
@@ -279,15 +282,27 @@ fun HomeScreen(
                 Text(if (nearbyDevices.isEmpty()) "List view" else "List (${nearbyDevices.size})")
             }
         }
-        PondRadar(
-            localDeviceName = localDeviceName,
-            discoveryState = discoveryState,
-            devices = if (running) nearbyDevices else emptyList(),
-            selectedDevice = selectedDevice,
-            isTrustedDevice = isTrustedDevice,
-            onSelectDevice = onSelectDevice,
-            onOpenOverflowSheet = { showDeviceListSheet = true }
-        )
+        if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+            CircuitFlashRadar(
+                localDeviceName = localDeviceName,
+                discoveryState = discoveryState,
+                devices = if (running) nearbyDevices else emptyList(),
+                selectedDevice = selectedDevice,
+                isTrustedDevice = isTrustedDevice,
+                onSelectDevice = onSelectDevice,
+                onOpenOverflowSheet = { showDeviceListSheet = true }
+            )
+        } else {
+            PondRadar(
+                localDeviceName = localDeviceName,
+                discoveryState = discoveryState,
+                devices = if (running) nearbyDevices else emptyList(),
+                selectedDevice = selectedDevice,
+                isTrustedDevice = isTrustedDevice,
+                onSelectDevice = onSelectDevice,
+                onOpenOverflowSheet = { showDeviceListSheet = true }
+            )
+        }
     }
 
     // Primary actions row: equal 56 dp height, consistent pill proportions & tactile feedback

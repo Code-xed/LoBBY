@@ -253,10 +253,20 @@ class MainActivity : ComponentActivity() {
                 }
                 // All Files Access exists only on Android 11 (API 30) and newer.
                 // Older versions use the Storage Access Framework (SAF).
-                var allFilesMode by remember {
-                    mutableStateOf(Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && prefs.getBoolean("all_files_mode", false))
-                }
                 var allFilesGranted by remember { mutableStateOf(hasAllFilesAccess()) }
+                var allFilesMode by remember {
+                    val userPrefersSaf = prefs.getBoolean("user_prefers_saf", false)
+                    val grantedNow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && hasAllFilesAccess()
+                    val savedMode = if (prefs.contains("all_files_mode")) {
+                        prefs.getBoolean("all_files_mode", grantedNow)
+                    } else {
+                        grantedNow
+                    }
+                    mutableStateOf(
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                            (savedMode || (grantedNow && !userPrefersSaf))
+                    )
+                }
                 var folderDialog by remember { mutableStateOf(false) }
                 var browserFolder by remember { mutableStateOf(File(prefs.getString("file_root", "/storage/emulated/0") ?: "/storage/emulated/0")) }
                 var qrDialog by remember { mutableStateOf(false) }
@@ -330,7 +340,15 @@ class MainActivity : ComponentActivity() {
                     LobbyServerService.uiListener = { runOnUiThread { serverRevision++ } }
                     val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                         if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                            allFilesGranted = hasAllFilesAccess()
+                            val grantedNow = hasAllFilesAccess()
+                            allFilesGranted = grantedNow
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && grantedNow && !prefs.getBoolean("user_prefers_saf", false)) {
+                                if (!allFilesMode) {
+                                    allFilesMode = true
+                                    prefs.edit().putBoolean("all_files_mode", true).apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                }
+                            }
                             if (evaluateStoragePrompt()) {
                                 storagePermissionDialog = true
                             }
@@ -760,7 +778,22 @@ class MainActivity : ComponentActivity() {
                                 selectedWebdavInterface = selectedWebdavInterface,
                                 onToggleAllFilesMode = { enabled ->
                                     allFilesMode = enabled
-                                    prefs.edit().putBoolean("all_files_mode", enabled).apply()
+                                    prefs.edit()
+                                        .putBoolean("all_files_mode", enabled)
+                                        .putBoolean("user_prefers_saf", !enabled)
+                                        .apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                    if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasAllFilesAccess()) {
+                                        try {
+                                            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                                        } catch (_: Exception) {
+                                            try {
+                                                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                            } catch (_: Exception) {
+                                                status = "All Files Access settings are unavailable. Use SAF instead."
+                                            }
+                                        }
+                                    }
                                 },
                                 onManageAllFiles = {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !hasAllFilesAccess()) {
@@ -799,14 +832,17 @@ class MainActivity : ComponentActivity() {
                                 onSelectThemeMode = { mode ->
                                     themeMode = mode
                                     prefs.edit().putString("theme_mode", mode.name).apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
                                 },
                                 onToggleDynamicColor = { enabled ->
                                     dynamicColor = enabled
                                     prefs.edit().putBoolean("dynamic_color", enabled).apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
                                 },
                                 onSelectAnimationMode = { mode ->
                                     animationMode = mode
                                     prefs.edit().putString("animation_mode", mode.name).apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
                                 },
                                 onUpdateFeedbackSettings = { updated ->
                                     feedbackSettings = updated
@@ -815,6 +851,7 @@ class MainActivity : ComponentActivity() {
                                         .putFloat("sound_volume", updated.soundVolume)
                                         .putBoolean("haptic_enabled", updated.hapticEnabled)
                                         .apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
                                 },
                                 selectedCategory = (activeRoute as? LobbyRoute.SettingsCategory)?.id,
                                 onSelectCategory = { cat ->

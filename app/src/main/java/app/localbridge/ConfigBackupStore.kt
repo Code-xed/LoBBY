@@ -1,6 +1,7 @@
 package app.localbridge
 
 import android.content.Context
+import android.os.Environment
 import org.json.JSONObject
 import java.io.File
 
@@ -14,6 +15,19 @@ object ConfigBackupStore {
     private const val PREFS_MAIN = "localbridge"
     private const val PREFS_SECURITY = "lobby_security"
     private const val PREFS_PERF = "lobby_performance"
+
+    fun defaultShareFolder(): File {
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        return File(downloads, "LobbyShare")
+    }
+
+    fun ensureDefaultShareFolder(): File {
+        val dir = defaultShareFolder()
+        if (!dir.exists()) {
+            runCatching { dir.mkdirs() }
+        }
+        return dir
+    }
 
     @Synchronized
     fun saveSnapshot(context: Context) {
@@ -33,6 +47,7 @@ object ConfigBackupStore {
             .put("progress_bar_style", main.getString("progress_bar_style", null))
             .put("share_path", main.getString("share_path", "/files"))
             .put("all_files_mode", main.getBoolean("all_files_mode", false))
+            .put("user_prefers_saf", main.getBoolean("user_prefers_saf", false))
             .put("file_root", main.getString("file_root", null))
             .put("shared_uri", main.getString("shared_uri", null))
             .put("website_uri", main.getString("website_uri", null))
@@ -90,6 +105,7 @@ object ConfigBackupStore {
         restoreString("progress_bar_style")
         restoreString("share_path")
         restoreBool("all_files_mode")
+        restoreBool("user_prefers_saf")
         restoreString("file_root")
         restoreString("shared_uri")
         restoreString("website_uri")

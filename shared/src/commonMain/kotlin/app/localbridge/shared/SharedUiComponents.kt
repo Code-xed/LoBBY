@@ -99,15 +99,15 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.Regular
-import com.adamglin.phosphoricons.bold.ArrowsDownUp
 import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.CaretDown
+import com.adamglin.phosphoricons.bold.PaperPlaneTilt
 import com.adamglin.phosphoricons.fill.Gear
 import com.adamglin.phosphoricons.fill.House
 import com.adamglin.phosphoricons.fill.ShieldCheck
-import com.adamglin.phosphoricons.regular.ArrowsDownUp
 import com.adamglin.phosphoricons.regular.Gear
 import com.adamglin.phosphoricons.regular.House
+import com.adamglin.phosphoricons.regular.PaperPlaneTilt
 import org.jetbrains.compose.resources.Font
 import kotlin.math.PI
 import kotlin.math.abs
@@ -694,7 +694,7 @@ fun ExpressiveNavBar(
     val feedback = LocalFeedback.current
     val items = listOf(
         NavTab("home", "Home", "Home", PhosphorIcons.Regular.House, PhosphorIcons.Fill.House),
-        NavTab("send", null, "Transfer and Files", PhosphorIcons.Regular.ArrowsDownUp, PhosphorIcons.Bold.ArrowsDownUp),
+        NavTab("send", null, "Transfer and Files", PhosphorIcons.Regular.PaperPlaneTilt, PhosphorIcons.Bold.PaperPlaneTilt),
         NavTab("settings", "Settings", "Settings", PhosphorIcons.Regular.Gear, PhosphorIcons.Fill.Gear)
     )
     val spec = LocalLobbyThemeSpec.current

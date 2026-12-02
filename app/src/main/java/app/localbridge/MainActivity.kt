@@ -568,6 +568,29 @@ class MainActivity : ComponentActivity() {
                     }
                     val activeScrollState = scrollPositions.getOrPut(scrollKey) { androidx.compose.foundation.ScrollState(0) }
                     if (currentPage == "home" || currentPage == "settings" || currentPage == "send") {
+                    val beginDevicePairing: (DiscoveredDevice) -> Unit = { selectedPeer ->
+                        pairingInProgress = true
+                        pairingSucceeded = false
+                        pairingCode = null
+                        pairingStatus = "Waiting for the receiving device to display and approve the same verification code…"
+                        pairingOperation = NativeTransferClient(this@MainActivity).beginPairing(
+                            selectedPeer,
+                            onCode = { code, name, remoteId -> runOnUiThread {
+                                pairingCode = code
+                                pairingDeviceName = name
+                                selectedDevice = selectedPeer.copy(deviceId = remoteId)
+                                nearbyDevices = nearbyDevices.map { if (it.baseUrl == selectedPeer.baseUrl) it.copy(deviceId = remoteId) else it }
+                            } },
+                            onFinished = { success, message -> runOnUiThread {
+                                pairingInProgress = false
+                                pairingSucceeded = success
+                                pairingStatus = message
+                                if (success) serverRevision++ else pairingCode = null
+                                transferStatus = message
+                            } }
+                        )
+                        activePairingOperation = pairingOperation
+                    }
                     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(activeScrollState).padding(horizontal = 12.dp).padding(top = 18.dp, bottom = 136.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         if (currentPage == "home") {
                             HomeScreen(
@@ -650,7 +673,6 @@ class MainActivity : ComponentActivity() {
                                         status = "Server stopped"
                                     }
                                 },
-                                onOpenSend = { navigator.switchTab(LobbyRoute.Send) },
                                 onSelectDevice = { device ->
                                     if (device.host.startsWith("p2p://")) {
                                         status = "Connecting Wi-Fi Direct to ${device.name}…"
@@ -689,7 +711,9 @@ class MainActivity : ComponentActivity() {
                                     setWebdavEnabled(true)
                                     qrDialog = true
                                 },
-                                brandConfig = brandConfig
+                                brandConfig = brandConfig,
+                                pairingInProgress = pairingInProgress,
+                                onPairDevice = beginDevicePairing
                             )
                         }
 
@@ -750,29 +774,7 @@ class MainActivity : ComponentActivity() {
                                     selectedDevice = device
                                     transferStatus = "Ready to send to ${device.name.removePrefix("LoBBY-")}"
                                 },
-                                onPairDevice = { selectedPeer ->
-                                    pairingInProgress = true
-                                    pairingSucceeded = false
-                                    pairingCode = null
-                                    pairingStatus = "Waiting for the receiving device to display and approve the same verification code…"
-                                    pairingOperation = NativeTransferClient(this@MainActivity).beginPairing(
-                                        selectedPeer,
-                                        onCode = { code, name, remoteId -> runOnUiThread {
-                                            pairingCode = code
-                                            pairingDeviceName = name
-                                            selectedDevice = selectedPeer.copy(deviceId = remoteId)
-                                            nearbyDevices = nearbyDevices.map { if (it.baseUrl == selectedPeer.baseUrl) it.copy(deviceId = remoteId) else it }
-                                        } },
-                                        onFinished = { success, message -> runOnUiThread {
-                                            pairingInProgress = false
-                                            pairingSucceeded = success
-                                            pairingStatus = message
-                                            if (success) serverRevision++ else pairingCode = null
-                                            transferStatus = message
-                                        } }
-                                    )
-                                    activePairingOperation = pairingOperation
-                                },
+                                onPairDevice = beginDevicePairing,
                                 onStartTransfer = { target ->
                                     sending = true
                                     transferProgress = null

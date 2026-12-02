@@ -1,7 +1,20 @@
 package app.localbridge.shared.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +46,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +73,7 @@ import app.localbridge.shared.WifiLinkNegotiation
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyGroupItem
+import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
 import app.localbridge.shared.components.LobbySwitch
@@ -86,10 +104,10 @@ import com.adamglin.phosphoricons.bold.ArrowRight
 import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.Copy
 import com.adamglin.phosphoricons.bold.PaperPlaneTilt
+import com.adamglin.phosphoricons.bold.Power
 import com.adamglin.phosphoricons.bold.QrCode
 import com.adamglin.phosphoricons.bold.Tray
-import com.adamglin.phosphoricons.fill.Play
-import com.adamglin.phosphoricons.fill.Stop
+import com.adamglin.phosphoricons.fill.ShieldCheck
 
 /**
  * Discovery-centered Home screen (S1 / S2) powered by [PondRadar] and grouped sections.
@@ -112,7 +130,6 @@ fun HomeScreen(
     onShowQr: () -> Unit,
     onCopyUrl: (String) -> Unit,
     onToggleServer: () -> Unit,
-    onOpenSend: () -> Unit,
     onSelectDevice: (DiscoveredDevice) -> Unit,
     onOpenHistory: () -> Unit,
     localDeviceName: String = "This device",
@@ -128,10 +145,13 @@ fun HomeScreen(
     webdavEnabled: Boolean = false,
     onToggleWebdav: (Boolean) -> Unit = {},
     onUseWebdavFallback: () -> Unit = {},
-    brandConfig: LobbyBrandConfig = LobbyBrandConfig()
+    brandConfig: LobbyBrandConfig = LobbyBrandConfig(),
+    pairingInProgress: Boolean = false,
+    onPairDevice: (DiscoveredDevice) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
+    var activePeerSheetDevice by remember { mutableStateOf<DiscoveredDevice?>(null) }
 
     val discoveryState = remember(running, nearbyDevices.size) {
         if (running) {
@@ -372,7 +392,7 @@ fun HomeScreen(
                 devices = if (running) nearbyDevices else emptyList(),
                 selectedDevice = selectedDevice,
                 isTrustedDevice = isTrustedDevice,
-                onSelectDevice = onSelectDevice,
+                onSelectDevice = { activePeerSheetDevice = it },
                 onOpenOverflowSheet = { showDeviceListSheet = true },
                 settings = circuitFlashSettings
             )
@@ -383,7 +403,7 @@ fun HomeScreen(
                 devices = if (running) nearbyDevices else emptyList(),
                 selectedDevice = selectedDevice,
                 isTrustedDevice = isTrustedDevice,
-                onSelectDevice = onSelectDevice,
+                onSelectDevice = { activePeerSheetDevice = it },
                 onOpenOverflowSheet = { showDeviceListSheet = true }
             )
         }
@@ -409,78 +429,18 @@ fun HomeScreen(
         )
     }
 
-    // Primary actions row: equal 56 dp height, consistent pill proportions & tactile feedback
-    Row(
-        Modifier
+    // Bespoke Turn on / Live LoBBY power hero control
+    LobbyPowerHeroControl(
+        running = running,
+        url = url,
+        onClick = {
+            feedback.playHaptic(HapticEvent.MEDIUM)
+            onToggleServer()
+        },
+        modifier = Modifier
             .fillMaxWidth()
-            .lobbyReveal(2, key = "homeActions"),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Surface(
-            modifier = Modifier
-                .weight(1f)
-                .height(56.dp)
-                .lobbyPressable(shape = CircleShape) {
-                    feedback.playHaptic(HapticEvent.MEDIUM)
-                    onToggleServer()
-                },
-            shape = CircleShape,
-            color = if (running) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primary
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = if (running) PhosphorIcons.Fill.Stop else PhosphorIcons.Fill.Play,
-                    contentDescription = null,
-                    tint = if (running) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (running) "Turn off" else "Turn on",
-                    color = if (running) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimary,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Surface(
-            modifier = Modifier
-                .weight(1f)
-                .height(56.dp)
-                .lobbyPressable(shape = CircleShape) {
-                    onOpenSend()
-                },
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = PhosphorIcons.Bold.PaperPlaneTilt,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Send files",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
+            .lobbyReveal(2, key = "homeActions")
+    )
 
     // Recent strip (last 3 entries + See all)
     Column(
@@ -678,7 +638,7 @@ fun HomeScreen(
                             selected = selectedDevice?.baseUrl == device.baseUrl,
                             onClick = {
                                 closeSheet()
-                                onSelectDevice(device)
+                                activePeerSheetDevice = device
                             }
                         ) {
                             Row(
@@ -706,7 +666,7 @@ fun HomeScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Text("Send", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Text(if (trusted) "Send" else "Options", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     Icon(
                                         imageVector = PhosphorIcons.Bold.ArrowRight,
                                         contentDescription = null,
@@ -721,7 +681,312 @@ fun HomeScreen(
             }
         }
     }
+
+    activePeerSheetDevice?.let { peer ->
+        val trusted = isTrustedDevice(peer)
+        val isWifiDirectPending = peer.host.startsWith("p2p://")
+        LobbySheet(onDismissRequest = { activePeerSheetDevice = null }) {
+            val closeSheet = LocalSheetClose.current
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                DeviceAvatarV2(
+                    name = peer.name,
+                    trusted = trusted,
+                    platform = peer.platform,
+                    size = 56.dp,
+                    state = if (trusted) AvatarState.Trusted else AvatarState.Idle
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        peer.name.removePrefix("LoBBY-"),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        if (isWifiDirectPending) "Wi-Fi Direct peer · ${peer.platform.label}"
+                        else "${peer.platform.label} · ${peer.host}:${peer.port}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = JetBrainsMonoFamily(),
+                        fontSize = 12.sp
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = if (trusted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = if (trusted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                ) {
+                    Text(
+                        text = if (trusted) "Paired" else "Unpaired",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+
+            if (isWifiDirectPending) {
+                LobbyPrimaryButton(
+                    text = "Connect Wi-Fi Direct",
+                    icon = PhosphorIcons.Bold.Broadcast,
+                    onClick = {
+                        closeSheet()
+                        onSelectDevice(peer)
+                    }
+                )
+            } else {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!trusted) {
+                        OutlinedButton(
+                            onClick = {
+                                feedback.selection()
+                                closeSheet()
+                                onPairDevice(peer)
+                            },
+                            enabled = !pairingInProgress,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Icon(PhosphorIcons.Fill.ShieldCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (pairingInProgress) "Pairing…" else "Pair device",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    LobbyPrimaryButton(
+                        text = "Send files",
+                        icon = PhosphorIcons.Bold.PaperPlaneTilt,
+                        onClick = {
+                            closeSheet()
+                            onSelectDevice(peer)
+                        }
+                    )
+                }
+            }
+        }
     }
+    }
+    }
+}
+
+@Composable
+private fun LobbyPowerHeroControl(
+    running: Boolean,
+    url: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val spec = LocalLobbyThemeSpec.current
+    val shapeRadius by animateDpAsState(
+        targetValue = when {
+            spec.isGlass -> 22.dp
+            running -> 28.dp
+            else -> 22.dp
+        },
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "powerRadius"
+    )
+    val cardShape = RoundedCornerShape(shapeRadius)
+    val baseColor by animateColorAsState(
+        targetValue = if (running) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primary,
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "powerBg"
+    )
+    val fgColor by animateColorAsState(
+        targetValue = if (running) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimary,
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
+        label = "powerFg"
+    )
+    val accentGlow = if (running) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onPrimary
+    val iconScale by animateFloatAsState(
+        targetValue = if (running) 1.08f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "powerIconScale"
+    )
+
+    val inf = rememberInfiniteTransition(label = "powerHero")
+    val pulse by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "powerRing"
+    )
+    val shimmer by inf.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "powerShimmer"
+    )
+
+    Surface(
+        modifier = modifier
+            .height(74.dp)
+            .lobbyPressable(shape = cardShape, onClick = onClick)
+            .let {
+                if (spec.isGlass) {
+                    it.lobbyGlassSurface(
+                        shape = cardShape,
+                        spec = spec,
+                        baseColor = baseColor,
+                        fillAlpha = if (running) 0.78f else 0.88f
+                    )
+                } else it
+            },
+        shape = cardShape,
+        color = if (spec.isGlass) Color.Transparent else baseColor,
+        contentColor = fgColor,
+        border = if (!spec.isGlass && running) BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)) else null
+    ) {
+        Box(Modifier.clip(cardShape)) {
+            Canvas(Modifier.matchParentSize()) {
+                if (running) {
+                    val beamX = size.width * shimmer
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                accentGlow.copy(alpha = 0.14f),
+                                Color.Transparent
+                            ),
+                            startX = beamX - size.width * 0.28f,
+                            endX = beamX + size.width * 0.28f
+                        )
+                    )
+                } else {
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.14f),
+                                Color.Transparent
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(size.width * 0.65f, size.height)
+                        )
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                    if (running) {
+                        Canvas(Modifier.matchParentSize()) {
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            drawCircle(
+                                color = accentGlow.copy(alpha = (1f - pulse) * 0.42f),
+                                radius = size.minDimension * (0.28f + 0.24f * pulse),
+                                center = center
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (running) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.24f) else fgColor.copy(alpha = 0.18f),
+                        contentColor = fgColor,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (running) PhosphorIcons.Bold.Broadcast else PhosphorIcons.Bold.Power,
+                                contentDescription = null,
+                                tint = fgColor,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (running) "LoBBY is Live" else "Turn on LoBBY",
+                        color = fgColor,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = when {
+                            running && url != null -> "$url · Tap to stop"
+                            running -> "Discoverable nearby · Tap to stop"
+                            else -> "Broadcast availability & receive files"
+                        },
+                        color = fgColor.copy(alpha = 0.80f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = if (running) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f) else fgColor.copy(alpha = 0.18f),
+                    contentColor = fgColor
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (running) {
+                            Box(
+                                Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.tertiary)
+                            )
+                            Text(
+                                text = "STOP",
+                                color = fgColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp
+                            )
+                        } else {
+                            Text(
+                                text = "GO",
+                                color = fgColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp
+                            )
+                            Icon(
+                                imageVector = PhosphorIcons.Bold.ArrowRight,
+                                contentDescription = null,
+                                tint = fgColor,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -34,6 +34,9 @@ fun LobbySection(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val spec = LocalLobbyThemeSpec.current
+    val sectionShape = RoundedCornerShape(if (spec.isGlass) 22.dp else 28.dp)
+    val baseBg = MaterialTheme.colorScheme.surfaceContainer
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!title.isNullOrBlank()) {
             Text(
@@ -47,8 +50,9 @@ fun LobbySection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp)),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .clip(sectionShape)
+                .let { if (spec.isGlass) it.lobbyGlassSurface(sectionShape, spec, baseBg) else it },
+            verticalArrangement = Arrangement.spacedBy(if (spec.isGlass) 1.dp else 2.dp),
             content = content
         )
     }
@@ -108,9 +112,13 @@ fun LobbyGroupItem(
     }
 
     Surface(
-        modifier = if (spec.isGlass) interactiveModifier.lobbyGlassSurface(shape, spec, bg) else interactiveModifier,
+        modifier = interactiveModifier,
         shape = shape,
-        color = if (spec.isGlass) Color.Transparent else bg
+        color = if (spec.isGlass) {
+            if (selected) bg.copy(alpha = 0.72f) else Color.Transparent
+        } else {
+            bg
+        }
     ) {
         content()
     }

@@ -153,15 +153,15 @@ object LobbyThemeRegistry {
                 pack = pack,
                 isDark = true,
                 isGlass = true,
-                cardFillAlpha = 0.48f,
-                elevatedFillAlpha = 0.62f,
-                dockFillAlpha = 0.56f,
-                sheetFillAlpha = 0.80f,
-                specularBorderTop = Color.White.copy(alpha = 0.28f),
-                specularBorderBottom = Color.White.copy(alpha = 0.05f),
-                specularWashTop = Color.White.copy(alpha = 0.11f),
-                specularWashBottom = Color.White.copy(alpha = 0.01f),
-                glassStrokeWidthDp = 0.85f,
+                cardFillAlpha = 0.72f,
+                elevatedFillAlpha = 0.80f,
+                dockFillAlpha = 0.78f,
+                sheetFillAlpha = 0.90f,
+                specularBorderTop = Color.White.copy(alpha = 0.14f),
+                specularBorderBottom = Color.White.copy(alpha = 0.04f),
+                specularWashTop = Color.White.copy(alpha = 0.03f),
+                specularWashBottom = Color.Transparent,
+                glassStrokeWidthDp = 0.6f,
                 useCupertinoSpinner = true,
                 useCupertinoProgress = true
             )
@@ -170,15 +170,15 @@ object LobbyThemeRegistry {
                 pack = pack,
                 isDark = false,
                 isGlass = true,
-                cardFillAlpha = 0.62f,
-                elevatedFillAlpha = 0.76f,
-                dockFillAlpha = 0.68f,
-                sheetFillAlpha = 0.88f,
-                specularBorderTop = Color.White.copy(alpha = 0.85f),
-                specularBorderBottom = Color(0xFF94A3B8).copy(alpha = 0.20f),
-                specularWashTop = Color.White.copy(alpha = 0.50f),
-                specularWashBottom = Color.White.copy(alpha = 0.14f),
-                glassStrokeWidthDp = 0.9f,
+                cardFillAlpha = 0.76f,
+                elevatedFillAlpha = 0.84f,
+                dockFillAlpha = 0.82f,
+                sheetFillAlpha = 0.92f,
+                specularBorderTop = Color.White.copy(alpha = 0.90f),
+                specularBorderBottom = Color(0xFF94A3B8).copy(alpha = 0.14f),
+                specularWashTop = Color.White.copy(alpha = 0.18f),
+                specularWashBottom = Color.Transparent,
+                glassStrokeWidthDp = 0.7f,
                 useCupertinoSpinner = true,
                 useCupertinoProgress = true
             )
@@ -241,38 +241,26 @@ fun LobbyThemeBackdrop(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            primary.copy(alpha = if (spec.isDark) 0.24f else 0.18f),
+                            primary.copy(alpha = if (spec.isDark) 0.11f else 0.09f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.16f, h * 0.12f),
-                        radius = size.maxDimension * 0.52f
+                        center = Offset(w * 0.20f, h * 0.14f),
+                        radius = size.maxDimension * 0.58f
                     ),
-                    radius = size.maxDimension * 0.52f,
-                    center = Offset(w * 0.16f, h * 0.12f)
+                    radius = size.maxDimension * 0.58f,
+                    center = Offset(w * 0.20f, h * 0.14f)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            secondary.copy(alpha = if (spec.isDark) 0.20f else 0.16f),
+                            secondary.copy(alpha = if (spec.isDark) 0.08f else 0.07f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.88f, h * 0.34f),
-                        radius = size.maxDimension * 0.46f
+                        center = Offset(w * 0.85f, h * 0.78f),
+                        radius = size.maxDimension * 0.55f
                     ),
-                    radius = size.maxDimension * 0.46f,
-                    center = Offset(w * 0.88f, h * 0.34f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            tertiary.copy(alpha = if (spec.isDark) 0.16f else 0.13f),
-                            Color.Transparent
-                        ),
-                        center = Offset(w * 0.32f, h * 0.86f),
-                        radius = size.maxDimension * 0.48f
-                    ),
-                    radius = size.maxDimension * 0.48f,
-                    center = Offset(w * 0.32f, h * 0.86f)
+                    radius = size.maxDimension * 0.55f,
+                    center = Offset(w * 0.85f, h * 0.78f)
                 )
             }
         }

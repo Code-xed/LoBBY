@@ -368,28 +368,18 @@ fun ExpressiveProgressBar(
     )
     if (spec.useCupertinoProgress && style == ProgressBarStyle.SMOOTH_PILL) {
         val primary = colorOverride ?: MaterialTheme.colorScheme.primary
-        val accent = MaterialTheme.colorScheme.secondary
-        val track = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (spec.isDark) 0.48f else 0.72f)
+        val track = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (spec.isDark) 0.45f else 0.70f)
         Canvas(modifier.fillMaxWidth().height(8.dp)) {
             val midY = size.height / 2f
-            val stroke = 5.dp.toPx()
+            val stroke = 6.dp.toPx()
             drawLine(track, Offset(0f, midY), Offset(size.width, midY), stroke, StrokeCap.Round)
             val fillX = size.width * animatedProgress
             if (fillX > 2f) {
                 drawLine(
-                    brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                        colors = listOf(primary, accent)
-                    ),
+                    color = primary,
                     start = Offset(0f, midY),
                     end = Offset(fillX, midY),
                     strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color = Color.White.copy(alpha = 0.36f),
-                    start = Offset(1.dp.toPx(), midY - stroke * 0.22f),
-                    end = Offset((fillX - 1.dp.toPx()).coerceAtLeast(1.dp.toPx()), midY - stroke * 0.22f),
-                    strokeWidth = 1.dp.toPx(),
                     cap = StrokeCap.Round
                 )
             }

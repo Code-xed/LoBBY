@@ -947,9 +947,9 @@ class MainActivity : ComponentActivity() {
                                         .apply()
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)
                                 },
-                                storageSpaceInfo = remember(allFilesMode, fileRoot.absolutePath) {
+                                storageSpaceInfo = remember(allFilesMode, browserFolder.absolutePath) {
                                     runCatching {
-                                        val target = if (allFilesMode) fileRoot else ConfigBackupStore.defaultShareFolder()
+                                        val target = if (allFilesMode) browserFolder else ConfigBackupStore.defaultShareFolder()
                                         val stat = android.os.StatFs(target.absolutePath)
                                         StorageSpaceInfo(
                                             freeBytes = stat.availableBytes,
@@ -958,16 +958,27 @@ class MainActivity : ComponentActivity() {
                                     }.getOrNull()
                                 },
                                 onToggleServer = {
-                                    if (running) {
-                                        LobbyServerService.stop(this@MainActivity)
+                                    if (!running) try {
+                                        if (allFilesMode && !allFilesGranted) throw IllegalStateException("Grant All Files Access before starting")
+                                        if (allFilesMode && (!browserFolder.exists() || !browserFolder.isDirectory)) throw IllegalStateException("Selected folder is unavailable")
+                                        prefs.edit().putString("share_path", sharePath)
+                                            .putString("shared_uri", shareUri?.toString())
+                                            .putString("website_uri", siteUri?.toString())
+                                            .putBoolean("all_files_mode", allFilesMode)
+                                            .putString("file_root", browserFolder.absolutePath)
+                                            .apply()
+                                        val serviceIntent = Intent(this@MainActivity, LobbyServerService::class.java)
+                                        androidx.core.content.ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
+                                        url = lanIp()?.let { "http://$it:8765" }
+                                        running = true
+                                        status = "Starting LoBBY receiving service…"
+                                    } catch (e: Exception) {
+                                        status = "Start failed: ${e.message}"
+                                    } else {
+                                        stopService(Intent(this@MainActivity, LobbyServerService::class.java))
                                         running = false
                                         url = null
-                                        status = "Stopped"
-                                    } else if (evaluateStoragePrompt(forceOnReset = true)) {
-                                        val startedUrl = LobbyServerService.start(this@MainActivity)
-                                        running = startedUrl != null
-                                        url = startedUrl
-                                        status = if (startedUrl != null) "Live on local Wi-Fi" else "Failed to start server"
+                                        status = "Server stopped"
                                     }
                                 },
                                 onResetAppearanceAndFeedback = {

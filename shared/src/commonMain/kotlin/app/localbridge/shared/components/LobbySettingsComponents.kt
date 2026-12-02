@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -402,10 +403,10 @@ fun SettingsHubTile(
         shape = shape,
         color = pair.container
     ) {
-        Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxSize()) {
             Canvas(
                 Modifier
-                    .size(120.dp)
+                    .size(116.dp)
                     .align(Alignment.BottomEnd)
             ) {
                 val center = Offset(size.width * 0.85f, size.height * 0.85f)
@@ -417,25 +418,47 @@ fun SettingsHubTile(
                 }
             }
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TonalIconChip(icon = icon, accent = accent, sizeDp = 44)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TonalIconChip(icon = icon, accent = accent, sizeDp = 42)
                     if (!badgeText.isNullOrBlank()) {
                         Surface(shape = CircleShape, color = pair.content.copy(alpha = 0.14f)) {
                             Text(
                                 badgeText,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 color = pair.content,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
                     }
                 }
-                Text(title, style = MaterialTheme.typography.titleLarge, color = pair.content)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = pair.content.copy(alpha = 0.82f))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = pair.content,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = pair.content.copy(alpha = 0.80f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

@@ -1,15 +1,20 @@
 package app.localbridge.shared.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -31,8 +36,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -231,41 +238,45 @@ fun SettingsScreen(
                 )
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .lobbyReveal(3, key = "settingsHubGrid"),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                SettingsHubTile(
+            data class HubTileSpec(
+                val id: String,
+                val title: String,
+                val subtitle: String,
+                val icon: ImageVector,
+                val accent: Color,
+                val badge: String? = null
+            )
+            val hubTiles = listOf(
+                HubTileSpec(
+                    id = "appearance",
                     title = "Appearance",
-                    subtitle = "${themeMode.title} theme · ${radarStyle.title} · ${progressBarStyle.title}",
+                    subtitle = "${themeMode.title} · ${radarStyle.title}",
                     icon = PhosphorIcons.Bold.Image,
-                    accent = Color(0xFF5B7CFA),
-                    onClick = { onSelectCategory("appearance") }
-                )
-                SettingsHubTile(
+                    accent = Color(0xFF5B7CFA)
+                ),
+                HubTileSpec(
+                    id = "sounds",
                     title = "Sounds",
-                    subtitle = if (feedbackSettings.soundEnabled) "Enabled · ${(feedbackSettings.soundVolume * 100).toInt()}% volume" else "Muted",
+                    subtitle = if (feedbackSettings.soundEnabled) "${(feedbackSettings.soundVolume * 100).toInt()}% volume" else "Muted",
                     icon = PhosphorIcons.Bold.MusicNote,
-                    accent = Color(0xFF4CD4A9),
-                    onClick = { onSelectCategory("sounds") }
-                )
-                SettingsHubTile(
+                    accent = Color(0xFF4CD4A9)
+                ),
+                HubTileSpec(
+                    id = "haptics",
                     title = "Haptics",
-                    subtitle = if (feedbackSettings.hapticEnabled) "${feedbackSettings.hapticIntensity.title} intensity" else "Off",
+                    subtitle = if (feedbackSettings.hapticEnabled) "${feedbackSettings.hapticIntensity.title} pulse" else "Off",
                     icon = PhosphorIcons.Bold.Broadcast,
-                    accent = Color(0xFFFFB74D),
-                    onClick = { onSelectCategory("haptics") }
-                )
-                SettingsHubTile(
+                    accent = Color(0xFFFFB74D)
+                ),
+                HubTileSpec(
+                    id = "motion",
                     title = "Motion",
-                    subtitle = "${animationMode.title} animations",
+                    subtitle = "${animationMode.title} springs",
                     icon = PhosphorIcons.Bold.ArrowsDownUp,
-                    accent = Color(0xFF9C7CF4),
-                    onClick = { onSelectCategory("motion") }
-                )
-                SettingsHubTile(
+                    accent = Color(0xFF9C7CF4)
+                ),
+                HubTileSpec(
+                    id = "trust",
                     title = "Sharing",
                     subtitle = when {
                         receiveWithoutConfirmation -> "Auto-accept all"
@@ -274,97 +285,199 @@ fun SettingsScreen(
                     },
                     icon = PhosphorIcons.Fill.ShieldCheck,
                     accent = Color(0xFF5B7CFA),
-                    badgeText = "${trustedPeers.size} paired",
-                    onClick = { onSelectCategory("trust") }
-                )
-                SettingsHubTile(
+                    badge = "${trustedPeers.size}"
+                ),
+                HubTileSpec(
+                    id = "discovery",
                     title = "Discovery",
-                    subtitle = if (running) "Visible to nearby devices" else "Hidden until turned on",
+                    subtitle = if (running) "Visible nearby" else "Hidden",
                     icon = PhosphorIcons.Bold.Broadcast,
                     accent = Color(0xFF26A69A),
-                    badgeText = if (running) "Live" else "Off",
-                    onClick = { onSelectCategory("discovery") }
-                )
-                SettingsHubTile(
+                    badge = if (running) "Live" else "Off"
+                ),
+                HubTileSpec(
+                    id = "performance",
                     title = "Transfers",
-                    subtitle = "${performanceProfile.title} · ${performanceTuning.maxConnections} conn · ${performanceTuning.chunkSizeMiB} MiB",
+                    subtitle = "${performanceProfile.title} · ${performanceTuning.maxConnections} conn",
                     icon = PhosphorIcons.Bold.ArrowsDownUp,
-                    accent = Color(0xFF78909C),
-                    onClick = { onSelectCategory("performance") }
-                )
-                SettingsHubTile(
+                    accent = Color(0xFF78909C)
+                ),
+                HubTileSpec(
+                    id = "storage",
                     title = "Storage",
-                    subtitle = "${if (allFilesMode) "All Files" else "SAF"} · $sharePath · ${if (hasCustomSite) "Custom site" else "Built-in UI"}",
+                    subtitle = "${if (allFilesMode) "All Files" else "SAF"} · $sharePath",
                     icon = PhosphorIcons.Bold.Tray,
                     accent = Color(0xFF7C8CFF),
-                    badgeText = if (allFilesMode) "All Files" else "SAF",
-                    onClick = { onSelectCategory("storage") }
-                )
-                SettingsHubTile(
+                    badge = if (allFilesMode) "All" else "SAF"
+                ),
+                HubTileSpec(
+                    id = "about",
                     title = "About & help",
-                    subtitle = "Loopback self-test, troubleshooting, open-source licenses",
+                    subtitle = "Self-test, licenses & reset",
                     icon = PhosphorIcons.Fill.Gear,
-                    accent = Color(0xFF64B5F6),
-                    onClick = { onSelectCategory("about") }
+                    accent = Color(0xFF64B5F6)
                 )
+            )
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .lobbyReveal(3, key = "settingsHubGrid")
+            ) {
+                val cols = if (maxWidth >= 600.dp) 3 else 2
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    hubTiles.chunked(cols).forEach { rowTiles ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowTiles.forEach { tile ->
+                                SettingsHubTile(
+                                    title = tile.title,
+                                    subtitle = tile.subtitle,
+                                    icon = tile.icon,
+                                    accent = tile.accent,
+                                    badgeText = tile.badge,
+                                    onClick = { onSelectCategory(tile.id) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                )
+                            }
+                            repeat(cols - rowTiles.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
         }
 
         "appearance" -> {
+            var showCircuitCustomizer by remember { mutableStateOf(false) }
             SettingsCategoryPage(
                 title = "Appearance",
-                subtitle = "Theme mode, Material You dynamic colors, Circuit Flash customizer, and progress style.",
+                subtitle = "Theme mode, Material You colors, radar style, and progress bar.",
                 eyebrow = "VISUALS",
                 icon = PhosphorIcons.Bold.Image,
                 accent = Color(0xFF5B7CFA),
                 onBack = { onSelectCategory(null) },
                 footerTip = "Dynamic color changes accent tones on Android 12+."
             ) {
-                LobbySection(title = "Theme mode", accent = Color(0xFF5B7CFA)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeMode.values().forEach { mode ->
-                            SettingsSelectable(
-                                title = mode.title,
-                                subtitle = mode.subtitle,
-                                selected = themeMode == mode,
-                                onClick = { onSelectThemeMode(mode) }
-                            )
+                LobbySection(title = "Theme & palette", accent = Color(0xFF5B7CFA)) {
+                    LobbyGroupItem(index = 0, count = 2) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Theme mode", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ThemeMode.values().forEach { mode ->
+                                    FilterChip(
+                                        selected = themeMode == mode,
+                                        onClick = { onSelectThemeMode(mode) },
+                                        label = { Text(mode.title) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-                LobbySection(title = "Dynamic color", accent = Color(0xFF5B7CFA)) {
-                    LobbyGroupItem(index = 0, count = 1) {
+                    LobbyGroupItem(index = 1, count = 2) {
                         SettingsToggle(
                             title = "Material You wallpaper palette",
-                            subtitle = "Use Android 12+ system dynamic colors when available.",
+                            subtitle = "Use Android 12+ system dynamic colors.",
                             checked = dynamicColor,
                             onCheckedChange = onToggleDynamicColor
                         )
                     }
                 }
-                LobbySection(title = "Home radar style", accent = Color(0xFF5B7CFA)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RadarStyle.values().forEach { style ->
-                            SettingsSelectable(
-                                title = style.title,
-                                subtitle = style.subtitle,
-                                selected = radarStyle == style,
-                                onClick = { onSelectRadarStyle(style) }
-                            )
+
+                LobbySection(title = "Home radar", accent = Color(0xFF5B7CFA)) {
+                    LobbyGroupItem(index = 0, count = if (radarStyle == RadarStyle.CIRCUIT_FLASH) 2 else 1) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Radar style", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                RadarStyle.values().forEach { style ->
+                                    FilterChip(
+                                        selected = radarStyle == style,
+                                        onClick = { onSelectRadarStyle(style) },
+                                        label = { Text(style.title) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
-                        if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
-                            Spacer(Modifier.height(6.dp))
-                            CircuitFlashCustomizer(
-                                settings = circuitFlashSettings,
-                                onUpdateSettings = onUpdateCircuitFlashSettings
-                            )
+                    }
+                    if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+                        LobbyGroupItem(index = 1, count = 2) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                val sigColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex) ?: Color(0xFF96E4CB)
+                                val accColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.accentHex) ?: Color(0xFF88E7EA)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { showCircuitCustomizer = !showCircuitCustomizer }
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(Modifier.size(12.dp).clip(CircleShape).background(sigColor))
+                                        Box(Modifier.size(12.dp).clip(CircleShape).background(accColor))
+                                        Column {
+                                            Text("Customize Circuit Flash", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                                            Text(
+                                                "${circuitFlashSettings.preset.name} · ${circuitFlashSettings.shape.name} · ${circuitFlashSettings.cellSizeDp.toInt()} dp",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        if (showCircuitCustomizer) "Hide" else "Customize",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color(0xFF5B7CFA),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                AnimatedVisibility(visible = showCircuitCustomizer) {
+                                    CircuitFlashCustomizer(
+                                        settings = circuitFlashSettings,
+                                        onUpdateSettings = onUpdateCircuitFlashSettings
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-                LobbySection(title = "Progress bar style", accent = Color(0xFF5B7CFA)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ExpressiveProgressBar(progress = 0.68f, style = progressBarStyle)
-                        ProgressStyleSelector(selectedStyle = progressBarStyle, onSelectStyle = onSelectProgressStyle)
+
+                LobbySection(title = "Progress bar", accent = Color(0xFF5B7CFA)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ExpressiveProgressBar(progress = 0.68f, style = progressBarStyle)
+                            ProgressBarStyle.values().toList().chunked(2).forEach { rowStyles ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowStyles.forEach { st ->
+                                        FilterChip(
+                                            selected = progressBarStyle == st,
+                                            onClick = { onSelectProgressStyle(st) },
+                                            label = { Text(st.title) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -376,10 +489,10 @@ fun SettingsScreen(
                 subtitle = "Speed profiles, parallel worker limits, and live pair throughput benchmarking.",
                 eyebrow = "ENGINE",
                 icon = PhosphorIcons.Bold.ArrowsDownUp,
-                accent = Color(0xFF4CD4A9),
+                accent = Color(0xFF78909C),
                 onBack = { onSelectCategory(null) }
             ) {
-                LobbySection(title = "Speed profile", accent = Color(0xFF4CD4A9)) {
+                LobbySection(title = "Speed profile", accent = Color(0xFF78909C)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             "Choose a speed profile or customize parallel file & chunk connections. No artificial bandwidth cap.",
@@ -391,7 +504,7 @@ fun SettingsScreen(
                 }
 
                 if (performanceProfile == TransferProfile.CUSTOM) {
-                    LobbySection(title = "Custom limits", accent = Color(0xFF4CD4A9)) {
+                    LobbySection(title = "Custom limits", accent = Color(0xFF78909C)) {
                         LobbyGroupItem(index = 0, count = 5) {
                             SettingsSlider(
                                 title = "Maximum simultaneous files",
@@ -445,7 +558,7 @@ fun SettingsScreen(
                     }
                 }
 
-                LobbySection(title = "Optimization", accent = Color(0xFF4CD4A9)) {
+                LobbySection(title = "Optimization", accent = Color(0xFF78909C)) {
                     LobbyGroupItem(index = 0, count = 2) {
                         SettingsToggle(
                             title = "Adaptive optimization",
@@ -465,7 +578,7 @@ fun SettingsScreen(
                 }
 
                 val benchmarkPeerTrusted = benchmarkLoopback || (benchmarkDevice?.let(isTrustedDevice) == true)
-                LobbySection(title = "Benchmark target", accent = Color(0xFF4CD4A9)) {
+                LobbySection(title = "Benchmark target", accent = Color(0xFF78909C)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsSelectable(
                             title = "This device (Loopback)",
@@ -485,7 +598,7 @@ fun SettingsScreen(
                     }
                 }
 
-                LobbySection(title = "Benchmark payload", accent = Color(0xFF4CD4A9)) {
+                LobbySection(title = "Benchmark payload", accent = Color(0xFF78909C)) {
                     LobbyGroupItem(index = 0, count = 2) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Generated test size", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
@@ -510,7 +623,7 @@ fun SettingsScreen(
                                 "Pick a real file to benchmark storage & transfer together"
                             },
                             icon = PhosphorIcons.Bold.File,
-                            accent = Color(0xFF4CD4A9),
+                            accent = Color(0xFF78909C),
                             trailing = if (benchmarkFileName != null) {
                                 {
                                     TextButton(enabled = !benchmarkRunning, onClick = onClearBenchmarkFile) {
@@ -523,7 +636,7 @@ fun SettingsScreen(
                     }
                 }
 
-                LobbySection(title = "Throughput test", accent = Color(0xFF4CD4A9)) {
+                LobbySection(title = "Throughput test", accent = Color(0xFF78909C)) {
                     LobbyGroupItem(index = 0, count = if (recentBenchmarkHeadlines.isEmpty()) 1 else 2) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             LobbyPrimaryButton(
@@ -570,10 +683,10 @@ fun SettingsScreen(
                 subtitle = "Control incoming confirmation prompts and manage paired devices.",
                 eyebrow = "SECURITY",
                 icon = PhosphorIcons.Fill.ShieldCheck,
-                accent = Color(0xFFFFB74D),
+                accent = Color(0xFF5B7CFA),
                 onBack = { onSelectCategory(null) }
             ) {
-                LobbySection(title = "Acceptance policy", accent = Color(0xFFFFB74D)) {
+                LobbySection(title = "Acceptance policy", accent = Color(0xFF5B7CFA)) {
                     LobbyGroupItem(index = 0, count = 2) {
                         SettingsToggle(
                             title = "Receive without confirmation",
@@ -599,7 +712,7 @@ fun SettingsScreen(
                         accent = Color(0xFFFFB74D)
                     )
                 }
-                LobbySection(title = "Paired devices (${trustedPeers.size})", accent = Color(0xFFFFB74D)) {
+                LobbySection(title = "Paired devices (${trustedPeers.size})", accent = Color(0xFF5B7CFA)) {
                     if (trustedPeers.isEmpty()) {
                         LobbyGroupItem(index = 0, count = 1) {
                             Text(

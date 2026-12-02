@@ -619,6 +619,9 @@ class MainActivity : ComponentActivity() {
                                 pairingInProgress = pairingInProgress,
                                 transferStatus = transferStatus,
                                 progressBarStyle = progressBarStyle,
+                                transferAccentColor = if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+                                    CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex)
+                                } else null,
                                 historyExpandedInSend = historyExpandedInSend,
                                 historyEntries = historyEntries,
                                 formatTimestamp = { timestamp ->

@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +48,7 @@ import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.SettingsRow
 import app.localbridge.shared.components.TonalIconChip
+import app.localbridge.shared.components.deviceSigilPrimaryColor
 import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.lobbyReveal
 import app.localbridge.shared.feedback.HapticEvent
@@ -98,7 +100,8 @@ fun SendScreen(
     onClearHistory: () -> Unit,
     onSelectHistoryEntry: (TransferHistoryEntry) -> Unit,
     onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit,
-    onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit
+    onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit,
+    transferAccentColor: Color? = null
 ) {
     val dropletController = LocalDropletController.current
     val animationMode = LocalAnimationMode.current
@@ -129,6 +132,7 @@ fun SendScreen(
             incomingTransfers.forEachIndexed { index, request ->
                 LobbyGroupItem(index = index, count = incomingTransfers.size) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val senderColor = deviceSigilPrimaryColor(request.senderName)
                         val receivedFraction =
                             if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -137,7 +141,8 @@ fun SendScreen(
                                 trusted = true,
                                 size = 44.dp,
                                 state = if (request.status == "pending") AvatarState.Waiting else AvatarState.Transferring(receivedFraction),
-                                showIncomingRipple = request.status == "pending"
+                                showIncomingRipple = request.status == "pending",
+                                ringColorOverride = senderColor
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(request.senderName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
@@ -151,11 +156,11 @@ fun SendScreen(
                             }
                         }
                         if (request.status != "pending") {
-                            ExpressiveProgressBar(progress = receivedFraction, style = progressBarStyle)
+                            ExpressiveProgressBar(progress = receivedFraction, style = progressBarStyle, colorOverride = senderColor)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(
                                     formatSpeed(request.speedBytesPerSecond),
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = senderColor,
                                     fontFamily = JetBrainsMonoFamily(),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium
@@ -269,7 +274,8 @@ fun SendScreen(
                                     trusted = isTrustedDevice(peer),
                                     platform = peer.platform,
                                     size = 56.dp,
-                                    state = headerAvatarState
+                                    state = headerAvatarState,
+                                    ringColorOverride = transferAccentColor
                                 )
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -318,7 +324,7 @@ fun SendScreen(
                             }
                             Text(etaLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 12.sp)
                         }
-                        ExpressiveProgressBar(progress = fraction, style = progressBarStyle)
+                        ExpressiveProgressBar(progress = fraction, style = progressBarStyle, colorOverride = transferAccentColor)
                         val transferError = progress.error
                         if (transferError != null) {
                             Text(transferError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -375,7 +381,7 @@ fun SendScreen(
                                             fontSize = 11.sp
                                         )
                                     }
-                                    ExpressiveProgressBar(progress = itemFraction, style = progressBarStyle)
+                                    ExpressiveProgressBar(progress = itemFraction, style = progressBarStyle, colorOverride = transferAccentColor)
                                 }
                             }
                         }

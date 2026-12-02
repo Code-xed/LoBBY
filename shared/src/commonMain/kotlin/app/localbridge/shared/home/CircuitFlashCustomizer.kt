@@ -141,7 +141,8 @@ fun CircuitFlashCustomizer(
                 .height(146.dp)
                 .clip(RoundedCornerShape(20.dp)),
             shape = RoundedCornerShape(20.dp),
-            color = previewBg
+            color = previewBg,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
         ) {
             Canvas(
                 modifier = Modifier
@@ -367,7 +368,7 @@ private fun ColorSwatchRow(
                 },
                 singleLine = true,
                 modifier = Modifier.width(108.dp),
-                textStyle = MaterialTheme.typography.bodySmall
+                textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface)
             )
         }
     }
@@ -449,12 +450,17 @@ private fun FloatParamSlider(
         1 -> "${((value * 10f).roundToInt() / 10f)}$unit"
         else -> "${((value * 100f).roundToInt() / 100f)}$unit"
     }
-    Column {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, style = MaterialTheme.typography.labelMedium)
-            Text(formatted, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(formatted, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = onValueChange, valueRange = range)
         }
-        Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = onValueChange, valueRange = range)
     }
 }
 
@@ -465,15 +471,20 @@ private fun IntParamSlider(
     range: IntRange,
     onValueChange: (Int) -> Unit
 ) {
-    Column {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, style = MaterialTheme.typography.labelMedium)
-            Text(value.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(value.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Slider(
+                value = value.coerceIn(range.first, range.last).toFloat(),
+                onValueChange = { onValueChange(it.roundToInt().coerceIn(range.first, range.last)) },
+                valueRange = range.first.toFloat()..range.last.toFloat()
+            )
         }
-        Slider(
-            value = value.coerceIn(range.first, range.last).toFloat(),
-            onValueChange = { onValueChange(it.roundToInt().coerceIn(range.first, range.last)) },
-            valueRange = range.first.toFloat()..range.last.toFloat()
-        )
     }
 }

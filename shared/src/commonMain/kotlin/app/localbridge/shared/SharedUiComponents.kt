@@ -346,7 +346,8 @@ fun BouncyCard(
 fun ExpressiveProgressBar(
     progress: Float,
     style: ProgressBarStyle = ProgressBarStyle.WORMY_LINE,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    colorOverride: Color? = null
 ) {
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
@@ -354,9 +355,9 @@ fun ExpressiveProgressBar(
         label = "progressFill"
     )
     when (style) {
-        ProgressBarStyle.WORMY_LINE -> WavyProgressBar(progress = animatedProgress, modifier = modifier)
+        ProgressBarStyle.WORMY_LINE -> WavyProgressBar(progress = animatedProgress, modifier = modifier, colorOverride = colorOverride)
         ProgressBarStyle.SMOOTH_PILL -> {
-            val primary = MaterialTheme.colorScheme.primary
+            val primary = colorOverride ?: MaterialTheme.colorScheme.primary
             val track = MaterialTheme.colorScheme.surfaceVariant
             Canvas(modifier.fillMaxWidth().height(10.dp)) {
                 val midY = size.height / 2f
@@ -369,7 +370,7 @@ fun ExpressiveProgressBar(
             }
         }
         ProgressBarStyle.SEGMENTED -> {
-            val primary = MaterialTheme.colorScheme.primary
+            val primary = colorOverride ?: MaterialTheme.colorScheme.primary
             val track = MaterialTheme.colorScheme.surfaceVariant
             Canvas(modifier.fillMaxWidth().height(10.dp)) {
                 val segments = 16
@@ -390,7 +391,7 @@ fun ExpressiveProgressBar(
             }
         }
         ProgressBarStyle.PULSE_TRACK -> {
-            val primary = MaterialTheme.colorScheme.primary
+            val primary = colorOverride ?: MaterialTheme.colorScheme.primary
             val track = MaterialTheme.colorScheme.surfaceVariant
             val transition = rememberInfiniteTransition(label = "pulseTrack")
             val pulse by transition.animateFloat(
@@ -423,10 +424,11 @@ fun ExpressiveProgressBar(
 @Composable
 fun WavyProgressBar(
     progress: Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    colorOverride: Color? = null
 ) {
     val clamped = progress.coerceIn(0f, 1f)
-    val primary = MaterialTheme.colorScheme.primary
+    val primary = colorOverride ?: MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.surfaceVariant
     val transition = rememberInfiniteTransition(label = "wave")
     val phase by transition.animateFloat(

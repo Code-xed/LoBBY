@@ -75,6 +75,7 @@ fun DeviceAvatarV2(
     state: AvatarState = AvatarState.Idle,
     resolving: Boolean = false,
     showIncomingRipple: Boolean = false,
+    ringColorOverride: Color? = null,
     modifier: Modifier = Modifier
 ) {
     val mode = LocalAnimationMode.current
@@ -103,9 +104,10 @@ fun DeviceAvatarV2(
         label = "avatarInset"
     )
     val ringColor by animateColorAsState(
-        targetValue = when (state) {
-            AvatarState.Waiting, AvatarState.Done -> MaterialTheme.colorScheme.tertiary
-            AvatarState.Error -> MaterialTheme.colorScheme.error
+        targetValue = when {
+            ringColorOverride != null && state !is AvatarState.Done && state !is AvatarState.Error -> ringColorOverride
+            state == AvatarState.Waiting || state == AvatarState.Done -> MaterialTheme.colorScheme.tertiary
+            state == AvatarState.Error -> MaterialTheme.colorScheme.error
             else -> MaterialTheme.colorScheme.primary
         },
         animationSpec = motion.defaultEffectsColor,
@@ -366,7 +368,6 @@ fun WavyRingProgress(
             }
             is AvatarState.Transferring -> {
                 val fraction = state.progress.coerceIn(0f, 1f)
-                drawCircle(color = color.copy(alpha = 0.2f), radius = radius, style = Stroke(width = strokeWidth))
                 if (fraction > 0.005f) {
                     val amplitude = if (animated) 2.2.dp.toPx() else 0f
                     val phase = clockSeconds * 5f
@@ -430,6 +431,11 @@ private fun PlatformGlyph(
             }
         }
     }
+}
+
+fun deviceSigilPrimaryColor(name: String): Color {
+    val clean = name.removePrefix("LoBBY-").ifBlank { "L" }
+    return deriveSigilPalette(fnv1aHash(clean)).primary
 }
 
 private fun fnv1aHash(key: String): UInt {

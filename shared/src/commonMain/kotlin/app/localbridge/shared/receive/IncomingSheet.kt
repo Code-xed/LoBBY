@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
+import app.localbridge.shared.components.deviceSigilPrimaryColor
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
@@ -65,7 +66,8 @@ fun IncomingSheet(
                 trusted = senderTrusted,
                 size = 56.dp,
                 state = AvatarState.Waiting,
-                showIncomingRipple = true
+                showIncomingRipple = true,
+                ringColorOverride = deviceSigilPrimaryColor(request.senderName)
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(

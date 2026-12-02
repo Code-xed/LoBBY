@@ -65,6 +65,8 @@ import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.formatFileSize
+import app.localbridge.shared.home.CircuitFlashCustomizer
+import app.localbridge.shared.home.CircuitFlashSettings
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Fill
@@ -157,7 +159,9 @@ fun SettingsScreen(
     onChooseWebdavServeFolder: () -> Unit = {},
     onResetWebdavServeFolder: () -> Unit = {},
     radarStyle: RadarStyle = RadarStyle.POND_RADAR,
-    onSelectRadarStyle: (RadarStyle) -> Unit = {}
+    onSelectRadarStyle: (RadarStyle) -> Unit = {},
+    circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings(),
+    onUpdateCircuitFlashSettings: (CircuitFlashSettings) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -321,6 +325,13 @@ fun SettingsScreen(
                                 subtitle = style.subtitle,
                                 selected = radarStyle == style,
                                 onClick = { onSelectRadarStyle(style) }
+                            )
+                        }
+                        if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+                            Spacer(Modifier.height(6.dp))
+                            CircuitFlashCustomizer(
+                                settings = circuitFlashSettings,
+                                onUpdateSettings = onUpdateCircuitFlashSettings
                             )
                         }
                     }

@@ -62,6 +62,7 @@ import app.localbridge.shared.formatDuration
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.formatSpeed
 import app.localbridge.shared.home.CircuitFlashRadar
+import app.localbridge.shared.home.CircuitFlashSettings
 import app.localbridge.shared.home.DiscoveryUiState
 import app.localbridge.shared.home.PondRadar
 import com.adamglin.PhosphorIcons
@@ -102,7 +103,8 @@ fun HomeScreen(
     localDeviceName: String = "This device",
     selectedDevice: DiscoveredDevice? = null,
     formatTimestamp: (Long) -> String = { "" },
-    radarStyle: RadarStyle = RadarStyle.POND_RADAR
+    radarStyle: RadarStyle = RadarStyle.POND_RADAR,
+    circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings()
 ) {
     val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
@@ -290,7 +292,8 @@ fun HomeScreen(
                 selectedDevice = selectedDevice,
                 isTrustedDevice = isTrustedDevice,
                 onSelectDevice = onSelectDevice,
-                onOpenOverflowSheet = { showDeviceListSheet = true }
+                onOpenOverflowSheet = { showDeviceListSheet = true },
+                settings = circuitFlashSettings
             )
         } else {
             PondRadar(
@@ -353,7 +356,7 @@ fun HomeScreen(
                 },
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),

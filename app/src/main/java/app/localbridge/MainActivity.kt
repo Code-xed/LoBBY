@@ -54,6 +54,7 @@ import app.localbridge.shared.*
 import app.localbridge.shared.design.*
 import app.localbridge.shared.feedback.*
 import app.localbridge.shared.history.*
+import app.localbridge.shared.home.CircuitFlashSettings
 import app.localbridge.shared.nav.*
 import app.localbridge.shared.receive.*
 import app.localbridge.shared.screens.*
@@ -231,6 +232,11 @@ class MainActivity : ComponentActivity() {
                     val saved = prefs.getString("radar_style", RadarStyle.POND_RADAR.name)
                     mutableStateOf(
                         RadarStyle.values().firstOrNull { it.name == saved } ?: RadarStyle.POND_RADAR
+                    )
+                }
+                var circuitFlashSettings by remember {
+                    mutableStateOf(
+                        CircuitFlashSettings.deserialize(prefs.getString("circuit_flash_settings", null))
                     )
                 }
                 var benchmarkStatus by remember { mutableStateOf("No benchmark run yet") }
@@ -554,7 +560,8 @@ class MainActivity : ComponentActivity() {
                                     java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault())
                                         .format(java.util.Date(timestamp))
                                 },
-                                radarStyle = radarStyle
+                                radarStyle = radarStyle,
+                                circuitFlashSettings = circuitFlashSettings
                             )
                         }
 
@@ -924,6 +931,12 @@ class MainActivity : ComponentActivity() {
                                 onSelectRadarStyle = { style ->
                                     radarStyle = style
                                     prefs.edit().putString("radar_style", style.name).apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                },
+                                circuitFlashSettings = circuitFlashSettings,
+                                onUpdateCircuitFlashSettings = { updated ->
+                                    circuitFlashSettings = updated
+                                    prefs.edit().putString("circuit_flash_settings", updated.serialize()).apply()
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)
                                 }
                             )

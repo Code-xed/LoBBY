@@ -86,6 +86,7 @@ fun CircuitFlashRadar(
     isTrustedDevice: (DiscoveredDevice) -> Boolean,
     onSelectDevice: (DiscoveredDevice) -> Unit,
     onOpenOverflowSheet: () -> Unit,
+    settings: CircuitFlashSettings = CircuitFlashSettings(),
     modifier: Modifier = Modifier
 ) {
     val mode = LocalAnimationMode.current
@@ -124,50 +125,13 @@ fun CircuitFlashRadar(
     val visibleDevices = devices.take(6)
     val overflowCount = (devices.size - visibleDevices.size).coerceAtLeast(0)
 
-    val signalColor = Color(0xFF96E4CB)
-    val accentColor = Color(0xFF88E7EA)
-    val surfaceBg = MaterialTheme.colorScheme.surfaceContainerLow
+    val surfaceBg = CircuitFlashSettings.parseHexColorOrNull(settings.backgroundHex)
+        ?: MaterialTheme.colorScheme.surfaceContainerLow
+    val signalColor = CircuitFlashSettings.parseHexColorOrNull(settings.signalHex) ?: Color(0xFF96E4CB)
+    val accentColor = CircuitFlashSettings.parseHexColorOrNull(settings.accentHex) ?: Color(0xFF88E7EA)
 
-    val config = remember(surfaceBg, isRadarActive, mode) {
-        if (!isRadarActive) {
-            CircuitFlashConfig.fromPreset(CircuitPreset.Signal, backgroundColor = surfaceBg).copy(
-                cellSizeDp = 9f,
-                cellAspect = 1.33f,
-                coverage = 0.58f,
-                brightness = 0.14f,
-                grid = 0.25f,
-                signals = 0f,
-                twinkle = 0f,
-                glow = 0f,
-                rays = 0f,
-                points = 0,
-                labels = 0,
-                regions = false,
-                status = false,
-                showTarget = false,
-                drift = 0f,
-                speed = 0f,
-                intro = false,
-                paused = true,
-                interactive = false
-            )
-        } else {
-            CircuitFlashConfig.fromPreset(CircuitPreset.Signal, backgroundColor = surfaceBg).copy(
-                cellSizeDp = 9f,
-                cellAspect = 1.33f,
-                coverage = 0.66f,
-                brightness = 1f,
-                signals = 1.15f,
-                twinkle = 1f,
-                points = 20,
-                labels = 6,
-                regions = true,
-                status = true,
-                showTarget = true,
-                intro = mode == AnimationMode.FULL,
-                paused = mode == AnimationMode.OFF
-            )
-        }
+    val config = remember(surfaceBg, isRadarActive, mode, settings) {
+        settings.toConfig(themeBackground = surfaceBg, isRadarActive = isRadarActive, mode = mode)
     }
 
     val engine = remember { CircuitFlashEngine() }
@@ -226,7 +190,8 @@ fun CircuitFlashRadar(
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(config) {
+                    .pointerInput(config.interactive, config) {
+                        if (!config.interactive) return@pointerInput
                         detectTapGestures { tapOffset ->
                             engine.flash(tapOffset.x, tapOffset.y, config)
                             feedback.playHaptic(HapticEvent.LIGHT)

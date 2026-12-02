@@ -656,7 +656,7 @@ fun ExpressiveNavBar(
         color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.86f),
         tonalElevation = 8.dp,
         shadowElevation = 14.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f))
     ) {
         Row(
             Modifier

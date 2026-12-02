@@ -34,6 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,11 +49,15 @@ import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
 import app.localbridge.shared.components.LocalSheetClose
 import app.localbridge.shared.components.SheetHeader
+import app.localbridge.shared.design.LocalLobbyThemeSpec
+import app.localbridge.shared.design.lobbyGlassSurface
+import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.formatFileSize
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.ArrowLeft
 import com.adamglin.phosphoricons.bold.File
 import com.adamglin.phosphoricons.bold.Image
 import com.adamglin.phosphoricons.bold.MusicNote
@@ -101,29 +107,38 @@ fun HistoryScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onBack) { Text("← Back") }
-                    Text(
-                        "Transfer history",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                    HistoryHeaderActionPill(
+                        label = "Back",
+                        icon = PhosphorIcons.Bold.ArrowLeft,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        onClick = onBack
                     )
                     if (entries.isNotEmpty()) {
-                        TextButton(onClick = { feedback.playHaptic(HapticEvent.WARNING); onClearAll() }) {
-                            Icon(PhosphorIcons.Bold.Trash, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Clear all", fontSize = 12.sp)
-                        }
-                    } else {
-                        Spacer(Modifier.width(64.dp))
+                        HistoryHeaderActionPill(
+                            label = "Clear all",
+                            icon = PhosphorIcons.Bold.Trash,
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.error,
+                            onClick = {
+                                feedback.playHaptic(HapticEvent.WARNING)
+                                onClearAll()
+                            }
+                        )
                     }
                 }
+                Text(
+                    "Transfer history",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HistoryFilter.values().forEach { item ->
                         LobbyFilterChip(
@@ -249,6 +264,53 @@ fun HistoryScreen(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text("Delete") }
             }
+        }
+    }
+}
+
+@Composable
+private fun HistoryHeaderActionPill(
+    label: String,
+    icon: ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit
+) {
+    val spec = LocalLobbyThemeSpec.current
+    val shape = CircleShape
+    Surface(
+        modifier = Modifier
+            .lobbyPressable(shape = shape, onClick = onClick)
+            .let {
+                if (spec.isGlass) {
+                    it.lobbyGlassSurface(shape, spec, containerColor, fillAlpha = spec.elevatedFillAlpha)
+                } else {
+                    it
+                }
+            },
+        shape = shape,
+        color = if (spec.isGlass) Color.Transparent else containerColor,
+        contentColor = contentColor
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }

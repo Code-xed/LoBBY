@@ -81,6 +81,7 @@ import app.localbridge.shared.home.PondRadar
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.bold.ArrowRight
 import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.Copy
 import com.adamglin.phosphoricons.bold.PaperPlaneTilt
@@ -485,7 +486,19 @@ fun HomeScreen(
                     Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
                 }
             }
-            TextButton(onClick = onOpenHistory) { Text("See all →") }
+            TextButton(onClick = onOpenHistory) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("See all", fontWeight = FontWeight.SemiBold)
+                    Icon(
+                        imageVector = PhosphorIcons.Bold.ArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
         }
         val recent = historyEntries.take(3)
         if (recent.isEmpty()) {
@@ -566,7 +579,17 @@ fun HomeScreen(
                 },
                 modifier = Modifier.align(Alignment.Start)
             ) {
-                Text("Having problems transferring? Use WebDAV mode instead →", fontSize = 12.sp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("Having problems transferring? Use WebDAV mode instead", fontSize = 12.sp)
+                    Icon(
+                        imageVector = PhosphorIcons.Bold.ArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
             }
         }
     }
@@ -674,7 +697,18 @@ fun HomeScreen(
                                         fontSize = 11.sp
                                     )
                                 }
-                                Text("Send →", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text("Send", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    Icon(
+                                        imageVector = PhosphorIcons.Bold.ArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
                             }
                         }
                     }

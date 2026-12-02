@@ -57,6 +57,7 @@ import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.WebdavInterfaceInfo
+import app.localbridge.shared.WifiCapabilityInfo
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
@@ -183,7 +184,11 @@ fun SettingsScreen(
     touchToShareAvailable: Boolean = false,
     onToggleTouchToShare: (Boolean) -> Unit = {},
     onToggleServer: () -> Unit = {},
-    onResetAppearanceAndFeedback: () -> Unit = {}
+    onResetAppearanceAndFeedback: () -> Unit = {},
+    localWifiCapability: WifiCapabilityInfo? = null,
+    autoAdaptWifiLink: Boolean = true,
+    onToggleAutoAdaptWifiLink: (Boolean) -> Unit = {},
+    onOpenHotspotSettings: () -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -1135,6 +1140,33 @@ fun SettingsScreen(
                             subtitle = "Advertised to nearby devices as Android",
                             icon = PhosphorIcons.Bold.Broadcast,
                             accent = Color(0xFF26A69A)
+                        )
+                    }
+                }
+                LobbySection(title = "Wi-Fi capability probe", accent = Color(0xFF26A69A)) {
+                    LobbyGroupItem(index = 0, count = 3) {
+                        SettingsToggle(
+                            title = "Probe & advise optimal Wi-Fi band",
+                            subtitle = "Share max Wi-Fi band/standard over mDNS and alert when a faster 5 GHz / Wi-Fi 6 link is available.",
+                            checked = autoAdaptWifiLink,
+                            onCheckedChange = onToggleAutoAdaptWifiLink
+                        )
+                    }
+                    LobbyGroupItem(index = 1, count = 3) {
+                        SettingsRow(
+                            title = "Local Wi-Fi hardware",
+                            subtitle = localWifiCapability?.summaryLabel ?: "Probing Wi-Fi radio…",
+                            icon = PhosphorIcons.Bold.Broadcast,
+                            accent = Color(0xFF26A69A)
+                        )
+                    }
+                    LobbyGroupItem(index = 2, count = 3) {
+                        SettingsRow(
+                            title = "Hotspot & tethering settings",
+                            subtitle = "Android restricts third-party apps from changing hotspot band automatically; tap to switch 2.4 / 5 GHz.",
+                            icon = PhosphorIcons.Fill.Gear,
+                            accent = Color(0xFF26A69A),
+                            onClick = onOpenHotspotSettings
                         )
                     }
                 }

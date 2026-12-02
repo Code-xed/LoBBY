@@ -18,7 +18,8 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
         const val SERVICE_TYPE = "_lobby._tcp."
     }
 
-    private val manager = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+    private val appContext = context.applicationContext
+    private val manager = appContext.getSystemService(Context.NSD_SERVICE) as NsdManager
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private val found = ConcurrentHashMap<String, app.localbridge.shared.DiscoveredDevice>()
@@ -33,6 +34,7 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
     setPort(port)
             setAttribute("path", sharePath)
             setAttribute("plat", "android")
+            setAttribute("wcap", WifiCapabilityProbe.probeLocal(appContext).toTxt())
             deviceId?.let { setAttribute("id", it.take(64)) }
         }
         val listener = object : NsdManager.RegistrationListener {
@@ -84,13 +86,17 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
                             val advertisedPlatform = app.localbridge.shared.DevicePlatform.fromTxt(
                                 info.attributes["plat"]?.toString(Charsets.UTF_8)
                             )
+                            val advertisedWifi = app.localbridge.shared.WifiCapabilityInfo.fromTxt(
+                                info.attributes["wcap"]?.toString(Charsets.UTF_8)
+                            )
                             found[info.serviceName] = app.localbridge.shared.DiscoveredDevice(
                                 name = info.serviceName,
                                 host = host,
                                 port = info.port,
                                 sharePath = advertisedPath,
                                 deviceId = advertisedId,
-                                platform = advertisedPlatform
+                                platform = advertisedPlatform,
+                                wifiCapability = advertisedWifi
                             )
                             publish()
                         }

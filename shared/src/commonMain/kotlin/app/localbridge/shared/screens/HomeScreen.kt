@@ -50,11 +50,14 @@ import app.localbridge.shared.SectionLabel
 import app.localbridge.shared.SettingsAccordion
 import app.localbridge.shared.StatusPill
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.WifiCapabilityInfo
+import app.localbridge.shared.WifiLinkNegotiation
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
+import app.localbridge.shared.components.SettingsInfoCard
 import app.localbridge.shared.components.deviceSigilPrimaryColor
 import app.localbridge.shared.components.LocalSheetClose
 import app.localbridge.shared.components.SheetHeader
@@ -109,7 +112,10 @@ fun HomeScreen(
     selectedDevice: DiscoveredDevice? = null,
     formatTimestamp: (Long) -> String = { "" },
     radarStyle: RadarStyle = RadarStyle.POND_RADAR,
-    circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings()
+    circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings(),
+    localWifiCapability: WifiCapabilityInfo? = null,
+    autoAdaptWifiLink: Boolean = true,
+    onOpenHotspotSettings: () -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
@@ -330,6 +336,26 @@ fun HomeScreen(
                 onOpenOverflowSheet = { showDeviceListSheet = true }
             )
         }
+    }
+
+    val linkNegotiation = remember(running, autoAdaptWifiLink, localWifiCapability, selectedDevice, nearbyDevices) {
+        if (!running || !autoAdaptWifiLink) null
+        else {
+            val peerCap = (selectedDevice ?: nearbyDevices.firstOrNull { it.wifiCapability != null })?.wifiCapability
+            WifiLinkNegotiation.negotiate(localWifiCapability, peerCap)
+        }
+    }
+    if (linkNegotiation?.isSuboptimalOn24Ghz == true) {
+        SettingsInfoCard(
+            title = "Faster ${linkNegotiation.mutualLabel} link available",
+            body = "Both devices support ${linkNegotiation.mutualLabel}, but the active link is 2.4 GHz" +
+                (if (linkNegotiation.linkSpeedMbps > 0) " (${linkNegotiation.linkSpeedMbps} Mbps)" else "") +
+                ". Switch Hotspot to 5 GHz for faster transfers, then revert when finished.",
+            icon = PhosphorIcons.Bold.QrCode,
+            accent = Color(0xFFFFB74D),
+            actionLabel = "Hotspot",
+            onAction = onOpenHotspotSettings
+        )
     }
 
     // Primary actions row: equal 56 dp height, consistent pill proportions & tactile feedback

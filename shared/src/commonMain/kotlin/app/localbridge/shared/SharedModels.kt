@@ -103,13 +103,98 @@ enum class DevicePlatform(val txtKey: String, val label: String) {
     }
 }
 
+enum class WifiBandCapability(val rank: Int, val label: String) {
+    BAND_2_4_GHZ(1, "2.4 GHz"),
+    BAND_5_GHZ(2, "5 GHz"),
+    BAND_6_GHZ(3, "6 GHz")
+}
+
+enum class WifiStandardCapability(val gen: Int, val label: String) {
+    WIFI_4(4, "Wi-Fi 4"),
+    WIFI_5(5, "Wi-Fi 5"),
+    WIFI_6(6, "Wi-Fi 6"),
+    WIFI_7(7, "Wi-Fi 7")
+}
+
+data class WifiCapabilityInfo(
+    val maxBand: WifiBandCapability = WifiBandCapability.BAND_2_4_GHZ,
+    val maxStandard: WifiStandardCapability = WifiStandardCapability.WIFI_4,
+    val activeFreqMhz: Int = 0,
+    val linkSpeedMbps: Int = 0
+) {
+    val activeBand: WifiBandCapability?
+        get() = when {
+            activeFreqMhz in 2400..2500 -> WifiBandCapability.BAND_2_4_GHZ
+            activeFreqMhz in 4900..5900 -> WifiBandCapability.BAND_5_GHZ
+            activeFreqMhz in 5925..7125 -> WifiBandCapability.BAND_6_GHZ
+            else -> null
+        }
+
+    val summaryLabel: String
+        get() = buildString {
+            append("${maxBand.label} · ${maxStandard.label}")
+            if (activeFreqMhz > 0) {
+                append(" (active ${activeBand?.label ?: "${activeFreqMhz} MHz"}")
+                if (linkSpeedMbps > 0) append(" @ $linkSpeedMbps Mbps")
+                append(")")
+            }
+        }
+
+    fun toTxt(): String = "${maxBand.rank}:${maxStandard.gen}:$activeFreqMhz:$linkSpeedMbps"
+
+    companion object {
+        fun fromTxt(raw: String?): WifiCapabilityInfo? {
+            if (raw.isNullOrBlank()) return null
+            val parts = raw.trim().split(':')
+            if (parts.size < 2) return null
+            val bandRank = parts[0].toIntOrNull() ?: return null
+            val stdGen = parts[1].toIntOrNull() ?: return null
+            val freq = parts.getOrNull(2)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val speed = parts.getOrNull(3)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val band = WifiBandCapability.values().firstOrNull { it.rank == bandRank } ?: WifiBandCapability.BAND_2_4_GHZ
+            val std = WifiStandardCapability.values().firstOrNull { it.gen == stdGen } ?: WifiStandardCapability.WIFI_4
+            return WifiCapabilityInfo(band, std, freq, speed)
+        }
+    }
+}
+
+data class WifiLinkNegotiation(
+    val mutualBand: WifiBandCapability,
+    val mutualStandard: WifiStandardCapability,
+    val activeFreqMhz: Int,
+    val linkSpeedMbps: Int,
+    val isSuboptimalOn24Ghz: Boolean
+) {
+    val mutualLabel: String get() = "${mutualBand.label} · ${mutualStandard.label}"
+
+    companion object {
+        fun negotiate(local: WifiCapabilityInfo?, peer: WifiCapabilityInfo?): WifiLinkNegotiation? {
+            if (local == null || peer == null) return null
+            val band = if (local.maxBand.rank <= peer.maxBand.rank) local.maxBand else peer.maxBand
+            val std = if (local.maxStandard.gen <= peer.maxStandard.gen) local.maxStandard else peer.maxStandard
+            val activeFreq = if (local.activeFreqMhz > 0) local.activeFreqMhz else peer.activeFreqMhz
+            val speed = if (local.linkSpeedMbps > 0) local.linkSpeedMbps else peer.linkSpeedMbps
+            val on24 = activeFreq in 2400..2500
+            val canHigher = band.rank >= WifiBandCapability.BAND_5_GHZ.rank
+            return WifiLinkNegotiation(
+                mutualBand = band,
+                mutualStandard = std,
+                activeFreqMhz = activeFreq,
+                linkSpeedMbps = speed,
+                isSuboptimalOn24Ghz = on24 && canHigher
+            )
+        }
+    }
+}
+
 data class DiscoveredDevice(
     val name: String,
     val host: String,
     val port: Int,
     val sharePath: String = "/files",
     val deviceId: String? = null,
-    val platform: DevicePlatform = DevicePlatform.UNKNOWN
+    val platform: DevicePlatform = DevicePlatform.UNKNOWN,
+    val wifiCapability: WifiCapabilityInfo? = null
 ) {
     val baseUrl: String get() = "http://${if (host.contains(':')) "[$host]" else host}:$port"
 }

@@ -266,6 +266,12 @@ class MainActivity : ComponentActivity() {
                         CircuitFlashSettings.deserialize(prefs.getString("circuit_flash_settings", null))
                     )
                 }
+                var autoAdaptWifiLink by remember {
+                    mutableStateOf(prefs.getBoolean("auto_adapt_wifi_link", true))
+                }
+                var localWifiCapability by remember {
+                    mutableStateOf(WifiCapabilityProbe.probeLocal(this@MainActivity))
+                }
                 var benchmarkStatus by remember { mutableStateOf("No benchmark run yet") }
                 var benchmarkRunning by remember { mutableStateOf(false) }
                 var benchmarkOperation by remember { mutableStateOf<TransferOperation?>(null) }
@@ -589,7 +595,12 @@ class MainActivity : ComponentActivity() {
                                         .format(java.util.Date(timestamp))
                                 },
                                 radarStyle = radarStyle,
-                                circuitFlashSettings = circuitFlashSettings
+                                circuitFlashSettings = circuitFlashSettings,
+                                localWifiCapability = localWifiCapability,
+                                autoAdaptWifiLink = autoAdaptWifiLink,
+                                onOpenHotspotSettings = {
+                                    WifiCapabilityProbe.openHotspotSettings(this@MainActivity)
+                                }
                             )
                         }
 
@@ -1065,6 +1076,16 @@ class MainActivity : ComponentActivity() {
                                     circuitFlashSettings = updated
                                     prefs.edit().putString("circuit_flash_settings", updated.serialize()).apply()
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                },
+                                localWifiCapability = localWifiCapability,
+                                autoAdaptWifiLink = autoAdaptWifiLink,
+                                onToggleAutoAdaptWifiLink = { enabled ->
+                                    autoAdaptWifiLink = enabled
+                                    prefs.edit().putBoolean("auto_adapt_wifi_link", enabled).apply()
+                                    localWifiCapability = WifiCapabilityProbe.probeLocal(this@MainActivity)
+                                },
+                                onOpenHotspotSettings = {
+                                    WifiCapabilityProbe.openHotspotSettings(this@MainActivity)
                                 }
                             )
                         }

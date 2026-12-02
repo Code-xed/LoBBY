@@ -177,7 +177,7 @@ fun DeviceAvatarV2(
                 for (row in 0 until 5) {
                     for (col in 0 until 3) {
                         val bitIdx = row * 3 + col
-                        val active = ((identiconHash ushr bitIdx) and 1u) == 1u
+                        val active = ((identiconHash shr bitIdx) and 1u) == 1u
                         if (active) {
                             val top = oy + row * cell
                             drawRoundRect(

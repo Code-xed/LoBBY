@@ -101,7 +101,10 @@ fun SendScreen(
     onSelectHistoryEntry: (TransferHistoryEntry) -> Unit,
     onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit,
     onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit,
-    transferAccentColor: Color? = null
+    transferAccentColor: Color? = null,
+    transferPaused: Boolean = false,
+    onPauseTransfer: () -> Unit = {},
+    onResumeTransfer: () -> Unit = {}
 ) {
     val dropletController = LocalDropletController.current
     val animationMode = LocalAnimationMode.current
@@ -347,12 +350,39 @@ fun SendScreen(
                             }
                         } else if (progress.currentFile.isNotBlank() && !progress.finished) {
                             Text(
-                                "Current file: ${progress.currentFile}",
+                                if (transferPaused) "Transfer paused · ${progress.currentFile}" else "Current file: ${progress.currentFile}",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontFamily = ManropeFamily(),
                                 fontSize = 11.sp,
                                 maxLines = 1
                             )
+                        }
+                        if (sending && !progress.finished && transferError == null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        feedback.selection()
+                                        if (transferPaused) onResumeTransfer() else onPauseTransfer()
+                                    },
+                                    shape = CircleShape,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(if (transferPaused) "Resume" else "Pause")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        feedback.playHaptic(HapticEvent.WARNING)
+                                        onCancelTransfer()
+                                    },
+                                    shape = CircleShape,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Cancel")
+                                }
+                            }
                         }
                     }
                 }

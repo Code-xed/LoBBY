@@ -33,13 +33,25 @@ internal typealias TransferProgress = app.localbridge.shared.TransferProgress
 internal class TransferOperation internal constructor(
     private val worker: Thread,
     private val cancelled: AtomicBoolean,
+    private val paused: AtomicBoolean = AtomicBoolean(false),
     private val cancelAction: (() -> Unit)? = null
 ) {
     fun cancel() {
+        paused.set(false)
         cancelled.set(true)
         try { cancelAction?.invoke() } catch (_: Exception) { }
         worker.interrupt()
     }
+
+    fun pause() {
+        paused.set(true)
+    }
+
+    fun resume() {
+        paused.set(false)
+    }
+
+    fun isPaused(): Boolean = paused.get()
 }
 
 internal class NativeTransferClient(context: Context) {
@@ -97,6 +109,7 @@ internal class NativeTransferClient(context: Context) {
         onProgress: (TransferProgress) -> Unit
     ): TransferOperation {
         val cancelled = AtomicBoolean(false)
+        val paused = AtomicBoolean(false)
         val activeConnections = java.util.concurrent.ConcurrentHashMap.newKeySet<HttpURLConnection>()
         val worker = Thread {
             val stagedFiles = mutableListOf<File>()
@@ -167,7 +180,7 @@ internal class NativeTransferClient(context: Context) {
                     else -> minOf(4, maxWorkers)
                 }
                 val executor = Executors.newFixedThreadPool(maxWorkers)
-                val completion = ExecutorCompletionService<Chunk>(executor)
+                val completion = ExecutorCompletionService<Pair<Chunk, Exception?>>(executor)
                 val queues = prepared.mapIndexed { fileIndex, file ->
                     ArrayDeque<Chunk>().apply {
                         val count = if (file.size == 0L) 0 else ceil(file.size.toDouble() / chunkSize).toInt()
@@ -178,10 +191,12 @@ internal class NativeTransferClient(context: Context) {
                     }
                 }
                 val activePerFile = IntArray(prepared.size)
+                val chunkRetries = java.util.concurrent.ConcurrentHashMap<String, Int>()
                 var activeFileCount = 0
                 var activeWorkers = 0
                 var nextFile = 0
                 var finishedChunks = 0
+                var publishedPaused = false
                 fun publishProgress(now: Long, force: Boolean = false) {
                     if (!force && now - lastTick < 200_000_000L) return
                     val currentBytes = wireBytes.get().coerceIn(0L, totalBytes)
@@ -214,6 +229,47 @@ internal class NativeTransferClient(context: Context) {
                 try {
                     while (finishedChunks < totalChunks) {
                         if (cancelled.get()) throw InterruptedException("Transfer cancelled")
+                        if (paused.get()) {
+                            if (!publishedPaused) {
+                                publishedPaused = true
+                                val currentBytes = wireBytes.get().coerceIn(0L, totalBytes)
+                                val completedFiles = prepared.indices.count { fileBytes.get(it) >= prepared[it].size }
+                                onProgress(TransferProgress(
+                                    status = "Paused",
+                                    transferredBytes = currentBytes,
+                                    totalBytes = totalBytes,
+                                    speedBytesPerSecond = 0.0,
+                                    etaSeconds = null,
+                                    currentFile = activeFileName[0],
+                                    currentFileIndex = activeFileIndex.get().toInt(),
+                                    fileCount = prepared.size,
+                                    completedFiles = completedFiles,
+                                    fileBytes = prepared.indices.map { fileBytes.get(it).coerceAtLeast(0L).coerceAtMost(prepared[it].size) },
+                                    fileTotalBytes = prepared.map { it.size },
+                                    phase = app.localbridge.shared.SendPhase.SENDING
+                                ))
+                            }
+                            if (activeWorkers > 0) {
+                                val doneFuture = completion.poll(150, TimeUnit.MILLISECONDS)
+                                if (doneFuture != null) {
+                                    val (completed, err) = doneFuture.get()
+                                    activeWorkers--
+                                    activePerFile[completed.fileIndex]--
+                                    if (activePerFile[completed.fileIndex] == 0) activeFileCount--
+                                    if (err != null && !cancelled.get()) {
+                                        queues[completed.fileIndex].addFirst(completed)
+                                    } else if (err == null) {
+                                        finishedChunks++
+                                    }
+                                }
+                            } else {
+                                Thread.sleep(150)
+                            }
+                            lastTick = System.nanoTime()
+                            lastBytes = wireBytes.get().coerceIn(0L, totalBytes)
+                            continue
+                        }
+                        publishedPaused = false
                         var submitted = true
                         while (activeWorkers < targetWorkers && submitted) {
                             submitted = false
@@ -235,11 +291,21 @@ internal class NativeTransferClient(context: Context) {
                                 activeFileName[0] = prepared[chunk.fileIndex].item.name
                                 activeFileIndex.set(chunk.fileIndex.toLong())
                                 completion.submit {
-                                    uploadChunk(device, transferId, prepared[chunk.fileIndex], chunk, tuning, sessionKey, cancelled, activeConnections) { delta ->
-                                        wireBytes.addAndGet(delta)
-                                        fileBytes.addAndGet(chunk.fileIndex, delta)
+                                    var deltaSoFar = 0L
+                                    try {
+                                        uploadChunk(device, transferId, prepared[chunk.fileIndex], chunk, tuning, sessionKey, cancelled, activeConnections) { delta ->
+                                            deltaSoFar += delta
+                                            wireBytes.addAndGet(delta)
+                                            fileBytes.addAndGet(chunk.fileIndex, delta)
+                                        }
+                                        chunk to null
+                                    } catch (e: Exception) {
+                                        if (deltaSoFar > 0L) {
+                                            wireBytes.addAndGet(-deltaSoFar)
+                                            fileBytes.addAndGet(chunk.fileIndex, -deltaSoFar)
+                                        }
+                                        chunk to e
                                     }
-                                    chunk
                                 }
                                 submitted = true
                             }
@@ -248,13 +314,25 @@ internal class NativeTransferClient(context: Context) {
                         val completedFuture = completion.poll(200, TimeUnit.MILLISECONDS)
                         val now = System.nanoTime()
                         if (completedFuture != null) {
-                            val completed = completedFuture.get()
+                            val (completed, err) = completedFuture.get()
                             activeWorkers--
                             activePerFile[completed.fileIndex]--
                             if (activePerFile[completed.fileIndex] == 0) activeFileCount--
-                            finishedChunks++
-                            activeFileName[0] = prepared[completed.fileIndex].item.name
-                            activeFileIndex.set(completed.fileIndex.toLong())
+                            if (err != null) {
+                                val key = "${completed.fileIndex}:${completed.chunkIndex}"
+                                val tries = chunkRetries.getOrDefault(key, 0)
+                                if (err is IOException && tries < 3 && !cancelled.get()) {
+                                    chunkRetries[key] = tries + 1
+                                    Thread.sleep(600)
+                                    queues[completed.fileIndex].addFirst(completed)
+                                } else {
+                                    throw err
+                                }
+                            } else {
+                                finishedChunks++
+                                activeFileName[0] = prepared[completed.fileIndex].item.name
+                                activeFileIndex.set(completed.fileIndex.toLong())
+                            }
                         }
                         publishProgress(now)
                         if (tuning.adaptive && now - lastAdaptTick >= 1_500_000_000L) {
@@ -323,7 +401,7 @@ internal class NativeTransferClient(context: Context) {
                 stagedFiles.forEach { it.delete() }
             }
         }.apply { name = "LoBBY-Transfer"; start() }
-        return TransferOperation(worker, cancelled) {
+        return TransferOperation(worker, cancelled, paused) {
             activeConnections.toList().forEach { it.disconnect() }
         }
     }

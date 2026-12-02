@@ -633,6 +633,15 @@ class MainActivity : ComponentActivity() {
                                 transferAccentColor = if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
                                     CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex)
                                 } else null,
+                                transferPaused = transferOperation?.isPaused() == true || transferStatus == "Paused",
+                                onPauseTransfer = {
+                                    transferOperation?.pause()
+                                    transferStatus = "Paused"
+                                },
+                                onResumeTransfer = {
+                                    transferOperation?.resume()
+                                    transferStatus = "Sending"
+                                },
                                 historyExpandedInSend = historyExpandedInSend,
                                 historyEntries = historyEntries,
                                 formatTimestamp = { timestamp ->

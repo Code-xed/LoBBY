@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -70,6 +71,16 @@ fun LobbyPrimaryButton(
         onClick = onClick,
         enabled = enabled && !loading,
         shape = btnShape,
+        colors = if (spec.isGlass) {
+            ButtonDefaults.buttonColors(
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                disabledContainerColor = Color.Transparent,
+                disabledContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.45f)
+            )
+        } else {
+            ButtonDefaults.buttonColors()
+        },
         contentPadding = PaddingValues(horizontal = 20.dp),
         modifier = modifier
             .fillMaxWidth()

@@ -150,7 +150,8 @@ fun PondRadar(
             .height(330.dp)
             .let { if (themeSpec.isGlass) it.lobbyGlassSurface(radarShape, themeSpec, radarBg) else it },
         shape = radarShape,
-        color = if (themeSpec.isGlass) Color.Transparent else radarBg
+        color = if (themeSpec.isGlass) Color.Transparent else radarBg,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Box(Modifier.fillMaxSize()) {
             Canvas(Modifier.fillMaxSize()) {

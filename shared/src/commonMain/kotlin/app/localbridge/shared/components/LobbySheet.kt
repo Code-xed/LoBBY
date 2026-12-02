@@ -57,6 +57,7 @@ fun LobbySheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         containerColor = sheetBg,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         sheetMaxWidth = 640.dp,
         modifier = modifier
     ) {

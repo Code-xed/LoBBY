@@ -540,7 +540,8 @@ fun HomeScreen(
                 } else it
             },
         shape = webdavCardShape,
-        color = if (homeThemeSpec.isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow
+        color = if (homeThemeSpec.isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(

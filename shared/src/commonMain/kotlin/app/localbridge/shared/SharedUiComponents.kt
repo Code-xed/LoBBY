@@ -44,6 +44,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -82,6 +83,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -274,7 +276,8 @@ fun StatusPill(active: Boolean, activeText: String, idleText: String) {
     Surface(
         modifier = Modifier.let { if (spec.isGlass) it.lobbyGlassSurface(CircleShape, spec, bg) else it },
         shape = CircleShape,
-        color = if (spec.isGlass) Color.Transparent else bg
+        color = if (spec.isGlass) Color.Transparent else bg,
+        contentColor = fg
     ) {
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -353,6 +356,7 @@ fun BouncyCard(
             .then(clickableModifier)
             .let { if (spec.isGlass) it.lobbyGlassSurface(cardShape, spec, animatedColor) else it },
         color = if (spec.isGlass) Color.Transparent else animatedColor,
+        contentColor = MaterialTheme.colorScheme.contentColorFor(animatedColor).takeOrElse { MaterialTheme.colorScheme.onSurface },
         shape = cardShape,
         border = if (spec.isGlass) null else border,
         tonalElevation = if (spec.isGlass) 0.dp else if (selected) 3.dp else 1.dp
@@ -712,8 +716,9 @@ fun ExpressiveNavBar(
             },
         shape = navShape,
         color = if (spec.isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.86f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = if (spec.isGlass) 0.dp else 8.dp,
-        shadowElevation = if (spec.isGlass) 6.dp else 14.dp,
+        shadowElevation = if (spec.isGlass) 0.dp else 14.dp,
         border = if (spec.isGlass) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f))
     ) {
         Row(
@@ -776,14 +781,19 @@ fun ExpressiveNavBar(
                 Surface(
                     shape = RoundedCornerShape(if (isCenterTab) 28.dp else 24.dp),
                     color = pillColor,
-                    shadowElevation = if (isCenterTab) 8.dp else 0.dp,
-                    border = if (isCenterTab) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
+                    contentColor = contentColor,
+                    shadowElevation = if (spec.isGlass) 0.dp else if (isCenterTab) 8.dp else 0.dp,
+                    border = when {
+                        spec.isGlass && (selected || isCenterTab) -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.42f else 0.28f))
+                        !spec.isGlass && isCenterTab -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        else -> null
+                    },
                     modifier = Modifier
                         .weight(if (isCenterTab) 1.15f else 1f)
                         .graphicsLayer {
                             scaleX = itemScale
                             scaleY = itemScale
-                            if (isCenterTab) translationY = -7.dp.toPx()
+                            if (isCenterTab && !spec.isGlass) translationY = -7.dp.toPx()
                         }
                         .clip(RoundedCornerShape(if (isCenterTab) 28.dp else 24.dp))
                         .clickable(interactionSource = interactionSource, indication = null) {

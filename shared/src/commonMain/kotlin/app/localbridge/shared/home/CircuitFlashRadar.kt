@@ -189,7 +189,8 @@ fun CircuitFlashRadar(
             .clip(radarShape)
             .let { if (themeSpec.isGlass) it.lobbyGlassSurface(radarShape, themeSpec, surfaceBg) else it },
         shape = radarShape,
-        color = if (themeSpec.isGlass) Color.Transparent else surfaceBg
+        color = if (themeSpec.isGlass) Color.Transparent else surfaceBg,
+        contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Box(Modifier.fillMaxSize().clip(radarShape)) {
             Canvas(

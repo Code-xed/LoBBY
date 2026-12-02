@@ -277,7 +277,8 @@ fun LobbyFilterChip(
             .lobbyPressable(shape = shape, onClick = onClick)
             .lobbyGlassSurface(shape, spec, baseBg, fillAlpha = if (selected) spec.elevatedFillAlpha else spec.cardFillAlpha),
         shape = shape,
-        color = Color.Transparent
+        color = Color.Transparent,
+        contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -321,7 +322,8 @@ fun SettingsSelectable(
             .lobbyPressable(shape = shape, onClick = onClick)
             .let { if (spec.isGlass) it.lobbyGlassSurface(shape, spec, bg, fillAlpha = if (selected) spec.elevatedFillAlpha else spec.cardFillAlpha) else it },
         shape = shape,
-        color = if (spec.isGlass) Color.Transparent else bg
+        color = if (spec.isGlass) Color.Transparent else bg,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -412,7 +414,8 @@ fun SettingsInfoCard(
             .fillMaxWidth()
             .let { if (spec.isGlass) it.lobbyGlassSurface(infoShape, spec, pair.container, fillAlpha = spec.elevatedFillAlpha) else it },
         shape = infoShape,
-        color = if (spec.isGlass) Color.Transparent else pair.container
+        color = if (spec.isGlass) Color.Transparent else pair.container,
+        contentColor = pair.content
     ) {
         Row(
             modifier = Modifier.padding(16.dp),
@@ -517,7 +520,8 @@ fun SettingsHubTile(
             .lobbyPressable(shape = shape, onClick = onClick)
             .let { if (spec.isGlass) it.lobbyGlassSurface(shape, spec, pair.container) else it },
         shape = shape,
-        color = if (spec.isGlass) Color.Transparent else pair.container
+        color = if (spec.isGlass) Color.Transparent else pair.container,
+        contentColor = pair.content
     ) {
         Box(Modifier.fillMaxSize()) {
             Canvas(

@@ -2,98 +2,98 @@
 
 **Local-first file sharing over your existing Wi-Fi network.**
 
-LoBBY discovers nearby LoBBY devices over mDNS and provides a native Android
-sending and receiving experience alongside a browser compatibility interface.
-The v0.5-alpha line introduces paired device identities, receiver approval,
-encrypted native transfer sessions, parallel chunk scheduling and performance
-profiles.
+LoBBY discovers nearby LoBBY devices over mDNS (`_lobby._tcp.`) and delivers a modern Compose Multiplatform sending and receiving experience alongside a built-in WebDAV browser compatibility interface. The **1.0-alpha** architecture brings a shared KMP UI (`:shared`), discovery-centered Home with **Pond Radar** and **Circuit Flash** modes, water-droplet transfer animations, pause/resume/retry chunk scheduling, Wi-Fi band capability probing, procedural Space-Bot device sigils, and customizable sounds & explicit-amplitude haptics.
 
 LoBBY is an independent open-source project by **Code-xed**.
 
-## What it does
+---
 
-- Discovers nearby LoBBY installations on the same local network.
-- Uses a persistent Android Keystore device identity and one-time verification-code pairing.
-- Lets the receiver ask for each transfer or automatically accept previously trusted devices.
-- Encrypts native transfer payload chunks with AES-GCM and authenticates transfer-session requests.
-- Transfers multiple files concurrently and can run multiple chunk connections per file, within a global adaptive worker limit.
-- Shows sender and receiver progress, per-file completion, throughput and estimated time remaining.
-- Provides Battery Saver, Balanced, Performance, Maximum Throughput and Custom profiles.
-- Benchmarks signed parallel HTTP uploads with generated data and stores the best measured configuration per peer and direction.
-- Keeps an in-app Received/history view and Android notifications for native transfer requests and completed transfers.
-- Receives into temporary app-private files before finalizing completed native transfers into the configured shared folder.
-- Preserves the browser URL/QR compatibility interface and the existing HTTP `PUT` upload route.
-- Supports Android Share Sheet intake for one or multiple files.
+## What It Does
 
-## Performance target
+### Discovery & Adaptive Wi-Fi Probing
+- Discovers nearby LoBBY installations on the same local network via `_lobby._tcp.` mDNS with platform identification (`plat` TXT attribute) and deterministic radar positioning.
+- **Wi-Fi Capability Probing (`wcap`):** Advertises and compares each device's max supported Wi-Fi band (`2.4 GHz` / `5 GHz` / `6 GHz`) and Wi-Fi standard (`Wi-Fi 4` / `5` / `6` / `7`) plus active frequency/Mbps.
+- **Optimal Link Advisor:** Alerts you on Home when both devices support `5 GHz` / `Wi-Fi 6` while connected over `2.4 GHz`, with a one-tap shortcut to Hotspot & Tethering settings.
 
-The engineering target is a **60 MB/s median sustained native payload rate** on
-capable modern Wi-Fi devices. This is a target, not a guarantee. Actual
-throughput depends on both devices, the access point, signal quality, network
-contention, CPU, source storage and destination storage. LoBBY applies no
-artificial bandwidth cap. Older devices use the fastest stable configuration
-their hardware can sustain.
+### Secure Paired Native Transfers
+- Persistent Android Keystore P-256 identity with six-digit ECDH verification-code pairing and trusted-peer management (rename, revoke, auto-accept trusted).
+- End-to-end encrypted file chunks using **AES-GCM** and signed transfer-session requests.
+- Parallel multi-file and multi-chunk scheduling with **Pause**, **Resume**, **Cancel**, **Retry**, and automatic transient chunk retries (up to 3 retries per chunk on brief network drops or band switches).
+- Receives into temporary app-private staging files before finalizing completed transfers into your chosen shared folder (defaults to `Downloads/LobbyShare` when All Files Access is granted).
+- Full **Transfer History** screen with `All` / `Received` / `Sent` filters, day grouping, open/share/delete actions, and detail sheets.
+- Preserves the browser URL/QR WebDAV compatibility interface (with optional independent WebDAV serve folder & custom pluggable website folder) and direct HTTP `PUT` upload compatibility.
+- Supports Android Share Sheet intake for single or multiple files.
 
-The benchmark is a useful configuration probe, not a promise of real-file
-throughput. It uses generated data and temporary receiver-cache writes; it does
-not fully reproduce sender source-storage reads, AES-GCM encryption cost or the
-final copy/rename path of every SAF provider.
+### UI, Customization & Feedback
+- **Home Radar Modes:** Switch between **Pond Radar** (animated concentric water ripples) and **Circuit Flash** (real-time FBM domain-warped dot-matrix grid, traveling signal traces, scan sweep, target reticle, sector boxes, and interactive tap bursts).
+- **Circuit Flash Customizer:** Built-in customizer in Settings with 5 presets (`Signal`, `Thermal`, `Sonar`, `Circuit`, `Mono`), custom hex colors (`Signal`, `Accent`, `Background`), cell shapes (`Rect`, `Square`, `Dot`, `Diamond`), HUD toggles, and 19 fine-tuning sliders. When Circuit Flash is active, the Home screen adapts its accent palette to match your radar theme.
+- **Space-Bot Device Sigils:** Deterministic dual-tone 5×5 orbital sigil avatars (`DeviceAvatarV2`) with platform badge, trusted shield, and squiggly-only wave progress rings that adapt to the sender's sigil color (receiving) or Circuit Flash theme (sending).
+- **Theme, Motion & Progress:** `Light` / `Dark` / `System` themes, Android 12+ Material You dynamic colors, circular theme reveal sweep, `Full` / `Reduced` / `Off` animation modes, optional motion effect toggles, and 4 progress bar styles (`Wormy line`, `Smooth pill`, `Segmented`, `Pulse glow`).
+- **Sounds & Haptics:** `SoundPool` audio engine with authored mono `.wav` clips, 5%-stepped volume preview, per-event sound toggles, and `VibrationEffect` explicit-amplitude haptics with `Light` / `Medium` / `Strong` intensity scaling.
+- **Bento Settings Hub:** 9 tonal category tiles (**Appearance**, **Sounds**, **Haptics**, **Motion**, **Sharing**, **Discovery**, **Transfers**, **Storage** with `StatFs` disk usage, and **About & help** with safe UI/feedback reset).
 
-## Build
+---
 
-The project uses Android Gradle Plugin 8.7.3, Kotlin 2.0.21, compile SDK 35
-and Java 17. Release builds and publishing are handled by the repository's
-GitHub Actions workflow. The workflow publishes v0.5.x-alpha releases from
-`main`.
+## Architecture & Tech Stack
+
+- **Modules:**
+  - `:shared` (`app.localbridge.shared`) — Compose Multiplatform **1.7.3** / Kotlin **2.0.21** UI, navigation (`LobbyRoute`/`LobbyNavigator`), theme, animations, and platform contracts (`androidTarget`, `desktop` JVM, `iosX64`/`iosArm64`/`iosSimulatorArm64`).
+  - `:app` (`app.localbridge`) — Android shell (AGP **8.7.3**, minSdk **26**, targetSdk **35**, Java **17**), `LocalBridgeServer` (NanoHTTPD), `NativeTransferClient`, `LobbyDiscovery`, `AndroidFeedbackManager`, `WifiCapabilityProbe`, and `ConfigBackupStore`.
+  - `:desktopApp` — Desktop JVM host scaffold.
+  - `WebDAV-UI/` — Browser compatibility UI served over local HTTP.
+
+---
+
+## Performance Target
+
+The engineering target is a **60 MB/s median sustained native payload rate** on capable modern Wi-Fi devices. This is a target, not a guarantee — actual throughput depends on both devices, access point/hotspot band (`5 GHz` / `6 GHz` vs `2.4 GHz`), signal quality, CPU, and storage speed. LoBBY applies no artificial bandwidth cap.
+
+---
 
 ## Use
 
-1. Install the APK from the project's GitHub Releases.
-2. Select the folder where received files should be saved.
-3. Turn on LoBBY on the receiving device.
-4. On the sending device, select the nearby receiver or share files to LoBBY.
-5. Pair the devices the first time. Compare the six-digit verification code on both devices before approving the pairing.
-6. Send files. The receiver accepts or declines unless trusted-device auto-accept is enabled.
-7. Configure transfer behaviour under **Settings → Transfer Performance** and run a benchmark against a paired receiver.
-8. Open **Inbox** to review received files and transfer history.
-9. For browser-only clients, open the displayed LAN address or scan the browser QR code.
+1. Install the APK from GitHub Releases.
+2. On first boot, grant storage access (defaults to `Downloads/LobbyShare`) or choose a SAF folder.
+3. Tap **Turn on** on Home to start local mDNS discovery and the receiving server.
+4. Select a nearby device on the radar (or use **Share** from another app to pre-fill files).
+5. Pair devices on first contact by confirming the 6-digit verification code on both screens.
+6. Monitor live progress, pause/resume/cancel transfers, or review past transfers in **Transfer history**.
+7. Customize **Radar style**, **Circuit Flash** colors, **Theme**, **Sounds**, **Haptics**, and **Transfer performance** under **Settings**.
 
-## Network and security notes
+---
 
-The native LoBBY API uses signed device identities, authenticated transfer
-sessions and AES-GCM encrypted file chunks. Its HTTP control metadata remains
-visible to devices on the local network; the project does not currently wrap
-the whole connection in TLS.
+## Network & Security Notes
 
-The legacy browser compatibility routes, including direct `PUT` uploads, remain
-unauthenticated and unencrypted for backwards compatibility. They do not use
-the native pairing, accept/decline or temporary-file workflow. Anyone who can
-reach those legacy routes may be able to access or modify exposed data while
-sharing is enabled. Use a trusted private network and turn off LoBBY when not
-needed.
+- The native LoBBY API uses signed device identities, authenticated sessions, and AES-GCM encrypted payload chunks. HTTP control metadata remains visible on the LAN (no TLS wrapper yet).
+- Legacy browser compatibility routes (`WebDAV-UI` and direct `PUT`) remain unauthenticated and unencrypted for backwards compatibility. Use only on trusted private networks and turn off LoBBY when finished.
 
-## Current limitations
+---
 
-- Browser-only devices are not mDNS-discoverable; use the local URL/QR fallback.
-- Sender-side resume after the sender app process is killed and relaunched is not yet durable. Active chunk retries and receiver-side session restoration are implemented.
-- The current benchmark measures synthetic signed HTTP uploads into receiver cache, not every stage of a real encrypted file transfer.
-- iOS, Windows and Linux clients are not included in this Android build.
-- Automatic hotspot creation and QR-assisted Wi-Fi joining are not implemented.
+## Current Limitations & To-Do List
 
-## Open-source license
+### Known Limitations
+- **System Hotspot Auto-Switching:** Android blocks third-party apps from programmatically changing `SoftApConfiguration` (2.4 GHz ↔ 5 GHz / Wi-Fi 6) without privileged system permissions (`TETHER_PRIVILEGED` / `NETWORK_SETTINGS`). LoBBY probes hardware capabilities and provides a one-tap Hotspot settings shortcut instead.
+- **Cross-Platform Client Implementations:** `:shared` compiles across Android, Desktop, and iOS targets, but full native discovery/server/transfer backends are currently implemented for **Android** only (iOS and Desktop use stub ports).
+- **Process-Death Sender Resume:** Active transfer pause/resume and automatic transient chunk retries work within a live session, and receiver-side session restoration is supported, but resuming a partially sent transfer after the sender app process is force-killed is not yet persisted to disk.
+- **Browser Clients:** Browser-only devices are not mDNS-discoverable and must use the local LAN URL or QR code.
 
-LoBBY's original source code and project documentation are licensed under the
-[Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0).
-See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Third-party dependencies keep
-their own licenses; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+### To-Do / Roadmap
+- [ ] **Durable Sender Checkpoints:** Persist sender chunk bitmaps across app restarts for process-death resume.
+- [ ] **Touch-to-Share / Proximity:** Implement NFC/BLE discovery hint backend behind `ProximityPort`.
+- [ ] **Desktop (Windows/Linux/macOS) Backend:** Implement `LobbyDiscoveryPort`, HTTP/crypto client & server, and `FeedbackPort` for `:desktopApp`.
+- [ ] **iOS Target Backend:** Implement Bonjour discovery, `FeedbackPort` (`UIKit` / `AVFoundation`), and file transfer backend in `iosMain`.
+- [ ] **Custom Device Name Editing:** Allow editing the advertised `LoBBY-` mDNS device name directly in Settings → Discovery.
+- [ ] **TLS / HTTPS Option:** Optional self-signed/pinned TLS transport wrapper for native control metadata and WebDAV UI.
+- [ ] **Pre-Accept Thumbnails:** Optional encrypted thumbnail metadata preview for incoming image/video requests.
+- [ ] **Instrumentation & Macrobenchmark:** Compose UI clock tests (`DropletController` P1–P7) and Macrobenchmark frame-timing profiles.
 
-## Support the project
+---
 
-LoBBY is free to use. If you find it useful and want to support continued
-maintenance, you can do so voluntarily at https://buymeacoffee.com/codexed.
-Support is optional and does not unlock features or change app functionality.
+## Open-Source License
 
-## Project links
+LoBBY's original source code and project documentation are licensed under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0). See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Third-party dependencies keep their own licenses; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+## Project Links
 
 - Source code: https://github.com/Code-xed/Local-Bridge
 - Support: https://buymeacoffee.com/codexed

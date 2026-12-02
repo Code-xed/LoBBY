@@ -50,9 +50,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyMotion
+import app.localbridge.shared.design.LobbyThemeBackdrop
+import app.localbridge.shared.design.LobbyThemePack
+import app.localbridge.shared.design.LobbyThemeRegistry
 import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.LocalAppActive
 import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.LocalMotionOptions
 import app.localbridge.shared.design.MotionOptions
 import app.localbridge.shared.design.ObsidianDarkColors
@@ -60,6 +64,7 @@ import app.localbridge.shared.design.ObsidianLightColors
 import app.localbridge.shared.design.PlatformSystemBarsSync
 import app.localbridge.shared.design.ThemeMode
 import app.localbridge.shared.design.ThemeRevealHost
+import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.design.rememberPlatformDynamicScheme
 import app.localbridge.shared.feedback.FeedbackPort
 import app.localbridge.shared.feedback.LocalFeedback
@@ -130,6 +135,7 @@ fun JetBrainsMonoFamily(): FontFamily = FontFamily(
 @Composable
 fun LobbyExpressiveTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
+    themePack: LobbyThemePack = LobbyThemePack.OBSIDIAN,
     dynamicColor: Boolean = false,
     animationMode: AnimationMode = AnimationMode.FULL,
     motionOptions: MotionOptions = MotionOptions(),
@@ -145,8 +151,9 @@ fun LobbyExpressiveTheme(
         ThemeMode.DARK -> true
     }
     val dynamicScheme = if (dynamicColor) rememberPlatformDynamicScheme(dark) else null
-    val colorScheme = dynamicScheme ?: if (dark) ObsidianDarkColors else ObsidianLightColors
-    val motion = remember(animationMode) { LobbyMotion.forMode(animationMode) }
+    val colorScheme = LobbyThemeRegistry.resolveColorScheme(themePack, dark, dynamicScheme)
+    val themeSpec = remember(themePack, dark) { LobbyThemeRegistry.resolveSpec(themePack, dark) }
+    val motion = remember(themePack, animationMode) { LobbyMotion.forPack(themePack, animationMode) }
 
     PlatformSystemBarsSync(dark)
 
@@ -170,21 +177,25 @@ fun LobbyExpressiveTheme(
     CompositionLocalProvider(
         LocalAnimationMode provides animationMode,
         LocalLobbyMotion provides motion,
+        LocalLobbyThemeSpec provides themeSpec,
         LocalMotionOptions provides motionOptions,
         LocalAppActive provides appActive,
         LocalFeedback provides feedbackPort
     ) {
         ThemeRevealHost(
-            themeKey = Triple(dark, dynamicColor, themeMode),
+            themeKey = Triple(dark, dynamicColor, themePack),
             triggerOffset = themeTriggerOffset,
             animationMode = if (motionOptions.fxThemeReveal) animationMode else AnimationMode.OFF
         ) {
             MaterialTheme(
                 colorScheme = colorScheme,
                 shapes = ExpressiveShapes,
-                typography = typography,
-                content = content
-            )
+                typography = typography
+            ) {
+                LobbyThemeBackdrop {
+                    content()
+                }
+            }
         }
     }
 }
@@ -349,11 +360,42 @@ fun ExpressiveProgressBar(
     modifier: Modifier = Modifier,
     colorOverride: Color? = null
 ) {
+    val spec = LocalLobbyThemeSpec.current
     val animatedProgress by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "progressFill"
     )
+    if (spec.useCupertinoProgress && style == ProgressBarStyle.SMOOTH_PILL) {
+        val primary = colorOverride ?: MaterialTheme.colorScheme.primary
+        val accent = MaterialTheme.colorScheme.secondary
+        val track = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (spec.isDark) 0.48f else 0.72f)
+        Canvas(modifier.fillMaxWidth().height(8.dp)) {
+            val midY = size.height / 2f
+            val stroke = 5.dp.toPx()
+            drawLine(track, Offset(0f, midY), Offset(size.width, midY), stroke, StrokeCap.Round)
+            val fillX = size.width * animatedProgress
+            if (fillX > 2f) {
+                drawLine(
+                    brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        colors = listOf(primary, accent)
+                    ),
+                    start = Offset(0f, midY),
+                    end = Offset(fillX, midY),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.36f),
+                    start = Offset(1.dp.toPx(), midY - stroke * 0.22f),
+                    end = Offset((fillX - 1.dp.toPx()).coerceAtLeast(1.dp.toPx()), midY - stroke * 0.22f),
+                    strokeWidth = 1.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        return
+    }
     when (style) {
         ProgressBarStyle.WORMY_LINE -> WavyProgressBar(progress = animatedProgress, modifier = modifier, colorOverride = colorOverride)
         ProgressBarStyle.SMOOTH_PILL -> {
@@ -653,16 +695,28 @@ fun ExpressiveNavBar(
         NavTab("send", null, "Transfer and Files", PhosphorIcons.Regular.ArrowsDownUp, PhosphorIcons.Bold.ArrowsDownUp),
         NavTab("settings", "Settings", "Settings", PhosphorIcons.Regular.Gear, PhosphorIcons.Fill.Gear)
     )
+    val spec = LocalLobbyThemeSpec.current
+    val navShape = RoundedCornerShape(34.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 28.dp),
-        shape = RoundedCornerShape(34.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.86f),
-        tonalElevation = 8.dp,
-        shadowElevation = 14.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f))
+            .padding(horizontal = 24.dp, vertical = 28.dp)
+            .let {
+                if (spec.isGlass) {
+                    it.lobbyGlassSurface(
+                        shape = navShape,
+                        spec = spec,
+                        baseColor = MaterialTheme.colorScheme.surfaceContainer,
+                        fillAlpha = spec.dockFillAlpha
+                    )
+                } else it
+            },
+        shape = navShape,
+        color = if (spec.isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.86f),
+        tonalElevation = if (spec.isGlass) 0.dp else 8.dp,
+        shadowElevation = if (spec.isGlass) 6.dp else 14.dp,
+        border = if (spec.isGlass) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f))
     ) {
         Row(
             Modifier

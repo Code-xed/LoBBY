@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import app.localbridge.shared.design.LocalLobbyThemeSpec
 import kotlinx.coroutines.launch
 
 /**
@@ -45,10 +46,17 @@ fun LobbySheet(
         }
     }
 
+    val spec = LocalLobbyThemeSpec.current
+    val sheetBg = if (spec.isGlass) {
+        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = spec.sheetFillAlpha)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = sheetBg,
         sheetMaxWidth = 640.dp,
         modifier = modifier
     ) {

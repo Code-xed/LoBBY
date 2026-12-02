@@ -71,6 +71,7 @@ import app.localbridge.shared.components.SettingsSelectable
 import app.localbridge.shared.components.SettingsSlider
 import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.MotionOptions
 import app.localbridge.shared.design.ThemeMode
 import app.localbridge.shared.design.lobbyReveal
@@ -193,7 +194,9 @@ fun SettingsScreen(
     transportMode: DiscoveryTransportMode = DiscoveryTransportMode.LAN_MDNS,
     onSelectTransportMode: (DiscoveryTransportMode) -> Unit = {},
     webdavEnabled: Boolean = false,
-    onToggleWebdav: (Boolean) -> Unit = {}
+    onToggleWebdav: (Boolean) -> Unit = {},
+    themePack: LobbyThemePack = LobbyThemePack.OBSIDIAN,
+    onSelectThemePack: (LobbyThemePack) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -374,7 +377,30 @@ fun SettingsScreen(
                 footerTip = "Dynamic color changes accent tones on Android 12+."
             ) {
                 LobbySection(title = "Theme & palette", accent = Color(0xFF5B7CFA)) {
-                    LobbyGroupItem(index = 0, count = 2) {
+                    LobbyGroupItem(index = 0, count = 3) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Theme pack", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LobbyThemePack.values().forEach { pack ->
+                                    FilterChip(
+                                        selected = themePack == pack,
+                                        onClick = { onSelectThemePack(pack) },
+                                        label = { Text(pack.title) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            Text(
+                                themePack.subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    LobbyGroupItem(index = 1, count = 3) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Theme mode", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                             Row(
@@ -392,7 +418,7 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    LobbyGroupItem(index = 1, count = 2) {
+                    LobbyGroupItem(index = 2, count = 3) {
                         SettingsToggle(
                             title = "Material You wallpaper palette",
                             subtitle = "Use Android 12+ system dynamic colors.",

@@ -86,6 +86,24 @@ data class LobbyMotion(
             AnimationMode.REDUCED -> Reduced
             AnimationMode.OFF -> Off
         }
+
+        val IosGlass = LobbyMotion(
+            fastSpatial = spring(dampingRatio = 0.85f, stiffness = 640f),
+            defaultSpatial = spring(dampingRatio = 0.86f, stiffness = 420f),
+            slowSpatial = spring(dampingRatio = 0.90f, stiffness = 240f),
+            fastSpatialDp = spring(dampingRatio = 0.85f, stiffness = 640f),
+            defaultSpatialDp = spring(dampingRatio = 0.86f, stiffness = 420f),
+            fastEffects = tween(durationMillis = 150),
+            defaultEffects = tween(durationMillis = 240),
+            slowEffects = tween(durationMillis = 340),
+            defaultEffectsColor = tween(durationMillis = 220)
+        )
+
+        fun forPack(pack: LobbyThemePack, mode: AnimationMode): LobbyMotion = when (mode) {
+            AnimationMode.FULL -> if (pack == LobbyThemePack.IOS_GLASS) IosGlass else Full
+            AnimationMode.REDUCED -> Reduced
+            AnimationMode.OFF -> Off
+        }
     }
 }
 

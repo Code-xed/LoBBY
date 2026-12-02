@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.LocalLobbyThemeSpec
+import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.design.lobbyPressable
 
 /**
@@ -68,6 +70,7 @@ fun LobbyGroupItem(
     content: @Composable () -> Unit
 ) {
     val motion = LocalLobbyMotion.current
+    val spec = LocalLobbyThemeSpec.current
     val isFirst = index == 0
     val isLast = index == count - 1
 
@@ -105,9 +108,9 @@ fun LobbyGroupItem(
     }
 
     Surface(
-        modifier = interactiveModifier,
+        modifier = if (spec.isGlass) interactiveModifier.lobbyGlassSurface(shape, spec, bg) else interactiveModifier,
         shape = shape,
-        color = bg
+        color = if (spec.isGlass) Color.Transparent else bg
     ) {
         content()
     }

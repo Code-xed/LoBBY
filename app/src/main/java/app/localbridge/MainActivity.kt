@@ -152,6 +152,10 @@ class MainActivity : ComponentActivity() {
                 val saved = prefs.getString("theme_mode", ThemeMode.DARK.name)
                 mutableStateOf(ThemeMode.values().firstOrNull { it.name == saved } ?: ThemeMode.DARK)
             }
+            var themePack by remember {
+                val saved = prefs.getString("theme_pack", LobbyThemePack.OBSIDIAN.name)
+                mutableStateOf(LobbyThemePack.values().firstOrNull { it.name == saved } ?: LobbyThemePack.OBSIDIAN)
+            }
             var dynamicColor by remember {
                 mutableStateOf(prefs.getBoolean("dynamic_color", false))
             }
@@ -212,6 +216,7 @@ class MainActivity : ComponentActivity() {
             }
             LobbyExpressiveTheme(
                 themeMode = themeMode,
+                themePack = themePack,
                 dynamicColor = dynamicColor,
                 animationMode = animationMode,
                 motionOptions = motionOptions,
@@ -1085,6 +1090,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onResetAppearanceAndFeedback = {
                                     themeMode = ThemeMode.DARK
+                                    themePack = LobbyThemePack.OBSIDIAN
                                     dynamicColor = false
                                     progressBarStyle = ProgressBarStyle.WORMY_LINE
                                     animationMode = AnimationMode.FULL
@@ -1092,6 +1098,7 @@ class MainActivity : ComponentActivity() {
                                     feedbackSettings = FeedbackSettings()
                                     prefs.edit()
                                         .remove("theme_mode")
+                                        .remove("theme_pack")
                                         .remove("dynamic_color")
                                         .remove("progress_bar_style")
                                         .remove("animation_mode")
@@ -1178,7 +1185,13 @@ class MainActivity : ComponentActivity() {
                                 transportMode = transportMode,
                                 onSelectTransportMode = { selectTransportMode(it) },
                                 webdavEnabled = webdavEnabled,
-                                onToggleWebdav = { setWebdavEnabled(it) }
+                                onToggleWebdav = { setWebdavEnabled(it) },
+                                themePack = themePack,
+                                onSelectThemePack = { pack ->
+                                    themePack = pack
+                                    prefs.edit().putString("theme_pack", pack.name).apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                }
                             )
                         }
                         }

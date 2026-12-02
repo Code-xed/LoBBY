@@ -45,6 +45,7 @@ object ConfigBackupStore {
             .put("sound_volume", main.getFloat("sound_volume", 0.8f).toDouble())
             .put("haptic_enabled", main.getBoolean("haptic_enabled", true))
             .put("progress_bar_style", main.getString("progress_bar_style", null))
+            .put("theme_pack", main.getString("theme_pack", null))
             .put("radar_style", main.getString("radar_style", null))
             .put("circuit_flash_settings", main.getString("circuit_flash_settings", null))
             .put("share_path", main.getString("share_path", "/files"))
@@ -107,6 +108,7 @@ object ConfigBackupStore {
         }
         restoreBool("haptic_enabled")
         restoreString("progress_bar_style")
+        restoreString("theme_pack")
         restoreString("radar_style")
         restoreString("circuit_flash_settings")
         restoreString("share_path")

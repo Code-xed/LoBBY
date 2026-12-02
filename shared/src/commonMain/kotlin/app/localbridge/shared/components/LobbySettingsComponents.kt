@@ -61,6 +61,8 @@ import app.localbridge.shared.SectionLabel
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.LocalLobbyThemeSpec
+import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.design.lobbyReveal
 import app.localbridge.shared.design.tonal
@@ -396,12 +398,14 @@ fun SettingsHubTile(
     } else 0f
 
     val shape = RoundedCornerShape(24.dp)
+    val spec = LocalLobbyThemeSpec.current
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .lobbyPressable(shape = shape, onClick = onClick),
+            .lobbyPressable(shape = shape, onClick = onClick)
+            .let { if (spec.isGlass) it.lobbyGlassSurface(shape, spec, pair.container) else it },
         shape = shape,
-        color = pair.container
+        color = if (spec.isGlass) Color.Transparent else pair.container
     ) {
         Box(Modifier.fillMaxSize()) {
             Canvas(

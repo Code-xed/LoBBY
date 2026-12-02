@@ -25,14 +25,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.LocalAnimationMode
+import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.rememberLobbyClock
 import app.localbridge.shared.screens.QueuedSendFileUi
 import com.adamglin.PhosphorIcons
@@ -88,6 +93,37 @@ fun LobbyLoadingBlob(
     modifier: Modifier = Modifier
 ) {
     val clock by rememberLobbyClock()
+    val spec = LocalLobbyThemeSpec.current
+    val mode = LocalAnimationMode.current
+
+    if (spec.useCupertinoSpinner) {
+        val activeTick = if (mode == AnimationMode.FULL) ((clock * 12f).toInt() % 12) else 0
+        Canvas(modifier.size(size)) {
+            val cx = this.size.width / 2f
+            val cy = this.size.height / 2f
+            val outerR = this.size.minDimension * 0.44f
+            val innerR = this.size.minDimension * 0.22f
+            val strokeW = (this.size.minDimension * 0.085f).coerceAtLeast(1.5f)
+            for (i in 0 until 12) {
+                val angle = (i * 30f - 90f) * (PI.toFloat() / 180f)
+                val dist = (i - activeTick + 12) % 12
+                val alpha = 0.20f + 0.80f * (dist / 11f)
+                val sx = cx + innerR * cos(angle)
+                val sy = cy + innerR * sin(angle)
+                val ex = cx + outerR * cos(angle)
+                val ey = cy + outerR * sin(angle)
+                drawLine(
+                    color = color.copy(alpha = alpha),
+                    start = Offset(sx, sy),
+                    end = Offset(ex, ey),
+                    strokeWidth = strokeW,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        return
+    }
+
     val t = clock * (2f * PI.toFloat() / 1.4f)
 
     Canvas(modifier.size(size)) {

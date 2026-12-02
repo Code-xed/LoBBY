@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -156,32 +157,75 @@ fun DeviceAvatarV2(
 
         val tileSize = size * insetFraction
         val identiconHash = remember(clean) { fnv1aHash(clean) }
+        val sigilColors = remember(clean, identiconHash) { deriveSigilPalette(identiconHash) }
         Box(
             modifier = Modifier
                 .size(tileSize)
                 .clip(RoundedCornerShape(cornerRadius))
-                .background(bg),
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(sigilColors.bgTop, sigilColors.bgBottom)
+                    )
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(tileSize * 0.22f)
-            ) {
-                val cell = this.size.minDimension / 5f
-                val corner = CornerRadius(cell * 0.25f, cell * 0.25f)
-                val gap = cell * 0.14f
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = this.size.width
+                val h = this.size.height
+                val cx = w / 2f
+                val cy = h / 2f
+                val minD = this.size.minDimension
+
+                // Subtle orbital telemetry ring + 4 cardinal ticks
+                drawCircle(
+                    color = sigilColors.primary.copy(alpha = 0.22f),
+                    radius = minD * 0.41f,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = (minD * 0.025f).coerceAtLeast(1f))
+                )
+                val tickR1 = minD * 0.43f
+                val tickR2 = minD * 0.48f
+                val tickStroke = (minD * 0.025f).coerceAtLeast(1f)
+                drawLine(sigilColors.accent.copy(alpha = 0.35f), Offset(cx, cy - tickR1), Offset(cx, cy - tickR2), tickStroke, StrokeCap.Round)
+                drawLine(sigilColors.accent.copy(alpha = 0.35f), Offset(cx, cy + tickR1), Offset(cx, cy + tickR2), tickStroke, StrokeCap.Round)
+                drawLine(sigilColors.accent.copy(alpha = 0.35f), Offset(cx - tickR1, cy), Offset(cx - tickR2, cy), tickStroke, StrokeCap.Round)
+                drawLine(sigilColors.accent.copy(alpha = 0.35f), Offset(cx + tickR1, cy), Offset(cx + tickR2, cy), tickStroke, StrokeCap.Round)
+
+                // Top-left diagonal glass sheen
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
+                        center = Offset(w * 0.24f, h * 0.22f),
+                        radius = minD * 0.55f
+                    ),
+                    radius = minD * 0.55f,
+                    center = Offset(w * 0.24f, h * 0.22f)
+                )
+
+                // 5x5 Symmetric Space-Bot / Telemetry Sigil
+                val gridSize = minD * 0.58f
+                val cell = gridSize / 5f
+                val corner = CornerRadius(cell * 0.34f, cell * 0.34f)
+                val gap = cell * 0.15f
                 val drawSize = (cell - gap).coerceAtLeast(1f)
-                val ox = (this.size.width - cell * 5f) / 2f + gap / 2f
-                val oy = (this.size.height - cell * 5f) / 2f + gap / 2f
+                val ox = (w - gridSize) / 2f + gap / 2f
+                val oy = (h - gridSize) / 2f + gap / 2f
+
                 for (row in 0 until 5) {
                     for (col in 0 until 3) {
                         val bitIdx = row * 3 + col
-                        val active = ((identiconHash shr bitIdx) and 1u) == 1u
+                        val isVisor = (row == 1 && col == 1)
+                        val isCore = (row == 2 && col == 2)
+                        val active = isVisor || isCore || (((identiconHash shr bitIdx) and 1u) == 1u)
                         if (active) {
+                            val cellColor = when {
+                                isVisor -> sigilColors.visor
+                                isCore || (((identiconHash shr (bitIdx + 15)) and 1u) == 1u) -> sigilColors.accent
+                                else -> sigilColors.primary
+                            }
                             val top = oy + row * cell
                             drawRoundRect(
-                                color = fg,
+                                color = cellColor,
                                 topLeft = Offset(ox + col * cell, top),
                                 size = Size(drawSize, drawSize),
                                 cornerRadius = corner
@@ -189,7 +233,7 @@ fun DeviceAvatarV2(
                             val mirrorCol = 4 - col
                             if (mirrorCol != col) {
                                 drawRoundRect(
-                                    color = fg,
+                                    color = cellColor,
                                     topLeft = Offset(ox + mirrorCol * cell, top),
                                     size = Size(drawSize, drawSize),
                                     cornerRadius = corner
@@ -396,4 +440,44 @@ private fun fnv1aHash(key: String): UInt {
     }
     // Ensure at least 5 active half-grid bits so short/unusual names never look empty
     return if ((hash and 0x7FFFu).countOneBits() < 5) hash or 0x52A5u else hash
+}
+
+private data class SigilPalette(
+    val bgTop: Color,
+    val bgBottom: Color,
+    val primary: Color,
+    val accent: Color,
+    val visor: Color
+)
+
+private fun deriveSigilPalette(hash: UInt): SigilPalette {
+    val hue = (hash % 360u).toFloat()
+    val accentHue = (hue + 48f + ((hash shr 9) % 45u).toFloat()) % 360f
+    return SigilPalette(
+        bgTop = hslColor(hue, 0.36f, 0.21f),
+        bgBottom = hslColor(hue, 0.42f, 0.12f),
+        primary = hslColor(hue, 0.78f, 0.70f),
+        accent = hslColor(accentHue, 0.84f, 0.74f),
+        visor = Color(0xFFF4FAFF)
+    )
+}
+
+private fun hslColor(hDeg: Float, s: Float, l: Float): Color {
+    val c = (1f - abs(2f * l - 1f)) * s
+    val x = c * (1f - abs((hDeg / 60f) % 2f - 1f))
+    val m = l - c / 2f
+    val (r1, g1, b1) = when {
+        hDeg < 60f -> Triple(c, x, 0f)
+        hDeg < 120f -> Triple(x, c, 0f)
+        hDeg < 180f -> Triple(0f, c, x)
+        hDeg < 240f -> Triple(0f, x, c)
+        hDeg < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    return Color(
+        red = (r1 + m).coerceIn(0f, 1f),
+        green = (g1 + m).coerceIn(0f, 1f),
+        blue = (b1 + m).coerceIn(0f, 1f),
+        alpha = 1f
+    )
 }

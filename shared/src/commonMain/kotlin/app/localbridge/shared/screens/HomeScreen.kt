@@ -49,7 +49,6 @@ import app.localbridge.shared.ManropeFamily
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.SectionLabel
-import app.localbridge.shared.SettingsAccordion
 import app.localbridge.shared.StatusPill
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.WifiCapabilityInfo
@@ -133,7 +132,6 @@ fun HomeScreen(
 ) {
     val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
-    var browserExpanded by remember { mutableStateOf(false) }
 
     val discoveryState = remember(running, nearbyDevices.size) {
         if (running) {
@@ -553,110 +551,105 @@ fun HomeScreen(
         }
     }
 
-    // Browser / WebDAV safeguard toggle & troubleshooting shortcut
+    // Consolidated WebDAV & Browser QR access card
     val homeThemeSpec = LocalLobbyThemeSpec.current
     val webdavCardShape = RoundedCornerShape(if (homeThemeSpec.isGlass) 20.dp else 18.dp)
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .let {
-                if (homeThemeSpec.isGlass) {
-                    it.lobbyGlassSurface(webdavCardShape, homeThemeSpec, MaterialTheme.colorScheme.surfaceContainerLow)
-                } else it
-            },
-        shape = webdavCardShape,
-        color = if (homeThemeSpec.isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface
-    ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("WebDAV browser mode", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (webdavEnabled) "Browser & WebDAV routes active" else "Safeguarded off · Native encrypted only",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                LobbySwitch(checked = webdavEnabled, onCheckedChange = onToggleWebdav)
-            }
-            TextButton(
-                onClick = {
-                    feedback.selection()
-                    onUseWebdavFallback()
-                },
-                modifier = Modifier.align(Alignment.Start)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text("Having problems transferring? Use WebDAV mode instead", fontSize = 12.sp)
-                    Icon(
-                        imageVector = PhosphorIcons.Bold.ArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp)
-                    )
-                }
-            }
-        }
-    }
-
-    // Browser access group (collapsed by default)
     Box(Modifier.lobbyReveal(4, key = "homeBrowser")) {
-        SettingsAccordion(
-            title = "Browser & QR access",
-            subtitle = when {
-                !webdavEnabled -> "WebDAV is turned off (safe default)"
-                url != null -> url
-                else -> "Turn on LoBBY to expose a local browser link"
-            },
-            expanded = browserExpanded,
-            onToggle = { browserExpanded = !browserExpanded }
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .let {
+                    if (homeThemeSpec.isGlass) {
+                        it.lobbyGlassSurface(webdavCardShape, homeThemeSpec, MaterialTheme.colorScheme.surfaceContainerLow)
+                    } else it
+                },
+            shape = webdavCardShape,
+            color = if (homeThemeSpec.isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface
         ) {
-            if (url != null && webdavEnabled) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        url,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
-                            .clickable { onOpenUrl(url) }
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        fontFamily = JetBrainsMonoFamily(),
-                        fontWeight = FontWeight.Normal,
-                        textDecoration = TextDecoration.Underline
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { feedback.selection(); onShowQr() }, modifier = Modifier.weight(1f), shape = CircleShape) {
-                            Icon(PhosphorIcons.Bold.QrCode, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("QR code")
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("WebDAV & Browser access", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            when {
+                                !webdavEnabled -> "Off · Tap to share via browser or WebDAV"
+                                url != null -> url
+                                else -> "Turn on LoBBY above for local browser link"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    LobbySwitch(checked = webdavEnabled, onCheckedChange = onToggleWebdav)
+                }
+
+                AnimatedVisibility(
+                    visible = !webdavEnabled,
+                    modifier = Modifier.align(Alignment.Start)
+                ) {
+                    TextButton(
+                        onClick = {
+                            feedback.selection()
+                            onUseWebdavFallback()
                         }
-                        OutlinedButton(onClick = { feedback.selection(); onCopyUrl(url) }, modifier = Modifier.weight(1f), shape = CircleShape) {
-                            Icon(PhosphorIcons.Bold.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy link")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Having problems transferring? Use WebDAV mode instead", fontSize = 12.sp)
+                            Icon(
+                                imageVector = PhosphorIcons.Bold.ArrowRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp)
+                            )
                         }
                     }
                 }
-            } else if (!webdavEnabled) {
-                Text(
-                    "Enable WebDAV browser mode above to generate a local HTTP address and QR code.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
-                )
-            } else {
-                Text(
-                    "Turn on LoBBY above to generate a local HTTP address and QR code for browsers without the app.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
-                )
+
+                AnimatedVisibility(visible = webdavEnabled) {
+                    if (url != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                url,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
+                                    .clickable { onOpenUrl(url) }
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontFamily = JetBrainsMonoFamily(),
+                                fontWeight = FontWeight.Normal,
+                                textDecoration = TextDecoration.Underline
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { feedback.selection(); onShowQr() }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                                    Icon(PhosphorIcons.Bold.QrCode, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("QR code")
+                                }
+                                OutlinedButton(onClick = { feedback.selection(); onCopyUrl(url) }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                                    Icon(PhosphorIcons.Bold.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Copy link")
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            "Turn on LoBBY above to generate a local HTTP address and QR code.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
             }
         }
     }

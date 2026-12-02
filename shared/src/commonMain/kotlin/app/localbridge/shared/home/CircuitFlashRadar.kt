@@ -199,7 +199,7 @@ fun CircuitFlashRadar(
                     .pointerInput(config) {
                         detectTapGestures { tapOffset ->
                             engine.flash(tapOffset.x, tapOffset.y, config)
-                            feedback.playHaptic(HapticEvent.TICK)
+                            feedback.playHaptic(HapticEvent.LIGHT)
                         }
                     }
             ) {

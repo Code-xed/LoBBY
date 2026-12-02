@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -128,20 +129,45 @@ fun CircuitFlashRadar(
     val surfaceBg = MaterialTheme.colorScheme.surfaceContainerLow
 
     val config = remember(surfaceBg, isRadarActive, mode) {
-        CircuitFlashConfig.fromPreset(CircuitPreset.Signal, backgroundColor = surfaceBg).copy(
-            cellSizeDp = 9f,
-            cellAspect = 1.33f,
-            coverage = 0.66f,
-            brightness = if (isRadarActive) 1f else 0.45f,
-            signals = if (isRadarActive) 1.15f else 0.25f,
-            twinkle = if (isRadarActive) 1f else 0.35f,
-            points = if (isRadarActive) 20 else 8,
-            labels = if (isRadarActive) 6 else 2,
-            regions = isRadarActive,
-            status = true,
-            intro = mode == AnimationMode.FULL,
-            paused = mode == AnimationMode.OFF
-        )
+        if (!isRadarActive) {
+            CircuitFlashConfig.fromPreset(CircuitPreset.Signal, backgroundColor = surfaceBg).copy(
+                cellSizeDp = 9f,
+                cellAspect = 1.33f,
+                coverage = 0.58f,
+                brightness = 0.14f,
+                grid = 0.25f,
+                signals = 0f,
+                twinkle = 0f,
+                glow = 0f,
+                rays = 0f,
+                points = 0,
+                labels = 0,
+                regions = false,
+                status = false,
+                showTarget = false,
+                drift = 0f,
+                speed = 0f,
+                intro = false,
+                paused = true,
+                interactive = false
+            )
+        } else {
+            CircuitFlashConfig.fromPreset(CircuitPreset.Signal, backgroundColor = surfaceBg).copy(
+                cellSizeDp = 9f,
+                cellAspect = 1.33f,
+                coverage = 0.66f,
+                brightness = 1f,
+                signals = 1.15f,
+                twinkle = 1f,
+                points = 20,
+                labels = 6,
+                regions = true,
+                status = true,
+                showTarget = true,
+                intro = mode == AnimationMode.FULL,
+                paused = mode == AnimationMode.OFF
+            )
+        }
     }
 
     val engine = remember { CircuitFlashEngine() }
@@ -151,6 +177,9 @@ fun CircuitFlashRadar(
     LaunchedEffect(isRadarActive, mode) {
         if (isRadarActive && !wasActive && mode == AnimationMode.FULL) {
             engine.triggerIntro(config)
+        } else if (!isRadarActive && wasActive) {
+            engine.setDormant()
+            frameTick++
         }
         wasActive = isRadarActive
     }
@@ -188,11 +217,12 @@ fun CircuitFlashRadar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(330.dp),
+            .height(330.dp)
+            .clip(RoundedCornerShape(30.dp)),
         shape = RoundedCornerShape(30.dp),
         color = surfaceBg
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(30.dp))) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
@@ -388,10 +418,10 @@ fun CircuitFlashRadar(
             }
 
             val caption = when (effectiveState) {
-                DiscoveryUiState.Off -> "Tap Turn on to activate Circuit Flash"
-                DiscoveryUiState.Starting -> "Locking signals…"
-                is DiscoveryUiState.Scanning -> if (devices.isEmpty()) "Scanning dot-matrix field…" else "${devices.size} target(s) locked"
-                DiscoveryUiState.Stalled -> "Still scanning… ensure both devices share the same network"
+                DiscoveryUiState.Off -> "Subspace array offline · Tap Turn on"
+                DiscoveryUiState.Starting -> "Calibrating subspace telemetry…"
+                is DiscoveryUiState.Scanning -> if (devices.isEmpty()) "Sweeping local sector…" else "${devices.size} beacon(s) locked in sector"
+                DiscoveryUiState.Stalled -> "Deep-space sweep active… verify both nodes share the same frequency"
                 is DiscoveryUiState.Error -> effectiveState.reason
             }
             Surface(

@@ -41,7 +41,7 @@ val ObsidianDarkColors: ColorScheme = darkColorScheme(
     surfaceContainerLow = Color(0xFF131720),
     surfaceContainer = Color(0xFF191F2C),
     surfaceContainerHigh = Color(0xFF222A3A),
-    outline = Color(0xFF2B3548),
+    outline = Color(0xFF1F2736),
     error = Color(0xFFFF6B6B),
     onError = Color(0xFF3D0609)
 )
@@ -69,7 +69,7 @@ val ObsidianLightColors: ColorScheme = lightColorScheme(
     surfaceContainer = Color(0xFFE7EBF4),
     surfaceContainerHigh = Color(0xFFDFE4F0),
     surfaceContainerHighest = Color(0xFFD7DDEB),
-    outline = Color(0xFFB5BCCB),
+    outline = Color(0xFFCCD2DF),
     error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF)
 )

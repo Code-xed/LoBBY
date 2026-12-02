@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -154,6 +155,7 @@ fun DeviceAvatarV2(
         }
 
         val tileSize = size * insetFraction
+        val identiconHash = remember(clean) { fnv1aHash(clean) }
         Box(
             modifier = Modifier
                 .size(tileSize)
@@ -161,12 +163,42 @@ fun DeviceAvatarV2(
                 .background(bg),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                letter,
-                color = fg,
-                fontWeight = FontWeight.Bold,
-                fontSize = (tileSize.value * 0.36f).sp
-            )
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(tileSize * 0.22f)
+            ) {
+                val cell = this.size.minDimension / 5f
+                val corner = CornerRadius(cell * 0.25f, cell * 0.25f)
+                val gap = cell * 0.14f
+                val drawSize = (cell - gap).coerceAtLeast(1f)
+                val ox = (this.size.width - cell * 5f) / 2f + gap / 2f
+                val oy = (this.size.height - cell * 5f) / 2f + gap / 2f
+                for (row in 0 until 5) {
+                    for (col in 0 until 3) {
+                        val bitIdx = row * 3 + col
+                        val active = ((identiconHash ushr bitIdx) and 1u) == 1u
+                        if (active) {
+                            val top = oy + row * cell
+                            drawRoundRect(
+                                color = fg,
+                                topLeft = Offset(ox + col * cell, top),
+                                size = Size(drawSize, drawSize),
+                                cornerRadius = corner
+                            )
+                            val mirrorCol = 4 - col
+                            if (mirrorCol != col) {
+                                drawRoundRect(
+                                    color = fg,
+                                    topLeft = Offset(ox + mirrorCol * cell, top),
+                                    size = Size(drawSize, drawSize),
+                                    cornerRadius = corner
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (platform != DevicePlatform.UNKNOWN) {
@@ -354,4 +386,14 @@ private fun PlatformGlyph(
             }
         }
     }
+}
+
+private fun fnv1aHash(key: String): UInt {
+    var hash = 0x811c9dc5u
+    for (ch in key) {
+        hash = hash xor ch.code.toUInt()
+        hash *= 0x01000193u
+    }
+    // Ensure at least 5 active half-grid bits so short/unusual names never look empty
+    return if ((hash and 0x7FFFu).countOneBits() < 5) hash or 0x52A5u else hash
 }

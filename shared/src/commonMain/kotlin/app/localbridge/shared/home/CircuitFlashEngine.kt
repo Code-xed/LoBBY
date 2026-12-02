@@ -1,6 +1,7 @@
 package app.localbridge.shared.home
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -71,7 +72,8 @@ data class CircuitFlashConfig(
     val seed: Int = 0,
     val interactive: Boolean = true,
     val intro: Boolean = true,
-    val paused: Boolean = false
+    val paused: Boolean = false,
+    val showTarget: Boolean = true
 ) {
     companion object {
         fun fromPreset(
@@ -398,6 +400,21 @@ internal class CircuitFlashEngine {
             } else {
                 0.08f + 0.8f * nextRand()
             }
+        }
+        regions[0].alpha = 0f
+        regions[1].alpha = 0f
+        fieldDirty = true
+    }
+
+    fun setDormant() {
+        clearSparks()
+        introActive = false
+        scanRadius = 1e6f
+        for (i in points.indices) {
+            val pt = points[i]
+            pt.mode = 0
+            pt.alpha = 0f
+            pt.labelled = false
         }
         regions[0].alpha = 0f
         regions[1].alpha = 0f
@@ -1072,10 +1089,12 @@ internal class CircuitFlashEngine {
                 val top = (pt.y * density - boxSize / 2f).roundToInt().toFloat()
                 val boxColor = if (pt.focus > 0.5f) pal.focus else pal.mark
                 val a = ((0.82f + 0.18f * pt.focus) * pt.alpha).coerceIn(0f, 1f)
-                drawRect(
+                val boxCorner = CornerRadius(2.5f * density, 2.5f * density)
+                drawRoundRect(
                     color = boxColor.copy(alpha = a),
                     topLeft = Offset(left + strokePx / 2f, top + strokePx / 2f),
                     size = Size(max(1f, boxSize - strokePx), max(1f, boxSize - strokePx)),
+                    cornerRadius = boxCorner,
                     style = Stroke(width = strokePx)
                 )
                 recordOccupied(left - strokePx, top - strokePx, left + boxSize + strokePx, top + boxSize + strokePx)
@@ -1112,14 +1131,16 @@ internal class CircuitFlashEngine {
             }
 
             // 8. Target reticle + TARGET / LOCK pill
-            if (targetReticle.alpha > 0.01f) {
+            if (config.showTarget && targetReticle.alpha > 0.01f) {
                 val left = (tgtCx - tgtW / 2f).roundToInt().toFloat()
                 val top = (tgtCy - tgtH / 2f).roundToInt().toFloat()
                 val aimCol = pal.aim.copy(alpha = (0.82f * targetReticle.alpha).coerceIn(0f, 1f))
-                drawRect(
+                val aimCorner = CornerRadius(2.5f * density, 2.5f * density)
+                drawRoundRect(
                     color = aimCol,
                     topLeft = Offset(left + strokePx / 2f, top + strokePx / 2f),
                     size = Size(tgtW - strokePx, tgtH - strokePx),
+                    cornerRadius = aimCorner,
                     style = Stroke(width = strokePx)
                 )
                 val tickLen = (0.24f * tgtH).roundToInt().toFloat()
@@ -1260,16 +1281,19 @@ internal class CircuitFlashEngine {
         val pillH = (fullLayout.size.height * 1.45f).roundToInt().toFloat()
         val rx = x.roundToInt().toFloat()
         val ry = y.roundToInt().toFloat()
+        val pillCorner = CornerRadius(4f * density, 4f * density)
 
-        drawRect(
+        drawRoundRect(
             color = pal.base.copy(alpha = (0.82f * alpha).coerceIn(0f, 1f)),
             topLeft = Offset(rx, ry),
-            size = Size(pillW, pillH)
+            size = Size(pillW, pillH),
+            cornerRadius = pillCorner
         )
-        drawRect(
+        drawRoundRect(
             color = pal.line.copy(alpha = (0.50f * alpha).coerceIn(0f, 1f)),
             topLeft = Offset(rx + strokePx / 2f, ry + strokePx / 2f),
             size = Size(max(1f, pillW - strokePx), max(1f, pillH - strokePx)),
+            cornerRadius = pillCorner,
             style = Stroke(width = strokePx)
         )
 

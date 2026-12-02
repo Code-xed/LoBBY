@@ -78,6 +78,8 @@ The engineering target is a **60 MB/s median sustained native payload rate** on 
 - **Browser Clients:** Browser-only devices are not mDNS-discoverable and must use the local LAN URL or QR code.
 
 ### To-Do / Roadmap
+- [ ] **Switchable Wi-Fi Direct Mode:** Alternative transport mode using `WifiP2pManager` (`GROUP_OWNER_BAND_5GHZ` on Android 10+) for fast direct P2P transfers without manually changing system hotspot settings or sharing an access point.
+- [ ] **Optional Shizuku Hotspot Auto-Tuning:** Optional Shizuku integration for users who enable Wireless Debugging, allowing temporary hotspot band/Wi-Fi 6 optimization and automatic revert when stopping LoBBY.
 - [ ] **Durable Sender Checkpoints:** Persist sender chunk bitmaps across app restarts for process-death resume.
 - [ ] **Touch-to-Share / Proximity:** Implement NFC/BLE discovery hint backend behind `ProximityPort`.
 - [ ] **Desktop (Windows/Linux/macOS) Backend:** Implement `LobbyDiscoveryPort`, HTTP/crypto client & server, and `FeedbackPort` for `:desktopApp`.

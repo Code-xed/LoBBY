@@ -272,6 +272,41 @@ class MainActivity : ComponentActivity() {
                 var localWifiCapability by remember {
                     mutableStateOf(WifiCapabilityProbe.probeLocal(this@MainActivity))
                 }
+                var transportMode by remember {
+                    val saved = prefs.getString("transport_mode", DiscoveryTransportMode.LAN_MDNS.name)
+                    mutableStateOf(DiscoveryTransportMode.values().firstOrNull { it.name == saved } ?: DiscoveryTransportMode.LAN_MDNS)
+                }
+                var webdavEnabled by remember {
+                    val initial = prefs.getBoolean("webdav_enabled", false)
+                    LobbyServerService.webdavEnabled = initial
+                    mutableStateOf(initial)
+                }
+                val wifiDirect = remember { WifiDirectManager(applicationContext) }
+                val wifiDirectPermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    if (granted) {
+                        transportMode = DiscoveryTransportMode.WIFI_DIRECT
+                        prefs.edit().putString("transport_mode", DiscoveryTransportMode.WIFI_DIRECT.name).apply()
+                    } else {
+                        status = "Wi-Fi Direct permission denied"
+                    }
+                }
+                fun setWebdavEnabled(enabled: Boolean) {
+                    webdavEnabled = enabled
+                    LobbyServerService.webdavEnabled = enabled
+                    prefs.edit().putBoolean("webdav_enabled", enabled).apply()
+                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                }
+                fun selectTransportMode(mode: DiscoveryTransportMode) {
+                    if (mode == DiscoveryTransportMode.WIFI_DIRECT && !WifiDirectManager.hasRequiredPermissions(this@MainActivity)) {
+                        wifiDirectPermissionLauncher.launch(WifiDirectManager.requiredPermission())
+                        return
+                    }
+                    transportMode = mode
+                    prefs.edit().putString("transport_mode", mode.name).apply()
+                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                }
                 var benchmarkStatus by remember { mutableStateOf("No benchmark run yet") }
                 var benchmarkRunning by remember { mutableStateOf(false) }
                 var benchmarkOperation by remember { mutableStateOf<TransferOperation?>(null) }
@@ -385,14 +420,34 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                androidx.compose.runtime.DisposableEffect(page) {
+                androidx.compose.runtime.DisposableEffect(page, transportMode, running) {
                     if (page == "home" || page == "send" || page == "settings") {
-                        discovery.startDiscovery { devices ->
-                            val ownDeviceId = try { LobbyIdentity.get(this@MainActivity).deviceId } catch (_: Exception) { null }
-                            runOnUiThread { nearbyDevices = devices.filterNot { ownDeviceId != null && it.deviceId == ownDeviceId } }
+                        if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
+                            discovery.stopDiscovery()
+                            wifiDirect.start(
+                                asGroupHost = running,
+                                onPeers = { peers -> runOnUiThread { nearbyDevices = peers } },
+                                onConnected = { peer ->
+                                    runOnUiThread {
+                                        selectedDevice = peer
+                                        transferStatus = "Wi-Fi Direct 5 GHz connected (${peer.host})"
+                                        navigator.switchTab(LobbyRoute.Send)
+                                    }
+                                },
+                                onStatus = { msg -> runOnUiThread { status = msg } }
+                            )
+                        } else {
+                            wifiDirect.stop()
+                            discovery.startDiscovery { devices ->
+                                val ownDeviceId = try { LobbyIdentity.get(this@MainActivity).deviceId } catch (_: Exception) { null }
+                                runOnUiThread { nearbyDevices = devices.filterNot { ownDeviceId != null && it.deviceId == ownDeviceId } }
+                            }
                         }
                     }
-                    onDispose { discovery.stopDiscovery() }
+                    onDispose {
+                        discovery.stopDiscovery()
+                        wifiDirect.stop()
+                    }
                 }
 
                 androidx.compose.runtime.DisposableEffect(this@MainActivity) {
@@ -579,9 +634,16 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onOpenSend = { navigator.switchTab(LobbyRoute.Send) },
                                 onSelectDevice = { device ->
-                                    selectedDevice = device
-                                    transferStatus = if (selectedFiles.isEmpty()) "Choose files to send to ${device.name}" else "${selectedFiles.size} file(s) ready for ${device.name}"
-                                    navigator.switchTab(LobbyRoute.Send)
+                                    if (device.host.startsWith("p2p://")) {
+                                        status = "Connecting Wi-Fi Direct to ${device.name}…"
+                                        wifiDirect.connectToPeer(device.host, device.name) { _, msg ->
+                                            runOnUiThread { status = msg }
+                                        }
+                                    } else {
+                                        selectedDevice = device
+                                        transferStatus = if (selectedFiles.isEmpty()) "Choose files to send to ${device.name}" else "${selectedFiles.size} file(s) ready for ${device.name}"
+                                        navigator.switchTab(LobbyRoute.Send)
+                                    }
                                 },
                                 onOpenHistory = {
                                     TransferHistoryStore.markAllSeen(this@MainActivity)
@@ -600,6 +662,14 @@ class MainActivity : ComponentActivity() {
                                 autoAdaptWifiLink = autoAdaptWifiLink,
                                 onOpenHotspotSettings = {
                                     WifiCapabilityProbe.openHotspotSettings(this@MainActivity)
+                                },
+                                transportMode = transportMode,
+                                onSelectTransportMode = { selectTransportMode(it) },
+                                webdavEnabled = webdavEnabled,
+                                onToggleWebdav = { setWebdavEnabled(it) },
+                                onUseWebdavFallback = {
+                                    setWebdavEnabled(true)
+                                    qrDialog = true
                                 }
                             )
                         }
@@ -641,6 +711,10 @@ class MainActivity : ComponentActivity() {
                                 onResumeTransfer = {
                                     transferOperation?.resume()
                                     transferStatus = "Sending"
+                                },
+                                onUseWebdavFallback = {
+                                    setWebdavEnabled(true)
+                                    qrDialog = true
                                 },
                                 historyExpandedInSend = historyExpandedInSend,
                                 historyEntries = historyEntries,
@@ -1095,7 +1169,11 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onOpenHotspotSettings = {
                                     WifiCapabilityProbe.openHotspotSettings(this@MainActivity)
-                                }
+                                },
+                                transportMode = transportMode,
+                                onSelectTransportMode = { selectTransportMode(it) },
+                                webdavEnabled = webdavEnabled,
+                                onToggleWebdav = { setWebdavEnabled(it) }
                             )
                         }
                         }

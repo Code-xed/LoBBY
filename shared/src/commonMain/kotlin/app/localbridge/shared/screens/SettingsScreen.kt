@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.PerformanceProfileSelector
@@ -188,7 +189,11 @@ fun SettingsScreen(
     localWifiCapability: WifiCapabilityInfo? = null,
     autoAdaptWifiLink: Boolean = true,
     onToggleAutoAdaptWifiLink: (Boolean) -> Unit = {},
-    onOpenHotspotSettings: () -> Unit = {}
+    onOpenHotspotSettings: () -> Unit = {},
+    transportMode: DiscoveryTransportMode = DiscoveryTransportMode.LAN_MDNS,
+    onSelectTransportMode: (DiscoveryTransportMode) -> Unit = {},
+    webdavEnabled: Boolean = false,
+    onToggleWebdav: (Boolean) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -868,6 +873,17 @@ fun SettingsScreen(
                     }
                 }
 
+                LobbySection(title = "WebDAV browser safeguard", accent = Color(0xFF7C8CFF)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        SettingsToggle(
+                            title = "WebDAV browser mode",
+                            subtitle = "Disabled by default to prevent accidental browser file serving when LoBBY is turned on.",
+                            checked = webdavEnabled,
+                            onCheckedChange = onToggleWebdav
+                        )
+                    }
+                }
+
                 LobbySection(title = "Pluggable website", accent = Color(0xFF7C8CFF)) {
                     LobbyGroupItem(index = 0, count = 1) {
                         SettingsRow(
@@ -1115,6 +1131,18 @@ fun SettingsScreen(
                 accent = Color(0xFF26A69A),
                 onBack = { onSelectCategory(null) }
             ) {
+                LobbySection(title = "Transport mode", accent = Color(0xFF26A69A)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DiscoveryTransportMode.values().forEach { mode ->
+                            SettingsSelectable(
+                                title = mode.title,
+                                subtitle = mode.subtitle,
+                                selected = transportMode == mode,
+                                onClick = { onSelectTransportMode(mode) }
+                            )
+                        }
+                    }
+                }
                 LobbySection(title = "Visibility", accent = Color(0xFF26A69A)) {
                     LobbyGroupItem(index = 0, count = if (touchToShareAvailable) 3 else 2) {
                         SettingsToggle(

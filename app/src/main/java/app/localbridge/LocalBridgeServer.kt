@@ -135,6 +135,10 @@ class LocalBridgeServer(
             val rawPath = session.uri.substringBefore('?')
             when {
                 rawPath.startsWith("/api/lobby/v1/") -> handleNativeApi(session, rawPath)
+                !LobbyServerService.webdavEnabled -> text(
+                    Response.Status.FORBIDDEN,
+                    "WebDAV browser mode is disabled. Enable it on LoBBY Home or Settings."
+                )
                 session.method == Method.OPTIONS -> newFixedLengthResponse(Response.Status.NO_CONTENT, "text/plain", "")
                 session.method == Method.GET && rawPath == "/api/files" -> listing(session.parameters["path"]?.firstOrNull().orEmpty())
                 session.method == Method.GET && rawPath.startsWith("$sharePath/") -> transfer(rawPath.removePrefix("$sharePath/"), session.headers["range"])

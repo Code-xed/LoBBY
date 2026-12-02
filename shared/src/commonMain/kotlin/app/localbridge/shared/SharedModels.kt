@@ -82,6 +82,11 @@ enum class RadarStyle(val title: String, val subtitle: String) {
     CIRCUIT_FLASH("Circuit Flash", "Dot-matrix field with tracking boxes, rays & coordinates")
 }
 
+enum class DiscoveryTransportMode(val title: String, val subtitle: String) {
+    LAN_MDNS("Local Wi-Fi / Hotspot", "Discover devices over mDNS on the same network"),
+    WIFI_DIRECT("Wi-Fi Direct (5 GHz)", "Direct 5 GHz P2P group without a router")
+}
+
 data class WebdavInterfaceInfo(
     val id: String,
     val name: String

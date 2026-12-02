@@ -16,6 +16,7 @@ class LobbyServerService : Service() {
         @Volatile var activeServer: LocalBridgeServer? = null
             private set
         @Volatile var uiListener: (() -> Unit)? = null
+        @Volatile var webdavEnabled: Boolean = false
         private const val NOTIFICATION_ID = 4105
     }
 
@@ -51,6 +52,7 @@ class LobbyServerService : Service() {
     private fun startLocalServer() {
         if (activeServer != null) return
         val prefs = getSharedPreferences("localbridge", MODE_PRIVATE)
+        webdavEnabled = prefs.getBoolean("webdav_enabled", false)
         val userPrefersSaf = prefs.getBoolean("user_prefers_saf", false)
         val grantedNow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
         val allFilesMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&

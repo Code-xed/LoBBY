@@ -104,7 +104,8 @@ fun SendScreen(
     transferAccentColor: Color? = null,
     transferPaused: Boolean = false,
     onPauseTransfer: () -> Unit = {},
-    onResumeTransfer: () -> Unit = {}
+    onResumeTransfer: () -> Unit = {},
+    onUseWebdavFallback: () -> Unit = {}
 ) {
     val dropletController = LocalDropletController.current
     val animationMode = LocalAnimationMode.current
@@ -532,6 +533,17 @@ fun SendScreen(
 
             if (transferStatus.isNotBlank()) {
                 Text(transferStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            }
+
+            OutlinedButton(
+                onClick = {
+                    feedback.selection()
+                    onUseWebdavFallback()
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = CircleShape
+            ) {
+                Text("Having problems transferring? Use WebDAV mode instead", fontSize = 12.sp)
             }
 
             selectedDevice?.let { target ->

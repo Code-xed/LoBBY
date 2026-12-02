@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.ManropeFamily
@@ -115,7 +117,12 @@ fun HomeScreen(
     circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings(),
     localWifiCapability: WifiCapabilityInfo? = null,
     autoAdaptWifiLink: Boolean = true,
-    onOpenHotspotSettings: () -> Unit = {}
+    onOpenHotspotSettings: () -> Unit = {},
+    transportMode: DiscoveryTransportMode = DiscoveryTransportMode.LAN_MDNS,
+    onSelectTransportMode: (DiscoveryTransportMode) -> Unit = {},
+    webdavEnabled: Boolean = false,
+    onToggleWebdav: (Boolean) -> Unit = {},
+    onUseWebdavFallback: () -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
@@ -310,8 +317,38 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             SectionLabel("NEARBY RADAR")
-            TextButton(onClick = { showDeviceListSheet = true }) {
-                Text(if (nearbyDevices.isEmpty()) "List view" else "List (${nearbyDevices.size})")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    modifier = Modifier.lobbyPressable(shape = CircleShape) {
+                        val next = if (transportMode == DiscoveryTransportMode.LAN_MDNS) {
+                            DiscoveryTransportMode.WIFI_DIRECT
+                        } else {
+                            DiscoveryTransportMode.LAN_MDNS
+                        }
+                        onSelectTransportMode(next)
+                    }
+                ) {
+                    Text(
+                        text = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) "Wi-Fi Direct 5G" else "LAN Wi-Fi",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+                TextButton(onClick = { showDeviceListSheet = true }) {
+                    Text(if (nearbyDevices.isEmpty()) "List view" else "List (${nearbyDevices.size})")
+                }
             }
         }
         if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
@@ -488,15 +525,53 @@ fun HomeScreen(
         }
     }
 
+    // Browser / WebDAV safeguard toggle & troubleshooting shortcut
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("WebDAV browser mode", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (webdavEnabled) "Browser & WebDAV routes active" else "Safeguarded off · Native encrypted only",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = webdavEnabled, onCheckedChange = onToggleWebdav)
+            }
+            TextButton(
+                onClick = {
+                    feedback.selection()
+                    onUseWebdavFallback()
+                },
+                modifier = Modifier.align(Alignment.Start)
+            ) {
+                Text("Having problems transferring? Use WebDAV mode instead →", fontSize = 12.sp)
+            }
+        }
+    }
+
     // Browser access group (collapsed by default)
     Box(Modifier.lobbyReveal(4, key = "homeBrowser")) {
         SettingsAccordion(
             title = "Browser & QR access",
-            subtitle = url ?: "Turn on LoBBY to expose a local browser link",
+            subtitle = when {
+                !webdavEnabled -> "WebDAV is turned off (safe default)"
+                url != null -> url
+                else -> "Turn on LoBBY to expose a local browser link"
+            },
             expanded = browserExpanded,
             onToggle = { browserExpanded = !browserExpanded }
         ) {
-            if (url != null) {
+            if (url != null && webdavEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         url,
@@ -523,6 +598,12 @@ fun HomeScreen(
                         }
                     }
                 }
+            } else if (!webdavEnabled) {
+                Text(
+                    "Enable WebDAV browser mode above to generate a local HTTP address and QR code.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
+                )
             } else {
                 Text(
                     "Turn on LoBBY above to generate a local HTTP address and QR code for browsers without the app.",

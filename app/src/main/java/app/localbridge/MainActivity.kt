@@ -356,18 +356,19 @@ class MainActivity : ComponentActivity() {
                 }
 
                 androidx.compose.runtime.LaunchedEffect(running, page, serverRevision) {
-                    while (running) {
-                        val activeServer = this@MainActivity.server
-                        incomingTransfers = activeServer?.pendingTransfers().orEmpty()
-                        pairingRequests = activeServer?.pendingPairRequests().orEmpty()
-                        historyEntries = TransferHistoryStore.load(this@MainActivity)
-                        hasUnseenHistory = if (page == "send" && historyExpandedInSend) {
-                            TransferHistoryStore.markAllSeen(this@MainActivity)
-                            false
-                        } else {
-                            TransferHistoryStore.hasUnseen(this@MainActivity, historyEntries)
-                        }
+                    val activeServer = this@MainActivity.server
+                    incomingTransfers = activeServer?.pendingTransfers().orEmpty()
+                    pairingRequests = activeServer?.pendingPairRequests().orEmpty()
+                    historyEntries = TransferHistoryStore.load(this@MainActivity)
+                    hasUnseenHistory = if (page == "send" && historyExpandedInSend) {
+                        TransferHistoryStore.markAllSeen(this@MainActivity)
+                        false
+                    } else {
+                        TransferHistoryStore.hasUnseen(this@MainActivity, historyEntries)
+                    }
+                    while (running && incomingTransfers.any { it.status == "accepted" }) {
                         kotlinx.coroutines.delay(250)
+                        incomingTransfers = this@MainActivity.server?.pendingTransfers().orEmpty()
                     }
                 }
 

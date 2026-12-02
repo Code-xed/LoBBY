@@ -10,9 +10,11 @@ import android.content.pm.PackageManager
 import android.net.wifi.WpsInfo
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
+import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import app.localbridge.shared.DevicePlatform
@@ -23,8 +25,8 @@ import app.localbridge.shared.WifiStandardCapability
 
 /**
  * Switchable 5 GHz Wi-Fi Direct (P2P) discovery and group manager.
- * Feeds P2P peers and connected Group Owner endpoints directly into LoBBY's
- * existing HTTP/mTLS-style port 8765 native transfer stack.
+ * Chains group setup -> peer discovery sequentially to avoid WifiP2pManager.BUSY (code 2),
+ * and surfaces the live Group Owner IP (192.168.49.1) + SSID/passphrase for other devices.
  */
 class WifiDirectManager(context: Context) {
     companion object {
@@ -41,12 +43,14 @@ class WifiDirectManager(context: Context) {
     private val appContext = context.applicationContext
     private val manager: WifiP2pManager? =
         appContext.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var channel: WifiP2pManager.Channel? = null
     private var receiver: BroadcastReceiver? = null
     private var registered = false
 
     private var onPeersChanged: ((List<DiscoveredDevice>) -> Unit)? = null
     private var onConnectedPeer: ((DiscoveredDevice) -> Unit)? = null
+    private var onHostGroupReady: ((goIp: String, ssid: String?, passphrase: String?) -> Unit)? = null
     private var onStatusChanged: ((String) -> Unit)? = null
     private var pendingTargetDevice: WifiP2pDevice? = null
 
@@ -55,6 +59,7 @@ class WifiDirectManager(context: Context) {
         asGroupHost: Boolean,
         onPeers: (List<DiscoveredDevice>) -> Unit,
         onConnected: (DiscoveredDevice) -> Unit,
+        onHostReady: (goIp: String, ssid: String?, passphrase: String?) -> Unit = { _, _, _ -> },
         onStatus: (String) -> Unit
     ) {
         stop()
@@ -69,6 +74,7 @@ class WifiDirectManager(context: Context) {
 
         onPeersChanged = onPeers
         onConnectedPeer = onConnected
+        onHostGroupReady = onHostReady
         onStatusChanged = onStatus
         channel = p2p.initialize(appContext, Looper.getMainLooper(), null)
 
@@ -132,7 +138,17 @@ class WifiDirectManager(context: Context) {
                                     onConnectedPeer?.invoke(connected)
                                     onStatusChanged?.invoke("Wi-Fi Direct connected ($goHost)")
                                 } else {
-                                    onStatusChanged?.invoke("Wi-Fi Direct 5 GHz group hosting ($goHost)")
+                                    p2p.requestGroupInfo(ch) { grp: WifiP2pGroup? ->
+                                        val ssid = grp?.networkName
+                                        val pass = grp?.passphrase
+                                        onHostGroupReady?.invoke(goHost, ssid, pass)
+                                        val credHint = if (!ssid.isNullOrBlank() && !pass.isNullOrBlank()) {
+                                            "Wi-Fi Direct 5 GHz ($ssid / $pass)"
+                                        } else {
+                                            "Wi-Fi Direct 5 GHz group hosting ($goHost)"
+                                        }
+                                        onStatusChanged?.invoke(credHint)
+                                    }
                                 }
                             }
                         }
@@ -150,21 +166,45 @@ class WifiDirectManager(context: Context) {
         registered = true
 
         val ch = channel ?: return
-        if (asGroupHost) {
-            create5GhzGroup(p2p, ch)
-        }
+        // Delay slightly after stop() teardown so P2P stack isn't BUSY (code 2)
+        mainHandler.postDelayed({
+            if (channel !== ch) return@postDelayed
+            if (asGroupHost) {
+                create5GhzGroup(p2p, ch) {
+                    beginPeerDiscovery(p2p, ch, retriesLeft = 2)
+                }
+            } else {
+                beginPeerDiscovery(p2p, ch, retriesLeft = 2)
+            }
+        }, 250L)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun beginPeerDiscovery(p2p: WifiP2pManager, ch: WifiP2pManager.Channel, retriesLeft: Int) {
+        if (channel !== ch || !hasRequiredPermissions(appContext)) return
         p2p.discoverPeers(ch, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
-                onStatusChanged?.invoke(if (asGroupHost) "Wi-Fi Direct 5 GHz group active" else "Scanning Wi-Fi Direct peers…")
+                onStatusChanged?.invoke("Wi-Fi Direct active")
             }
+
             override fun onFailure(reason: Int) {
-                onStatusChanged?.invoke("Wi-Fi Direct scan failed (code $reason)")
+                if (reason == WifiP2pManager.BUSY && retriesLeft > 0) {
+                    onStatusChanged?.invoke("Wi-Fi Direct busy, retrying…")
+                    mainHandler.postDelayed({ beginPeerDiscovery(p2p, ch, retriesLeft - 1) }, 500L)
+                } else {
+                    val hint = when (reason) {
+                        WifiP2pManager.BUSY -> "Wi-Fi Direct busy (enable Location / wait 2s)"
+                        WifiP2pManager.P2P_UNSUPPORTED -> "Wi-Fi Direct not supported"
+                        else -> "Wi-Fi Direct scan failed (enable Location / Wi-Fi)"
+                    }
+                    onStatusChanged?.invoke(hint)
+                }
             }
         })
     }
 
     @SuppressLint("MissingPermission")
-    private fun create5GhzGroup(p2p: WifiP2pManager, ch: WifiP2pManager.Channel) {
+    private fun create5GhzGroup(p2p: WifiP2pManager, ch: WifiP2pManager.Channel, onDone: () -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching {
                 val cfg = WifiP2pConfig.Builder()
@@ -173,15 +213,21 @@ class WifiDirectManager(context: Context) {
                     .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
                     .build()
                 p2p.createGroup(ch, cfg, object : WifiP2pManager.ActionListener {
-                    override fun onSuccess() = Unit
+                    override fun onSuccess() = onDone()
                     override fun onFailure(reason: Int) {
-                        p2p.createGroup(ch, null)
+                        p2p.createGroup(ch, object : WifiP2pManager.ActionListener {
+                            override fun onSuccess() = onDone()
+                            override fun onFailure(r2: Int) = onDone()
+                        })
                     }
                 })
                 return
             }
         }
-        p2p.createGroup(ch, null)
+        p2p.createGroup(ch, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() = onDone()
+            override fun onFailure(reason: Int) = onDone()
+        })
     }
 
     @SuppressLint("MissingPermission")
@@ -214,6 +260,7 @@ class WifiDirectManager(context: Context) {
             override fun onSuccess() {
                 onInitiated(true, "Accept the Wi-Fi Direct prompt on $displayName…")
             }
+
             override fun onFailure(reason: Int) {
                 onInitiated(false, "Wi-Fi Direct connect failed (code $reason)")
             }
@@ -222,6 +269,7 @@ class WifiDirectManager(context: Context) {
 
     @SuppressLint("MissingPermission")
     fun stop() {
+        mainHandler.removeCallbacksAndMessages(null)
         val p2p = manager
         val ch = channel
         if (p2p != null && ch != null && hasRequiredPermissions(appContext)) {
@@ -237,6 +285,7 @@ class WifiDirectManager(context: Context) {
         pendingTargetDevice = null
         onPeersChanged = null
         onConnectedPeer = null
+        onHostGroupReady = null
         onStatusChanged = null
     }
 }

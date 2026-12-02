@@ -59,3 +59,16 @@ object NoOpProximityPort : ProximityPort {
 
     override fun stop() = Unit
 }
+
+data class StorageSpaceInfo(
+    val freeBytes: Long,
+    val totalBytes: Long
+)
+
+interface StorageInfoPort {
+    fun queryStorageInfo(pathOrUri: String?): StorageSpaceInfo?
+}
+
+object NoOpStorageInfoPort : StorageInfoPort {
+    override fun queryStorageInfo(pathOrUri: String?): StorageSpaceInfo? = null
+}

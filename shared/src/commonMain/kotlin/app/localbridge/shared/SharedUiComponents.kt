@@ -53,6 +53,8 @@ import app.localbridge.shared.design.LobbyMotion
 import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.LocalAppActive
 import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.LocalMotionOptions
+import app.localbridge.shared.design.MotionOptions
 import app.localbridge.shared.design.ObsidianDarkColors
 import app.localbridge.shared.design.ObsidianLightColors
 import app.localbridge.shared.design.PlatformSystemBarsSync
@@ -130,6 +132,7 @@ fun LobbyExpressiveTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
     dynamicColor: Boolean = false,
     animationMode: AnimationMode = AnimationMode.FULL,
+    motionOptions: MotionOptions = MotionOptions(),
     appActive: Boolean = true,
     themeTriggerOffset: Offset? = null,
     feedbackPort: FeedbackPort = NoOpFeedbackPort,
@@ -167,13 +170,14 @@ fun LobbyExpressiveTheme(
     CompositionLocalProvider(
         LocalAnimationMode provides animationMode,
         LocalLobbyMotion provides motion,
+        LocalMotionOptions provides motionOptions,
         LocalAppActive provides appActive,
         LocalFeedback provides feedbackPort
     ) {
         ThemeRevealHost(
             themeKey = Triple(dark, dynamicColor, themeMode),
             triggerOffset = themeTriggerOffset,
-            animationMode = animationMode
+            animationMode = if (motionOptions.fxThemeReveal) animationMode else AnimationMode.OFF
         ) {
             MaterialTheme(
                 colorScheme = colorScheme,

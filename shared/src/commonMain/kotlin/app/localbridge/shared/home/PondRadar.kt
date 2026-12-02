@@ -51,6 +51,7 @@ import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.LocalMotionOptions
 import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.design.rememberLobbyClock
 import app.localbridge.shared.feedback.HapticEvent
@@ -87,7 +88,9 @@ fun PondRadar(
     onOpenOverflowSheet: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val mode = LocalAnimationMode.current
+    val rawMode = LocalAnimationMode.current
+    val motionOptions = LocalMotionOptions.current
+    val mode = if (rawMode == AnimationMode.FULL && !motionOptions.fxAmbient) AnimationMode.REDUCED else rawMode
     val motion = LocalLobbyMotion.current
     val feedback = LocalFeedback.current
     val clock by rememberLobbyClock()

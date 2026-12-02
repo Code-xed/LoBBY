@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -43,6 +45,7 @@ import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.ProgressStyleSelector
 import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.SectionLabel
+import app.localbridge.shared.StorageSpaceInfo
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
@@ -59,10 +62,13 @@ import app.localbridge.shared.components.SettingsSelectable
 import app.localbridge.shared.components.SettingsSlider
 import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.MotionOptions
 import app.localbridge.shared.design.ThemeMode
 import app.localbridge.shared.design.lobbyReveal
 import app.localbridge.shared.feedback.FeedbackSettings
+import app.localbridge.shared.feedback.HapticCapability
 import app.localbridge.shared.feedback.HapticEvent
+import app.localbridge.shared.feedback.HapticIntensity
 import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.formatFileSize
@@ -162,7 +168,15 @@ fun SettingsScreen(
     radarStyle: RadarStyle = RadarStyle.POND_RADAR,
     onSelectRadarStyle: (RadarStyle) -> Unit = {},
     circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings(),
-    onUpdateCircuitFlashSettings: (CircuitFlashSettings) -> Unit = {}
+    onUpdateCircuitFlashSettings: (CircuitFlashSettings) -> Unit = {},
+    motionOptions: MotionOptions = MotionOptions(),
+    onUpdateMotionOptions: (MotionOptions) -> Unit = {},
+    storageSpaceInfo: StorageSpaceInfo? = null,
+    touchToShareEnabled: Boolean = false,
+    touchToShareAvailable: Boolean = false,
+    onToggleTouchToShare: (Boolean) -> Unit = {},
+    onToggleServer: () -> Unit = {},
+    onResetAppearanceAndFeedback: () -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -224,33 +238,62 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SettingsHubTile(
-                    title = "Appearance & motion",
-                    subtitle = "${themeMode.title} theme · ${animationMode.title} motion · ${progressBarStyle.title}",
+                    title = "Appearance",
+                    subtitle = "${themeMode.title} theme · ${radarStyle.title} · ${progressBarStyle.title}",
                     icon = PhosphorIcons.Bold.Image,
                     accent = Color(0xFF5B7CFA),
                     onClick = { onSelectCategory("appearance") }
                 )
                 SettingsHubTile(
-                    title = "Transfer performance",
-                    subtitle = "${performanceProfile.title} · ${performanceTuning.maxConnections} conn · ${performanceTuning.chunkSizeMiB} MiB",
-                    icon = PhosphorIcons.Bold.ArrowsDownUp,
+                    title = "Sounds",
+                    subtitle = if (feedbackSettings.soundEnabled) "Enabled · ${(feedbackSettings.soundVolume * 100).toInt()}% volume" else "Muted",
+                    icon = PhosphorIcons.Bold.MusicNote,
                     accent = Color(0xFF4CD4A9),
-                    onClick = { onSelectCategory("performance") }
+                    onClick = { onSelectCategory("sounds") }
                 )
                 SettingsHubTile(
-                    title = "Receiving & device trust",
+                    title = "Haptics",
+                    subtitle = if (feedbackSettings.hapticEnabled) "${feedbackSettings.hapticIntensity.title} intensity" else "Off",
+                    icon = PhosphorIcons.Bold.Broadcast,
+                    accent = Color(0xFFFFB74D),
+                    onClick = { onSelectCategory("haptics") }
+                )
+                SettingsHubTile(
+                    title = "Motion",
+                    subtitle = "${animationMode.title} animations",
+                    icon = PhosphorIcons.Bold.ArrowsDownUp,
+                    accent = Color(0xFF9C7CF4),
+                    onClick = { onSelectCategory("motion") }
+                )
+                SettingsHubTile(
+                    title = "Sharing",
                     subtitle = when {
                         receiveWithoutConfirmation -> "Auto-accept all"
                         autoAcceptTrusted -> "Auto-accept trusted"
                         else -> "Ask every time"
                     },
                     icon = PhosphorIcons.Fill.ShieldCheck,
-                    accent = Color(0xFFFFB74D),
+                    accent = Color(0xFF5B7CFA),
                     badgeText = "${trustedPeers.size} paired",
                     onClick = { onSelectCategory("trust") }
                 )
                 SettingsHubTile(
-                    title = "Storage & WebDAV UI",
+                    title = "Discovery",
+                    subtitle = if (running) "Visible to nearby devices" else "Hidden until turned on",
+                    icon = PhosphorIcons.Bold.Broadcast,
+                    accent = Color(0xFF26A69A),
+                    badgeText = if (running) "Live" else "Off",
+                    onClick = { onSelectCategory("discovery") }
+                )
+                SettingsHubTile(
+                    title = "Transfers",
+                    subtitle = "${performanceProfile.title} · ${performanceTuning.maxConnections} conn · ${performanceTuning.chunkSizeMiB} MiB",
+                    icon = PhosphorIcons.Bold.ArrowsDownUp,
+                    accent = Color(0xFF78909C),
+                    onClick = { onSelectCategory("performance") }
+                )
+                SettingsHubTile(
+                    title = "Storage",
                     subtitle = "${if (allFilesMode) "All Files" else "SAF"} · $sharePath · ${if (hasCustomSite) "Custom site" else "Built-in UI"}",
                     icon = PhosphorIcons.Bold.Tray,
                     accent = Color(0xFF7C8CFF),
@@ -258,14 +301,7 @@ fun SettingsScreen(
                     onClick = { onSelectCategory("storage") }
                 )
                 SettingsHubTile(
-                    title = "Sounds & haptics",
-                    subtitle = "Sound ${if (feedbackSettings.soundEnabled) "${(feedbackSettings.soundVolume * 100).toInt()}%" else "Off"} · Haptics ${if (feedbackSettings.hapticEnabled) "On" else "Off"}",
-                    icon = PhosphorIcons.Bold.MusicNote,
-                    accent = Color(0xFFE06C9F),
-                    onClick = { onSelectCategory("feedback") }
-                )
-                SettingsHubTile(
-                    title = "Help, diagnostics & about",
+                    title = "About & help",
                     subtitle = "Loopback self-test, troubleshooting, open-source licenses",
                     icon = PhosphorIcons.Fill.Gear,
                     accent = Color(0xFF64B5F6),
@@ -276,13 +312,13 @@ fun SettingsScreen(
 
         "appearance" -> {
             SettingsCategoryPage(
-                title = "Appearance & motion",
-                subtitle = "Theme mode, Material You dynamic colors, animation level, and transfer bar style.",
+                title = "Appearance",
+                subtitle = "Theme mode, Material You dynamic colors, Circuit Flash customizer, and progress style.",
                 eyebrow = "VISUALS",
                 icon = PhosphorIcons.Bold.Image,
                 accent = Color(0xFF5B7CFA),
                 onBack = { onSelectCategory(null) },
-                footerTip = "Theme and motion changes apply immediately across all LoBBY screens."
+                footerTip = "Dynamic color changes accent tones on Android 12+."
             ) {
                 LobbySection(title = "Theme mode", accent = Color(0xFF5B7CFA)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -304,18 +340,6 @@ fun SettingsScreen(
                             checked = dynamicColor,
                             onCheckedChange = onToggleDynamicColor
                         )
-                    }
-                }
-                LobbySection(title = "Motion & animations", accent = Color(0xFF5B7CFA)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AnimationMode.values().forEach { mode ->
-                            SettingsSelectable(
-                                title = mode.title,
-                                subtitle = mode.subtitle,
-                                selected = animationMode == mode,
-                                onClick = { onSelectAnimationMode(mode) }
-                            )
-                        }
                     }
                 }
                 LobbySection(title = "Home radar style", accent = Color(0xFF5B7CFA)) {
@@ -737,23 +761,45 @@ fun SettingsScreen(
                         )
                     }
                 }
+
+                if (storageSpaceInfo != null) {
+                    val usedBytes = (storageSpaceInfo.totalBytes - storageSpaceInfo.freeBytes).coerceAtLeast(0L)
+                    LobbySection(title = "Storage information", accent = Color(0xFF7C8CFF)) {
+                        LobbyGroupItem(index = 0, count = 1) {
+                            SettingsRow(
+                                title = "${formatFileSize(storageSpaceInfo.freeBytes)} available",
+                                subtitle = "${formatFileSize(usedBytes)} used of ${formatFileSize(storageSpaceInfo.totalBytes)}",
+                                icon = PhosphorIcons.Bold.Tray,
+                                accent = Color(0xFF7C8CFF)
+                            )
+                        }
+                    }
+                }
             }
         }
 
-        "feedback" -> {
+        "sounds" -> {
             SettingsCategoryPage(
-                title = "Sounds & haptics",
-                subtitle = "Tactile waveforms and custom LoBBY audio cues.",
-                eyebrow = "FEEDBACK",
+                title = "Sounds",
+                subtitle = "Master volume, sample previews, and per-event audio cues.",
+                eyebrow = "AUDIO",
                 icon = PhosphorIcons.Bold.MusicNote,
-                accent = Color(0xFFE06C9F),
+                accent = Color(0xFF4CD4A9),
                 onBack = { onSelectCategory(null) }
             ) {
-                LobbySection(title = "Sound effects", accent = Color(0xFFE06C9F)) {
+                if (feedback.isSystemSoundMuted) {
+                    SettingsInfoCard(
+                        title = "System sound is muted",
+                        body = "Sounds follow your phone's system sound settings.",
+                        icon = PhosphorIcons.Bold.MusicNote,
+                        accent = Color(0xFFFFB74D)
+                    )
+                }
+                LobbySection(title = "Sound effects", accent = Color(0xFF4CD4A9)) {
                     LobbyGroupItem(index = 0, count = 2) {
                         SettingsToggle(
-                            title = "UI & transfer sounds",
-                            subtitle = "Play subtle audio cues for taps, droplet send, and completion.",
+                            title = "Sound effects",
+                            subtitle = "Play subtle audio cues for discovery, droplet impact, and completion.",
                             checked = feedbackSettings.soundEnabled,
                             onCheckedChange = { enabled ->
                                 onUpdateFeedbackSettings(feedbackSettings.copy(soundEnabled = enabled))
@@ -763,7 +809,7 @@ fun SettingsScreen(
                     }
                     LobbyGroupItem(index = 1, count = 2) {
                         SettingsSlider(
-                            title = "Sound volume",
+                            title = "Volume",
                             valueLabel = "${(feedbackSettings.soundVolume * 100).toInt()}%",
                             value = feedbackSettings.soundVolume,
                             valueRange = 0f..1f,
@@ -779,16 +825,203 @@ fun SettingsScreen(
                     }
                 }
 
-                LobbySection(title = "Haptic feedback", accent = Color(0xFFE06C9F)) {
-                    LobbyGroupItem(index = 0, count = 1) {
-                        SettingsToggle(
-                            title = "Tactile vibrations",
-                            subtitle = "Explicit-amplitude pulses for selections, droplet impact, and errors.",
-                            checked = feedbackSettings.hapticEnabled,
-                            onCheckedChange = { enabled ->
-                                onUpdateFeedbackSettings(feedbackSettings.copy(hapticEnabled = enabled))
-                                if (enabled) feedback.playHaptic(HapticEvent.SUCCESS)
+                val masterOn = feedbackSettings.soundEnabled
+                val eventModifier = Modifier.graphicsLayer { alpha = if (masterOn) 1f else 0.5f }
+                LobbySection(title = "Per-event cues", accent = Color(0xFF4CD4A9)) {
+                    val items: List<Triple<String, Boolean, Pair<SoundEvent, (Boolean) -> FeedbackSettings>>> = listOf(
+                        Triple("Device found", feedbackSettings.soundDeviceFound, SoundEvent.DEVICE_FOUND to { v -> feedbackSettings.copy(soundDeviceFound = v) }),
+                        Triple("Device selected", feedbackSettings.soundDeviceSelect, SoundEvent.DEVICE_SELECT to { v -> feedbackSettings.copy(soundDeviceSelect = v) }),
+                        Triple("Connected", feedbackSettings.soundConnected, SoundEvent.CONNECTED to { v -> feedbackSettings.copy(soundConnected = v) }),
+                        Triple("Sending started", feedbackSettings.soundSendStart, SoundEvent.SEND_START to { v -> feedbackSettings.copy(soundSendStart = v) }),
+                        Triple("Incoming request", feedbackSettings.soundIncoming, SoundEvent.INCOMING_REQUEST to { v -> feedbackSettings.copy(soundIncoming = v) }),
+                        Triple("Receiving started", feedbackSettings.soundReceiveStart, SoundEvent.RECEIVE_START to { v -> feedbackSettings.copy(soundReceiveStart = v) }),
+                        Triple("Transfer complete", feedbackSettings.soundComplete, SoundEvent.TRANSFER_COMPLETE to { v -> feedbackSettings.copy(soundComplete = v) }),
+                        Triple("Error or declined", feedbackSettings.soundError, SoundEvent.ERROR to { v -> feedbackSettings.copy(soundError = v) }),
+                        Triple("Touch sounds", feedbackSettings.soundTouch, SoundEvent.CLICK to { v -> feedbackSettings.copy(soundTouch = v) })
+                    )
+                    items.forEachIndexed { idx, (label, checked, pair) ->
+                        val (clip, updater) = pair
+                        LobbyGroupItem(index = idx, count = items.size, modifier = eventModifier) {
+                            SettingsToggle(
+                                title = label,
+                                checked = checked,
+                                onCheckedChange = { v ->
+                                    if (!masterOn) return@SettingsToggle
+                                    onUpdateFeedbackSettings(updater(v))
+                                    if (v) feedback.playSound(clip, preview = true)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        "haptics" -> {
+            val capability = feedback.hapticCapability
+            SettingsCategoryPage(
+                title = "Haptics",
+                subtitle = "Explicit-amplitude vibration waveforms and category controls.",
+                eyebrow = "TACTILE",
+                icon = PhosphorIcons.Bold.Broadcast,
+                accent = Color(0xFFFFB74D),
+                onBack = { onSelectCategory(null) }
+            ) {
+                if (capability == HapticCapability.NONE) {
+                    SettingsInfoCard(
+                        title = "Unsupported hardware",
+                        body = "This device doesn't support haptic feedback.",
+                        icon = PhosphorIcons.Bold.Broadcast,
+                        accent = Color(0xFFFFB74D)
+                    )
+                } else {
+                    LobbySection(title = "Haptic feedback", accent = Color(0xFFFFB74D)) {
+                        LobbyGroupItem(index = 0, count = 1) {
+                            SettingsToggle(
+                                title = "Haptic feedback",
+                                subtitle = "Tactile waveforms for selections, droplet impact, and completion.",
+                                checked = feedbackSettings.hapticEnabled,
+                                onCheckedChange = { enabled ->
+                                    onUpdateFeedbackSettings(feedbackSettings.copy(hapticEnabled = enabled))
+                                    if (enabled) feedback.playHaptic(HapticEvent.SUCCESS, preview = true)
+                                }
+                            )
+                        }
+                    }
+                    if (capability == HapticCapability.AMPLITUDE_CONTROL) {
+                        LobbySection(title = "Intensity", accent = Color(0xFFFFB74D)) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                HapticIntensity.values().forEach { intensity ->
+                                    SettingsSelectable(
+                                        title = intensity.title,
+                                        subtitle = "${(intensity.scale * 100).toInt()}% waveform amplitude",
+                                        selected = feedbackSettings.hapticIntensity == intensity,
+                                        onClick = {
+                                            val updated = feedbackSettings.copy(hapticIntensity = intensity)
+                                            onUpdateFeedbackSettings(updated)
+                                            feedback.updateSettings(updated)
+                                            feedback.playHaptic(HapticEvent.MEDIUM, preview = true)
+                                        }
+                                    )
+                                }
                             }
+                        }
+                    }
+                    val hMasterOn = feedbackSettings.hapticEnabled
+                    val hMod = Modifier.graphicsLayer { alpha = if (hMasterOn) 1f else 0.5f }
+                    LobbySection(title = "Categories", accent = Color(0xFFFFB74D)) {
+                        val cats: List<Triple<String, Boolean, Pair<HapticEvent, (Boolean) -> FeedbackSettings>>> = listOf(
+                            Triple("Taps and selection", feedbackSettings.hapticTaps, HapticEvent.SELECTION to { v -> feedbackSettings.copy(hapticTaps = v) }),
+                            Triple("Device selection", feedbackSettings.hapticDeviceSelect, HapticEvent.SELECTION to { v -> feedbackSettings.copy(hapticDeviceSelect = v) }),
+                            Triple("Connection", feedbackSettings.hapticConnection, HapticEvent.MEDIUM to { v -> feedbackSettings.copy(hapticConnection = v) }),
+                            Triple("Transfer complete", feedbackSettings.hapticComplete, HapticEvent.SUCCESS to { v -> feedbackSettings.copy(hapticComplete = v) }),
+                            Triple("Errors", feedbackSettings.hapticErrors, HapticEvent.ERROR to { v -> feedbackSettings.copy(hapticErrors = v) })
+                        )
+                        cats.forEachIndexed { idx, (label, checked, pair) ->
+                            val (evt, updater) = pair
+                            LobbyGroupItem(index = idx, count = cats.size, modifier = hMod) {
+                                SettingsToggle(
+                                    title = label,
+                                    checked = checked,
+                                    onCheckedChange = { v ->
+                                        if (!hMasterOn) return@SettingsToggle
+                                        onUpdateFeedbackSettings(updater(v))
+                                        if (v) feedback.playHaptic(evt, preview = true)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        "motion" -> {
+            val fullEnabled = animationMode == AnimationMode.FULL
+            SettingsCategoryPage(
+                title = "Motion",
+                subtitle = "Spring physics level and optional visual effects.",
+                eyebrow = "ANIMATIONS",
+                icon = PhosphorIcons.Bold.ArrowsDownUp,
+                accent = Color(0xFF9C7CF4),
+                onBack = { onSelectCategory(null) }
+            ) {
+                LobbySection(title = "Animations", accent = Color(0xFF9C7CF4)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AnimationMode.values().forEach { mode ->
+                            SettingsSelectable(
+                                title = mode.title,
+                                subtitle = mode.subtitle,
+                                selected = animationMode == mode,
+                                onClick = { onSelectAnimationMode(mode) }
+                            )
+                        }
+                    }
+                }
+                val optMod = Modifier.graphicsLayer { alpha = if (fullEnabled) 1f else 0.5f }
+                LobbySection(title = "Optional effects", accent = Color(0xFF9C7CF4)) {
+                    LobbyGroupItem(index = 0, count = 3, modifier = optMod) {
+                        SettingsToggle(
+                            title = "Ambient ripples",
+                            subtitle = "Expanding discovery rings on Home radar.",
+                            checked = motionOptions.fxAmbient,
+                            onCheckedChange = { if (fullEnabled) onUpdateMotionOptions(motionOptions.copy(fxAmbient = it)) }
+                        )
+                    }
+                    LobbyGroupItem(index = 1, count = 3, modifier = optMod) {
+                        SettingsToggle(
+                            title = "Full droplet animation",
+                            subtitle = "Play the travel arc and surface impact ripples on send.",
+                            checked = motionOptions.fxDroplet,
+                            onCheckedChange = { if (fullEnabled) onUpdateMotionOptions(motionOptions.copy(fxDroplet = it)) }
+                        )
+                    }
+                    LobbyGroupItem(index = 2, count = 3, modifier = optMod) {
+                        SettingsToggle(
+                            title = "Theme change reveal",
+                            subtitle = "Circular reveal sweep when switching Light/Dark theme.",
+                            checked = motionOptions.fxThemeReveal,
+                            onCheckedChange = { if (fullEnabled) onUpdateMotionOptions(motionOptions.copy(fxThemeReveal = it)) }
+                        )
+                    }
+                }
+            }
+        }
+
+        "discovery" -> {
+            SettingsCategoryPage(
+                title = "Discovery",
+                subtitle = "Nearby mDNS visibility, platform identity, and touch-to-share.",
+                eyebrow = "NETWORK",
+                icon = PhosphorIcons.Bold.Broadcast,
+                accent = Color(0xFF26A69A),
+                onBack = { onSelectCategory(null) }
+            ) {
+                LobbySection(title = "Visibility", accent = Color(0xFF26A69A)) {
+                    LobbyGroupItem(index = 0, count = if (touchToShareAvailable) 3 else 2) {
+                        SettingsToggle(
+                            title = "Visible to nearby devices",
+                            subtitle = "Mirrors the active LoBBY discovery and receiving server state.",
+                            checked = running,
+                            onCheckedChange = { onToggleServer() }
+                        )
+                    }
+                    if (touchToShareAvailable) {
+                        LobbyGroupItem(index = 1, count = 3) {
+                            SettingsToggle(
+                                title = "Touch to share",
+                                subtitle = "Allow proximity initiation when holding two LoBBY devices close.",
+                                checked = touchToShareEnabled,
+                                onCheckedChange = onToggleTouchToShare
+                            )
+                        }
+                    }
+                    LobbyGroupItem(index = if (touchToShareAvailable) 2 else 1, count = if (touchToShareAvailable) 3 else 2) {
+                        SettingsRow(
+                            title = "Platform label",
+                            subtitle = "Advertised to nearby devices as Android",
+                            icon = PhosphorIcons.Bold.Broadcast,
+                            accent = Color(0xFF26A69A)
                         )
                     }
                 }
@@ -796,16 +1029,17 @@ fun SettingsScreen(
         }
 
         else -> {
+            var confirmResetDialog by remember { mutableStateOf(false) }
             SettingsCategoryPage(
-                title = "Help, diagnostics & about",
-                subtitle = "Loopback self-test, network troubleshooting, and open-source licenses.",
+                title = "About & help",
+                subtitle = "Loopback self-test, network troubleshooting, licenses, and reset.",
                 eyebrow = "DIAGNOSTICS",
                 icon = PhosphorIcons.Fill.Gear,
                 accent = Color(0xFF64B5F6),
                 onBack = { onSelectCategory(null) }
             ) {
                 LobbySection(title = "Pages", accent = Color(0xFF64B5F6)) {
-                    LobbyGroupItem(index = 0, count = 2) {
+                    LobbyGroupItem(index = 0, count = 3) {
                         SettingsRow(
                             title = "Help & loopback self-test",
                             subtitle = "Verify native pairing, encrypted chunked transfer, and PUT benchmark on 127.0.0.1",
@@ -814,7 +1048,7 @@ fun SettingsScreen(
                             onClick = onOpenHelp
                         )
                     }
-                    LobbyGroupItem(index = 1, count = 2) {
+                    LobbyGroupItem(index = 1, count = 3) {
                         SettingsRow(
                             title = "About LoBBY & licenses",
                             subtitle = "Project info, privacy, Apache 2.0 license, and open-source acknowledgements",
@@ -823,7 +1057,33 @@ fun SettingsScreen(
                             onClick = onOpenAbout
                         )
                     }
+                    LobbyGroupItem(index = 2, count = 3) {
+                        SettingsRow(
+                            title = "Reset appearance, sound and haptic settings",
+                            subtitle = "Restores theme, sound, haptic, and motion defaults (keeps Circuit Flash, trust & storage).",
+                            icon = PhosphorIcons.Bold.ArrowsDownUp,
+                            accent = Color(0xFFFF6B6B),
+                            onClick = { confirmResetDialog = true }
+                        )
+                    }
                 }
+            }
+            if (confirmResetDialog) {
+                AlertDialog(
+                    onDismissRequest = { confirmResetDialog = false },
+                    title = { Text("Reset appearance & feedback?") },
+                    text = { Text("Resets theme, progress style, sounds, haptics, and motion toggles to defaults. Your Circuit Flash customizer, paired devices, transfer tuning, and folders will be kept.") },
+                    confirmButton = {
+                        Button(onClick = {
+                            feedback.playHaptic(HapticEvent.WARNING, preview = true)
+                            onResetAppearanceAndFeedback()
+                            confirmResetDialog = false
+                        }) { Text("Reset") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { confirmResetDialog = false }) { Text("Cancel") }
+                    }
+                )
             }
         }
     }

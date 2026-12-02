@@ -114,8 +114,34 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(
                     FeedbackSettings(
                         soundEnabled = prefs.getBoolean("sound_enabled", true),
-                        soundVolume = prefs.getFloat("sound_volume", 0.8f),
-                        hapticEnabled = prefs.getBoolean("haptic_enabled", true)
+                        soundVolume = prefs.getFloat("sound_volume", 0.7f),
+                        hapticEnabled = prefs.getBoolean("haptic_enabled", true),
+                        hapticIntensity = HapticIntensity.values().firstOrNull {
+                            it.name == prefs.getString("haptic_intensity", HapticIntensity.MEDIUM.name)
+                        } ?: HapticIntensity.MEDIUM,
+                        soundDeviceFound = prefs.getBoolean("sound_device_found", true),
+                        soundDeviceSelect = prefs.getBoolean("sound_device_select", true),
+                        soundConnected = prefs.getBoolean("sound_connected", true),
+                        soundSendStart = prefs.getBoolean("sound_send_start", true),
+                        soundIncoming = prefs.getBoolean("sound_incoming", true),
+                        soundReceiveStart = prefs.getBoolean("sound_receive_start", true),
+                        soundComplete = prefs.getBoolean("sound_complete", true),
+                        soundError = prefs.getBoolean("sound_error", true),
+                        soundTouch = prefs.getBoolean("sound_touch", false),
+                        hapticTaps = prefs.getBoolean("haptic_taps", true),
+                        hapticDeviceSelect = prefs.getBoolean("haptic_device_select", true),
+                        hapticConnection = prefs.getBoolean("haptic_connection", true),
+                        hapticComplete = prefs.getBoolean("haptic_complete", true),
+                        hapticErrors = prefs.getBoolean("haptic_errors", true)
+                    )
+                )
+            }
+            var motionOptions by remember {
+                mutableStateOf(
+                    MotionOptions(
+                        fxAmbient = prefs.getBoolean("fx_ambient", true),
+                        fxDroplet = prefs.getBoolean("fx_droplet", true),
+                        fxThemeReveal = prefs.getBoolean("fx_theme_reveal", true)
                     )
                 )
             }
@@ -188,6 +214,7 @@ class MainActivity : ComponentActivity() {
                 themeMode = themeMode,
                 dynamicColor = dynamicColor,
                 animationMode = animationMode,
+                motionOptions = motionOptions,
                 appActive = appActive,
                 feedbackPort = feedbackManager
             ) {
@@ -891,8 +918,93 @@ class MainActivity : ComponentActivity() {
                                         .putBoolean("sound_enabled", updated.soundEnabled)
                                         .putFloat("sound_volume", updated.soundVolume)
                                         .putBoolean("haptic_enabled", updated.hapticEnabled)
+                                        .putString("haptic_intensity", updated.hapticIntensity.name)
+                                        .putBoolean("sound_device_found", updated.soundDeviceFound)
+                                        .putBoolean("sound_device_select", updated.soundDeviceSelect)
+                                        .putBoolean("sound_connected", updated.soundConnected)
+                                        .putBoolean("sound_send_start", updated.soundSendStart)
+                                        .putBoolean("sound_incoming", updated.soundIncoming)
+                                        .putBoolean("sound_receive_start", updated.soundReceiveStart)
+                                        .putBoolean("sound_complete", updated.soundComplete)
+                                        .putBoolean("sound_error", updated.soundError)
+                                        .putBoolean("sound_touch", updated.soundTouch)
+                                        .putBoolean("haptic_taps", updated.hapticTaps)
+                                        .putBoolean("haptic_device_select", updated.hapticDeviceSelect)
+                                        .putBoolean("haptic_connection", updated.hapticConnection)
+                                        .putBoolean("haptic_complete", updated.hapticComplete)
+                                        .putBoolean("haptic_errors", updated.hapticErrors)
                                         .apply()
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                },
+                                motionOptions = motionOptions,
+                                onUpdateMotionOptions = { updated ->
+                                    motionOptions = updated
+                                    prefs.edit()
+                                        .putBoolean("fx_ambient", updated.fxAmbient)
+                                        .putBoolean("fx_droplet", updated.fxDroplet)
+                                        .putBoolean("fx_theme_reveal", updated.fxThemeReveal)
+                                        .apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                },
+                                storageSpaceInfo = remember(allFilesMode, fileRoot.absolutePath) {
+                                    runCatching {
+                                        val target = if (allFilesMode) fileRoot else ConfigBackupStore.defaultShareFolder()
+                                        val stat = android.os.StatFs(target.absolutePath)
+                                        StorageSpaceInfo(
+                                            freeBytes = stat.availableBytes,
+                                            totalBytes = stat.totalBytes
+                                        )
+                                    }.getOrNull()
+                                },
+                                onToggleServer = {
+                                    if (running) {
+                                        LobbyServerService.stop(this@MainActivity)
+                                        running = false
+                                        url = null
+                                        status = "Stopped"
+                                    } else if (evaluateStoragePrompt(forceOnReset = true)) {
+                                        val startedUrl = LobbyServerService.start(this@MainActivity)
+                                        running = startedUrl != null
+                                        url = startedUrl
+                                        status = if (startedUrl != null) "Live on local Wi-Fi" else "Failed to start server"
+                                    }
+                                },
+                                onResetAppearanceAndFeedback = {
+                                    themeMode = ThemeMode.DARK
+                                    dynamicColor = false
+                                    progressBarStyle = ProgressBarStyle.WORMY_LINE
+                                    animationMode = AnimationMode.FULL
+                                    motionOptions = MotionOptions()
+                                    feedbackSettings = FeedbackSettings()
+                                    prefs.edit()
+                                        .remove("theme_mode")
+                                        .remove("dynamic_color")
+                                        .remove("progress_bar_style")
+                                        .remove("animation_mode")
+                                        .remove("fx_ambient")
+                                        .remove("fx_droplet")
+                                        .remove("fx_theme_reveal")
+                                        .remove("sound_enabled")
+                                        .remove("sound_volume")
+                                        .remove("haptic_enabled")
+                                        .remove("haptic_intensity")
+                                        .remove("sound_device_found")
+                                        .remove("sound_device_select")
+                                        .remove("sound_connected")
+                                        .remove("sound_send_start")
+                                        .remove("sound_incoming")
+                                        .remove("sound_receive_start")
+                                        .remove("sound_complete")
+                                        .remove("sound_error")
+                                        .remove("sound_touch")
+                                        .remove("haptic_taps")
+                                        .remove("haptic_device_select")
+                                        .remove("haptic_connection")
+                                        .remove("haptic_complete")
+                                        .remove("haptic_errors")
+                                        .apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                    status = "Appearance, sound & haptic settings reset"
                                 },
                                 selectedCategory = (activeRoute as? LobbyRoute.SettingsCategory)?.id,
                                 onSelectCategory = { cat ->

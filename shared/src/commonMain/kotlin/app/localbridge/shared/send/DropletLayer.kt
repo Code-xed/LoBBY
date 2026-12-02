@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
+import app.localbridge.shared.design.LocalMotionOptions
 import app.localbridge.shared.feedback.FeedbackPort
 import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
@@ -114,6 +115,7 @@ class DropletController(
         private set
 
     private var activeJob: Job? = null
+    var fullDropletEnabled: Boolean = true
 
     fun launch(
         sourceKey: Any,
@@ -121,10 +123,11 @@ class DropletController(
         seedKey: String,
         mode: AnimationMode
     ) {
+        val resolvedMode = if (mode == AnimationMode.FULL && !fullDropletEnabled) AnimationMode.REDUCED else mode
         activeJob?.cancel()
         val s = registry.get(sourceKey)
         val t = registry.get(targetKey)
-        if (s == null || t == null || mode == AnimationMode.OFF) {
+        if (s == null || t == null || resolvedMode == AnimationMode.OFF) {
             stage = DropletStage.IDLE
             return
         }
@@ -141,7 +144,7 @@ class DropletController(
             ripple2.snapTo(0f)
             fractureProgress.snapTo(0f)
 
-            if (mode == AnimationMode.REDUCED) {
+            if (resolvedMode == AnimationMode.REDUCED) {
                 stage = DropletStage.IMPACT
                 impactProgress.animateTo(1f, tween(200))
                 stage = DropletStage.IDLE
@@ -219,7 +222,9 @@ fun DropletLayer(
     val registry = remember { AnchorRegistry() }
     val scope = rememberCoroutineScope()
     val feedback = LocalFeedback.current
+    val motionOptions = LocalMotionOptions.current
     val controller = remember(scope, registry, feedback) { DropletController(scope, registry, feedback) }
+    controller.fullDropletEnabled = motionOptions.fxDroplet
     val primary = MaterialTheme.colorScheme.primary
     val primaryContainer = MaterialTheme.colorScheme.primaryContainer
     val errorColor = MaterialTheme.colorScheme.error

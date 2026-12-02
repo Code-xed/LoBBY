@@ -22,6 +22,14 @@ enum class AnimationMode(val title: String, val subtitle: String) {
     OFF("Off", "Instant transitions with no motion")
 }
 
+data class MotionOptions(
+    val fxAmbient: Boolean = true,
+    val fxDroplet: Boolean = true,
+    val fxThemeReveal: Boolean = true
+)
+
+val LocalMotionOptions = compositionLocalOf { MotionOptions() }
+
 /**
  * Role-based motion tokens modeled after M3 Expressive spatial vs. effects specs.
  */

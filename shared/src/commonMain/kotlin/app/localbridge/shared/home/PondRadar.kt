@@ -51,7 +51,9 @@ import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.LocalMotionOptions
+import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.design.rememberLobbyClock
 import app.localbridge.shared.feedback.HapticEvent
@@ -139,12 +141,16 @@ fun PondRadar(
     val tertiary = MaterialTheme.colorScheme.tertiary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
+    val themeSpec = LocalLobbyThemeSpec.current
+    val radarShape = RoundedCornerShape(if (themeSpec.isGlass) 24.dp else 30.dp)
+    val radarBg = MaterialTheme.colorScheme.surfaceContainerLow
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(330.dp),
-        shape = RoundedCornerShape(30.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+            .height(330.dp)
+            .let { if (themeSpec.isGlass) it.lobbyGlassSurface(radarShape, themeSpec, radarBg) else it },
+        shape = radarShape,
+        color = if (themeSpec.isGlass) Color.Transparent else radarBg
     ) {
         Box(Modifier.fillMaxSize()) {
             Canvas(Modifier.fillMaxSize()) {

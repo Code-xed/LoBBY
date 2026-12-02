@@ -49,6 +49,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.JetBrainsMonoFamily
+import app.localbridge.shared.components.LobbyFilterChip
+import app.localbridge.shared.components.LobbySwitch
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
 import kotlin.math.roundToInt
@@ -170,7 +172,7 @@ fun CircuitFlashCustomizer(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             CircuitPreset.values().forEach { preset ->
-                FilterChip(
+                LobbyFilterChip(
                     selected = settings.preset == preset,
                     onClick = {
                         val next = CircuitFlashSettings.fromPreset(preset).copy(
@@ -178,7 +180,7 @@ fun CircuitFlashCustomizer(
                         )
                         onUpdateSettings(next)
                     },
-                    label = { Text(preset.name) }
+                    label = preset.name
                 )
             }
         }
@@ -210,10 +212,10 @@ fun CircuitFlashCustomizer(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             CircuitShape.values().forEach { shape ->
-                FilterChip(
+                LobbyFilterChip(
                     selected = settings.shape == shape,
                     onClick = { onUpdateSettings(settings.copy(shape = shape)) },
-                    label = { Text(shape.name) }
+                    label = shape.name
                 )
             }
         }
@@ -432,7 +434,7 @@ private fun ToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(title, style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        LobbySwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

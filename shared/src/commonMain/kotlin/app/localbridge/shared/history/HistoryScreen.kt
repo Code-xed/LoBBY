@@ -41,6 +41,7 @@ import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.SectionLabel
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.components.LobbyEmptyState
+import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
@@ -125,10 +126,10 @@ fun HistoryScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HistoryFilter.values().forEach { item ->
-                        FilterChip(
+                        LobbyFilterChip(
                             selected = filter == item,
                             onClick = { feedback.selection(); filter = item },
-                            label = { Text(item.label) }
+                            label = item.label
                         )
                     }
                 }

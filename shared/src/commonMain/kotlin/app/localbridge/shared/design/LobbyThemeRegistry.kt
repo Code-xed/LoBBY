@@ -40,6 +40,11 @@ enum class LobbyThemePack(val id: String, val title: String, val subtitle: Strin
     )
 }
 
+enum class LobbySwitchStyle { MATERIAL, CUPERTINO }
+enum class LobbySpinnerStyle { MORPH_BLOB, CUPERTINO_TICKS }
+enum class LobbyProgressStyle { MATERIAL, CUPERTINO }
+enum class LobbyDockStyle { EXPRESSIVE_PILL, IOS_FROSTED_BAR }
+
 @Immutable
 data class LobbyThemeSpec(
     val pack: LobbyThemePack,
@@ -54,9 +59,15 @@ data class LobbyThemeSpec(
     val specularWashTop: Color,
     val specularWashBottom: Color,
     val glassStrokeWidthDp: Float,
-    val useCupertinoSpinner: Boolean,
-    val useCupertinoProgress: Boolean
-)
+    val cardRadiusDp: Float,
+    val switchStyle: LobbySwitchStyle,
+    val spinnerStyle: LobbySpinnerStyle,
+    val progressStyle: LobbyProgressStyle,
+    val dockStyle: LobbyDockStyle
+) {
+    val useCupertinoSpinner: Boolean get() = spinnerStyle == LobbySpinnerStyle.CUPERTINO_TICKS
+    val useCupertinoProgress: Boolean get() = progressStyle == LobbyProgressStyle.CUPERTINO
+}
 
 val LocalLobbyThemeSpec = compositionLocalOf {
     LobbyThemeRegistry.resolveSpec(LobbyThemePack.OBSIDIAN, isDark = true)
@@ -145,8 +156,11 @@ object LobbyThemeRegistry {
             specularWashTop = Color.Transparent,
             specularWashBottom = Color.Transparent,
             glassStrokeWidthDp = 0f,
-            useCupertinoSpinner = false,
-            useCupertinoProgress = false
+            cardRadiusDp = 28f,
+            switchStyle = LobbySwitchStyle.MATERIAL,
+            spinnerStyle = LobbySpinnerStyle.MORPH_BLOB,
+            progressStyle = LobbyProgressStyle.MATERIAL,
+            dockStyle = LobbyDockStyle.EXPRESSIVE_PILL
         )
         LobbyThemePack.IOS_GLASS -> if (isDark) {
             LobbyThemeSpec(
@@ -162,8 +176,11 @@ object LobbyThemeRegistry {
                 specularWashTop = Color.White.copy(alpha = 0.03f),
                 specularWashBottom = Color.Transparent,
                 glassStrokeWidthDp = 0.6f,
-                useCupertinoSpinner = true,
-                useCupertinoProgress = true
+                cardRadiusDp = 20f,
+                switchStyle = LobbySwitchStyle.CUPERTINO,
+                spinnerStyle = LobbySpinnerStyle.CUPERTINO_TICKS,
+                progressStyle = LobbyProgressStyle.CUPERTINO,
+                dockStyle = LobbyDockStyle.IOS_FROSTED_BAR
             )
         } else {
             LobbyThemeSpec(
@@ -179,8 +196,11 @@ object LobbyThemeRegistry {
                 specularWashTop = Color.White.copy(alpha = 0.18f),
                 specularWashBottom = Color.Transparent,
                 glassStrokeWidthDp = 0.7f,
-                useCupertinoSpinner = true,
-                useCupertinoProgress = true
+                cardRadiusDp = 20f,
+                switchStyle = LobbySwitchStyle.CUPERTINO,
+                spinnerStyle = LobbySpinnerStyle.CUPERTINO_TICKS,
+                progressStyle = LobbyProgressStyle.CUPERTINO,
+                dockStyle = LobbyDockStyle.IOS_FROSTED_BAR
             )
         }
     }

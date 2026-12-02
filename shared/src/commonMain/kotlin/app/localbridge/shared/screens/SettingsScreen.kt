@@ -59,6 +59,7 @@ import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.WebdavInterfaceInfo
 import app.localbridge.shared.WifiCapabilityInfo
+import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
@@ -385,10 +386,10 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 LobbyThemePack.values().forEach { pack ->
-                                    FilterChip(
+                                    LobbyFilterChip(
                                         selected = themePack == pack,
                                         onClick = { onSelectThemePack(pack) },
-                                        label = { Text(pack.title) },
+                                        label = pack.title,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -408,10 +409,10 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 ThemeMode.values().forEach { mode ->
-                                    FilterChip(
+                                    LobbyFilterChip(
                                         selected = themeMode == mode,
                                         onClick = { onSelectThemeMode(mode) },
-                                        label = { Text(mode.title) },
+                                        label = mode.title,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -437,10 +438,10 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 RadarStyle.values().forEach { style ->
-                                    FilterChip(
+                                    LobbyFilterChip(
                                         selected = radarStyle == style,
                                         onClick = { onSelectRadarStyle(style) },
-                                        label = { Text(style.title) },
+                                        label = style.title,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
@@ -504,10 +505,10 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     rowStyles.forEach { st ->
-                                        FilterChip(
+                                        LobbyFilterChip(
                                             selected = progressBarStyle == st,
                                             onClick = { onSelectProgressStyle(st) },
-                                            label = { Text(st.title) },
+                                            label = st.title,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }

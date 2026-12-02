@@ -11,6 +11,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,9 +33,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -60,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.shared.SectionLabel
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
+import app.localbridge.shared.design.LobbySwitchStyle
 import app.localbridge.shared.design.LocalLobbyMotion
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyGlassSurface
@@ -183,10 +189,24 @@ fun SettingsToggle(
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        LobbySwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+    }
+}
+
+@Composable
+fun LobbySwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val spec = LocalLobbyThemeSpec.current
+    if (spec.switchStyle == LobbySwitchStyle.MATERIAL) {
         Switch(
             checked = checked,
             enabled = enabled,
             onCheckedChange = onCheckedChange,
+            modifier = modifier,
             thumbContent = {
                 Icon(
                     imageVector = if (checked) PhosphorIcons.Bold.Check else PhosphorIcons.Bold.X,
@@ -195,6 +215,82 @@ fun SettingsToggle(
                 )
             }
         )
+        return
+    }
+
+    val motion = LocalLobbyMotion.current
+    val onTrack = if (spec.isDark) Color(0xFF30D158) else Color(0xFF34C759)
+    val offTrack = if (spec.isDark) Color.White.copy(alpha = 0.22f) else Color(0xFF787880).copy(alpha = 0.24f)
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) onTrack else offTrack,
+        animationSpec = motion.fastEffects.let { tween(180) },
+        label = "iosSwitchTrack"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 20.dp else 0.dp,
+        animationSpec = motion.fastSpatialDp,
+        label = "iosSwitchThumb"
+    )
+    Box(
+        modifier = modifier
+            .size(width = 51.dp, height = 31.dp)
+            .clip(CircleShape)
+            .background(trackColor.copy(alpha = if (enabled) 1f else 0.45f))
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onCheckedChange(!checked) }
+            .padding(2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(27.dp)
+                .clip(CircleShape)
+                .background(Color.White)
+        )
+    }
+}
+
+@Composable
+fun LobbyFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    val spec = LocalLobbyThemeSpec.current
+    if (!spec.isGlass) {
+        FilterChip(
+            selected = selected,
+            onClick = onClick,
+            label = { Text(label) },
+            modifier = modifier
+        )
+        return
+    }
+    val shape = RoundedCornerShape(14.dp)
+    val baseBg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+    Surface(
+        modifier = modifier
+            .lobbyPressable(shape = shape, onClick = onClick)
+            .lobbyGlassSurface(shape, spec, baseBg, fillAlpha = if (selected) spec.elevatedFillAlpha else spec.cardFillAlpha),
+        shape = shape,
+        color = Color.Transparent
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -207,8 +303,9 @@ fun SettingsSelectable(
     modifier: Modifier = Modifier
 ) {
     val motion = LocalLobbyMotion.current
+    val spec = LocalLobbyThemeSpec.current
     val radius by animateDpAsState(
-        targetValue = if (selected) 28.dp else 16.dp,
+        targetValue = if (spec.isGlass) 16.dp else if (selected) 28.dp else 16.dp,
         animationSpec = motion.fastSpatialDp,
         label = "selectableRadius"
     )
@@ -221,9 +318,10 @@ fun SettingsSelectable(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .lobbyPressable(shape = shape, onClick = onClick),
+            .lobbyPressable(shape = shape, onClick = onClick)
+            .let { if (spec.isGlass) it.lobbyGlassSurface(shape, spec, bg, fillAlpha = if (selected) spec.elevatedFillAlpha else spec.cardFillAlpha) else it },
         shape = shape,
-        color = bg
+        color = if (spec.isGlass) Color.Transparent else bg
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -276,12 +374,22 @@ fun SettingsSlider(
             Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(valueLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
+        val spec = LocalLobbyThemeSpec.current
         Slider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
             steps = steps,
-            onValueChangeFinished = onValueChangeFinished
+            onValueChangeFinished = onValueChangeFinished,
+            colors = if (spec.isGlass) {
+                SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                )
+            } else {
+                SliderDefaults.colors()
+            }
         )
     }
 }
@@ -297,10 +405,14 @@ fun SettingsInfoCard(
     modifier: Modifier = Modifier
 ) {
     val pair = tonal(accent, isDarkSurface())
+    val spec = LocalLobbyThemeSpec.current
+    val infoShape = RoundedCornerShape(if (spec.isGlass) 18.dp else 20.dp)
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = pair.container
+        modifier = modifier
+            .fillMaxWidth()
+            .let { if (spec.isGlass) it.lobbyGlassSurface(infoShape, spec, pair.container, fillAlpha = spec.elevatedFillAlpha) else it },
+        shape = infoShape,
+        color = if (spec.isGlass) Color.Transparent else pair.container
     ) {
         Row(
             modifier = Modifier.padding(16.dp),

@@ -59,6 +59,8 @@ import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.LocalLobbyMotion
+import app.localbridge.shared.design.LocalLobbyThemeSpec
+import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
@@ -178,15 +180,18 @@ fun CircuitFlashRadar(
     val nodeCenters = remember { mutableStateOf<List<Offset>>(emptyList()) }
     val trackingPath = remember { Path() }
 
+    val themeSpec = LocalLobbyThemeSpec.current
+    val radarShape = RoundedCornerShape(if (themeSpec.isGlass) 24.dp else 30.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .height(330.dp)
-            .clip(RoundedCornerShape(30.dp)),
-        shape = RoundedCornerShape(30.dp),
-        color = surfaceBg
+            .clip(radarShape)
+            .let { if (themeSpec.isGlass) it.lobbyGlassSurface(radarShape, themeSpec, surfaceBg) else it },
+        shape = radarShape,
+        color = if (themeSpec.isGlass) Color.Transparent else surfaceBg
     ) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(30.dp))) {
+        Box(Modifier.fillMaxSize().clip(radarShape)) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()

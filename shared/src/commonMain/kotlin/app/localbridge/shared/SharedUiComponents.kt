@@ -260,6 +260,7 @@ fun ExpressiveBeacon(active: Boolean, modifier: Modifier = Modifier) {
 
 @Composable
 fun StatusPill(active: Boolean, activeText: String, idleText: String) {
+    val spec = LocalLobbyThemeSpec.current
     val bg by animateColorAsState(
         targetValue = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -270,7 +271,11 @@ fun StatusPill(active: Boolean, activeText: String, idleText: String) {
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "pillFg"
     )
-    Surface(shape = CircleShape, color = bg) {
+    Surface(
+        modifier = Modifier.let { if (spec.isGlass) it.lobbyGlassSurface(CircleShape, spec, bg) else it },
+        shape = CircleShape,
+        color = if (spec.isGlass) Color.Transparent else bg
+    ) {
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -337,17 +342,20 @@ fun BouncyCard(
         )
     } else Modifier
 
+    val cardShape = shape ?: RoundedCornerShape(morphedRadius)
+    val spec = LocalLobbyThemeSpec.current
     Surface(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .then(clickableModifier),
-        color = animatedColor,
-        shape = shape ?: RoundedCornerShape(morphedRadius),
-        border = border,
-        tonalElevation = if (selected) 3.dp else 1.dp
+            .then(clickableModifier)
+            .let { if (spec.isGlass) it.lobbyGlassSurface(cardShape, spec, animatedColor) else it },
+        color = if (spec.isGlass) Color.Transparent else animatedColor,
+        shape = cardShape,
+        border = if (spec.isGlass) null else border,
+        tonalElevation = if (spec.isGlass) 0.dp else if (selected) 3.dp else 1.dp
     ) {
         Column(content = content)
     }
@@ -727,6 +735,9 @@ fun ExpressiveNavBar(
                 val pressed by interactionSource.collectIsPressedAsState()
                 val pillColor by animateColorAsState(
                     targetValue = when {
+                        spec.isGlass && (isCenterTab || selected) ->
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.22f else 0.12f)
+                        spec.isGlass -> Color.Transparent
                         isCenterTab && selected -> MaterialTheme.colorScheme.primary
                         isCenterTab -> MaterialTheme.colorScheme.primaryContainer
                         selected -> MaterialTheme.colorScheme.primary
@@ -737,6 +748,8 @@ fun ExpressiveNavBar(
                 )
                 val contentColor by animateColorAsState(
                     targetValue = when {
+                        spec.isGlass && (isCenterTab || selected) -> MaterialTheme.colorScheme.primary
+                        spec.isGlass -> MaterialTheme.colorScheme.onSurfaceVariant
                         isCenterTab && selected -> MaterialTheme.colorScheme.onPrimary
                         isCenterTab -> MaterialTheme.colorScheme.onPrimaryContainer
                         selected -> MaterialTheme.colorScheme.onPrimary

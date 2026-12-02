@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.LocalLobbyThemeSpec
+import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.design.rememberLobbyClock
 import app.localbridge.shared.screens.QueuedSendFileUi
 import com.adamglin.PhosphorIcons
@@ -63,14 +64,26 @@ fun LobbyPrimaryButton(
     loading: Boolean = false,
     enabled: Boolean = true
 ) {
+    val spec = LocalLobbyThemeSpec.current
+    val btnShape = if (spec.isGlass) RoundedCornerShape(16.dp) else CircleShape
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
-        shape = CircleShape,
+        shape = btnShape,
         contentPadding = PaddingValues(horizontal = 20.dp),
         modifier = modifier
             .fillMaxWidth()
             .height(56.dp)
+            .let {
+                if (spec.isGlass) {
+                    it.lobbyGlassSurface(
+                        shape = btnShape,
+                        spec = spec,
+                        baseColor = MaterialTheme.colorScheme.primary,
+                        fillAlpha = 0.86f
+                    )
+                } else it
+            }
     ) {
         if (loading) {
             LobbyLoadingBlob(size = 22.dp, color = MaterialTheme.colorScheme.onPrimary)

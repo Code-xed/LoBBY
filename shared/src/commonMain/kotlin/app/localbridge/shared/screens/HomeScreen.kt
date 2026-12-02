@@ -59,8 +59,11 @@ import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
+import app.localbridge.shared.components.LobbySwitch
 import app.localbridge.shared.components.SettingsInfoCard
 import app.localbridge.shared.components.deviceSigilPrimaryColor
+import app.localbridge.shared.design.LocalLobbyThemeSpec
+import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.components.LocalSheetClose
 import app.localbridge.shared.components.SheetHeader
 import app.localbridge.shared.design.lobbyPressable
@@ -526,10 +529,18 @@ fun HomeScreen(
     }
 
     // Browser / WebDAV safeguard toggle & troubleshooting shortcut
+    val homeThemeSpec = LocalLobbyThemeSpec.current
+    val webdavCardShape = RoundedCornerShape(if (homeThemeSpec.isGlass) 20.dp else 18.dp)
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        modifier = Modifier
+            .fillMaxWidth()
+            .let {
+                if (homeThemeSpec.isGlass) {
+                    it.lobbyGlassSurface(webdavCardShape, homeThemeSpec, MaterialTheme.colorScheme.surfaceContainerLow)
+                } else it
+            },
+        shape = webdavCardShape,
+        color = if (homeThemeSpec.isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -545,7 +556,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(checked = webdavEnabled, onCheckedChange = onToggleWebdav)
+                LobbySwitch(checked = webdavEnabled, onCheckedChange = onToggleWebdav)
             }
             TextButton(
                 onClick = {

@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.localbridge.shared.*
+import app.localbridge.shared.brand.*
 import app.localbridge.shared.design.*
 import app.localbridge.shared.feedback.*
 import app.localbridge.shared.history.*
@@ -163,6 +164,13 @@ class MainActivity : ComponentActivity() {
                 val saved = prefs.getString("animation_mode", AnimationMode.FULL.name)
                 mutableStateOf(AnimationMode.values().firstOrNull { it.name == saved } ?: AnimationMode.FULL)
             }
+            var brandConfig by remember {
+                mutableStateOf(LobbyBrandConfig.deserialize(prefs.getString("brand_config", null)))
+            }
+            var showSplashOverlay by remember {
+                mutableStateOf(brandConfig.showSplashOnLaunch && readSharedItems(intent).isEmpty())
+            }
+            var splashPlayTrigger by remember { mutableIntStateOf(0) }
             var appActive by remember { mutableStateOf(true) }
             var storagePermissionDialog by remember { mutableStateOf(false) }
             fun evaluateStoragePrompt(forceOnReset: Boolean = true): Boolean {
@@ -680,7 +688,8 @@ class MainActivity : ComponentActivity() {
                                 onUseWebdavFallback = {
                                     setWebdavEnabled(true)
                                     qrDialog = true
-                                }
+                                },
+                                brandConfig = brandConfig
                             )
                         }
 
@@ -1191,6 +1200,15 @@ class MainActivity : ComponentActivity() {
                                     themePack = pack
                                     prefs.edit().putString("theme_pack", pack.name).apply()
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                },
+                                brandConfig = brandConfig,
+                                onUpdateBrandConfig = { updated ->
+                                    brandConfig = updated
+                                    prefs.edit().putString("brand_config", updated.serialize()).apply()
+                                },
+                                onLaunchSplashPreview = {
+                                    splashPlayTrigger++
+                                    showSplashOverlay = true
                                 }
                             )
                         }
@@ -1239,6 +1257,7 @@ class MainActivity : ComponentActivity() {
                                 clipboard.setPrimaryClip(ClipData.newPlainText("LoBBY loopback logs", loopbackState.steps.joinToString("\n")))
                                 loopbackCopied = true
                             },
+                            brandConfig = brandConfig,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1580,6 +1599,12 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+                    LobbySplashOverlay(
+                        visible = showSplashOverlay,
+                        config = brandConfig,
+                        playTrigger = splashPlayTrigger,
+                        onFinished = { showSplashOverlay = false }
+                    )
                 }
                 }
             }

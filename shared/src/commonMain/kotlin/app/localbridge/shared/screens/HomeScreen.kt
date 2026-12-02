@@ -62,6 +62,8 @@ import app.localbridge.shared.components.LobbySheet
 import app.localbridge.shared.components.LobbySwitch
 import app.localbridge.shared.components.SettingsInfoCard
 import app.localbridge.shared.components.deviceSigilPrimaryColor
+import app.localbridge.shared.brand.LobbyBrandConfig
+import app.localbridge.shared.brand.LobbyStaticLogoMark
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.components.LocalSheetClose
@@ -126,7 +128,8 @@ fun HomeScreen(
     onSelectTransportMode: (DiscoveryTransportMode) -> Unit = {},
     webdavEnabled: Boolean = false,
     onToggleWebdav: (Boolean) -> Unit = {},
-    onUseWebdavFallback: () -> Unit = {}
+    onUseWebdavFallback: () -> Unit = {},
+    brandConfig: LobbyBrandConfig = LobbyBrandConfig()
 ) {
     val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
@@ -159,14 +162,23 @@ fun HomeScreen(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column {
-            Text(
-                "LoBBY",
-                fontSize = 32.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-1.2).sp,
-                color = MaterialTheme.colorScheme.onBackground
-            )
+        Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                LobbyStaticLogoMark(
+                    config = brandConfig,
+                    modifier = Modifier.height(30.dp)
+                )
+                Text(
+                    "LoBBY",
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-1.2).sp,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            }
             Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
         }
         StatusPill(active = running, activeText = "LIVE", idleText = "IDLE")

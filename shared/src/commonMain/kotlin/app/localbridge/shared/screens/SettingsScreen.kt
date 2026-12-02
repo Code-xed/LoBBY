@@ -59,6 +59,8 @@ import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.WebdavInterfaceInfo
 import app.localbridge.shared.WifiCapabilityInfo
+import app.localbridge.shared.brand.LobbyBrandConfig
+import app.localbridge.shared.brand.LobbyBrandStudioContent
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyPrimaryButton
@@ -197,7 +199,10 @@ fun SettingsScreen(
     webdavEnabled: Boolean = false,
     onToggleWebdav: (Boolean) -> Unit = {},
     themePack: LobbyThemePack = LobbyThemePack.OBSIDIAN,
-    onSelectThemePack: (LobbyThemePack) -> Unit = {}
+    onSelectThemePack: (LobbyThemePack) -> Unit = {},
+    brandConfig: LobbyBrandConfig = LobbyBrandConfig(),
+    onUpdateBrandConfig: (LobbyBrandConfig) -> Unit = {},
+    onLaunchSplashPreview: () -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -323,6 +328,14 @@ fun SettingsScreen(
                     icon = PhosphorIcons.Bold.Tray,
                     accent = Color(0xFF7C8CFF),
                     badge = if (allFilesMode) "All" else "SAF"
+                ),
+                HubTileSpec(
+                    id = "brand_studio",
+                    title = "Brand & assets",
+                    subtitle = "Logo, splash & color debugger",
+                    icon = PhosphorIcons.Bold.Image,
+                    accent = Color(0xFF25C7B2),
+                    badge = "Debug"
                 ),
                 HubTileSpec(
                     id = "about",
@@ -517,6 +530,36 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                LobbySection(title = "Brand & asset debugger", accent = Color(0xFF25C7B2)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        SettingsRow(
+                            title = "Open Brand & Asset Studio",
+                            subtitle = "Fiddle with animated/static logo, splash screen & custom colors",
+                            icon = PhosphorIcons.Bold.Image,
+                            accent = Color(0xFF25C7B2),
+                            onClick = { onSelectCategory("brand_studio") }
+                        )
+                    }
+                }
+            }
+        }
+
+        "brand_studio" -> {
+            SettingsCategoryPage(
+                title = "Brand & asset studio",
+                subtitle = "Inspect logo & splash animations, scrub frames, and tune every brand color live.",
+                eyebrow = "DEBUGGER",
+                icon = PhosphorIcons.Bold.Image,
+                accent = Color(0xFF25C7B2),
+                onBack = { onSelectCategory(null) },
+                footerTip = "Changes apply immediately to the launch splash, About showcase, and header emblem."
+            ) {
+                LobbyBrandStudioContent(
+                    config = brandConfig,
+                    onUpdateConfig = onUpdateBrandConfig,
+                    onLaunchFullscreenSplash = onLaunchSplashPreview
+                )
             }
         }
 

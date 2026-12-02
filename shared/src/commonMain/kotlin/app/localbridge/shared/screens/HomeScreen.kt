@@ -697,7 +697,7 @@ fun HomeScreen(
                     trusted = trusted,
                     platform = peer.platform,
                     size = 56.dp,
-                    state = if (trusted) AvatarState.Trusted else AvatarState.Idle
+                    state = if (selectedDevice?.baseUrl == peer.baseUrl) AvatarState.Selected else AvatarState.Idle
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(

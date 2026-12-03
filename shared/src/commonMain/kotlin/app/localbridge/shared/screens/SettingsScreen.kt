@@ -50,7 +50,9 @@ import app.localbridge.shared.AboutProjectAndSupportSections
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.ExpressiveProgressBar
+import app.localbridge.shared.HelpFaqSections
 import app.localbridge.shared.JetBrainsMonoFamily
+import app.localbridge.shared.LoopbackSelfTestSection
 import app.localbridge.shared.PerformanceProfileSelector
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.ProgressStyleSelector
@@ -206,7 +208,12 @@ fun SettingsScreen(
     brandConfig: LobbyBrandConfig = LobbyBrandConfig(),
     onUpdateBrandConfig: (LobbyBrandConfig) -> Unit = {},
     onLaunchSplashPreview: () -> Unit = {},
-    onOpenUrl: (String) -> Unit = {}
+    onOpenUrl: (String) -> Unit = {},
+    loopbackRunning: Boolean = false,
+    loopbackCopied: Boolean = false,
+    loopbackSteps: List<String> = emptyList(),
+    onRunLoopback: () -> Unit = {},
+    onCopyLoopbackLogs: () -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -1275,6 +1282,20 @@ fun SettingsScreen(
             }
         }
 
+        "about_help" -> {
+            SettingsCategoryPage(
+                title = "Help & troubleshooting",
+                subtitle = "Frequently asked questions and connection tips.",
+                eyebrow = "HELP",
+                icon = PhosphorIcons.Bold.Broadcast,
+                accent = Color(0xFF64B5F6),
+                onBack = { onSelectCategory(null) },
+                footerTip = "Internet access is not required for local Wi-Fi or hotspot transfers."
+            ) {
+                HelpFaqSections()
+            }
+        }
+
         "about_licenses" -> {
             SettingsCategoryPage(
                 title = "Licenses & privacy",
@@ -1302,53 +1323,26 @@ fun SettingsScreen(
             }
         }
 
-        else -> {
+        "about_diagnostics" -> {
             var confirmResetDialog by remember { mutableStateOf(false) }
             SettingsCategoryPage(
-                title = "About LoBBY",
-                subtitle = "Local-first file sharing by Code-xed · Apache License 2.0.",
-                eyebrow = "ABOUT",
+                title = "Loopback & reset",
+                subtitle = "Local 127.0.0.1 transfer self-test and settings reset.",
+                eyebrow = "DIAGNOSTICS",
                 icon = PhosphorIcons.Fill.Gear,
                 accent = Color(0xFF64B5F6),
                 onBack = { onSelectCategory(null) }
             ) {
-                AboutProjectAndSupportSections(
-                    brandConfig = brandConfig,
-                    onOpenUrl = onOpenUrl
+                LoopbackSelfTestSection(
+                    loopbackRunning = loopbackRunning,
+                    loopbackCopied = loopbackCopied,
+                    loopbackSteps = loopbackSteps,
+                    onRunLoopback = onRunLoopback,
+                    onCopyLoopbackLogs = onCopyLoopbackLogs
                 )
 
-                LobbySection(title = "Licenses & acknowledgements", accent = Color(0xFF5B7CFA)) {
-                    LobbyGroupItem(index = 0, count = 2) {
-                        SettingsRow(
-                            title = "Licenses & privacy",
-                            subtitle = "Privacy notice, copyright & Apache License 2.0",
-                            icon = PhosphorIcons.Fill.ShieldCheck,
-                            accent = Color(0xFF5B7CFA),
-                            onClick = { onSelectCategory("about_licenses") }
-                        )
-                    }
-                    LobbyGroupItem(index = 1, count = 2) {
-                        SettingsRow(
-                            title = "Open-source acknowledgements",
-                            subtitle = "Third-party libraries and licenses used in LoBBY",
-                            icon = PhosphorIcons.Bold.File,
-                            accent = Color(0xFF5B7CFA),
-                            onClick = { onSelectCategory("about_acknowledgements") }
-                        )
-                    }
-                }
-
-                LobbySection(title = "Diagnostics & reset", accent = Color(0xFF64B5F6)) {
-                    LobbyGroupItem(index = 0, count = 2) {
-                        SettingsRow(
-                            title = "Help & loopback self-test",
-                            subtitle = "Verify native pairing, encrypted chunked transfer, and PUT benchmark on 127.0.0.1",
-                            icon = PhosphorIcons.Bold.Broadcast,
-                            accent = Color(0xFF64B5F6),
-                            onClick = onOpenHelp
-                        )
-                    }
-                    LobbyGroupItem(index = 1, count = 2) {
+                LobbySection(title = "Reset settings", accent = Color(0xFFFF6B6B)) {
+                    LobbyGroupItem(index = 0, count = 1) {
                         SettingsRow(
                             title = "Reset appearance, sound and haptic settings",
                             subtitle = "Restores theme, sound, haptic, and motion defaults (keeps Circuit Flash, trust & storage).",
@@ -1375,6 +1369,61 @@ fun SettingsScreen(
                         TextButton(onClick = { confirmResetDialog = false }) { Text("Cancel") }
                     }
                 )
+            }
+        }
+
+        else -> {
+            SettingsCategoryPage(
+                title = "About LoBBY",
+                subtitle = "Local-first file sharing by Code-xed · Apache License 2.0.",
+                eyebrow = "ABOUT",
+                icon = PhosphorIcons.Fill.Gear,
+                accent = Color(0xFF64B5F6),
+                onBack = { onSelectCategory(null) }
+            ) {
+                AboutProjectAndSupportSections(
+                    brandConfig = brandConfig,
+                    onOpenUrl = onOpenUrl
+                )
+
+                LobbySection(title = "Help, legal & diagnostics", accent = Color(0xFF5B7CFA)) {
+                    LobbyGroupItem(index = 0, count = 4) {
+                        SettingsRow(
+                            title = "Help & troubleshooting",
+                            subtitle = "FAQs, connecting phones, and browser fallback tips",
+                            icon = PhosphorIcons.Bold.Broadcast,
+                            accent = Color(0xFF64B5F6),
+                            onClick = { onSelectCategory("about_help") }
+                        )
+                    }
+                    LobbyGroupItem(index = 1, count = 4) {
+                        SettingsRow(
+                            title = "Licenses & privacy",
+                            subtitle = "Privacy notice, copyright & Apache License 2.0",
+                            icon = PhosphorIcons.Fill.ShieldCheck,
+                            accent = Color(0xFF5B7CFA),
+                            onClick = { onSelectCategory("about_licenses") }
+                        )
+                    }
+                    LobbyGroupItem(index = 2, count = 4) {
+                        SettingsRow(
+                            title = "Open-source acknowledgements",
+                            subtitle = "Third-party libraries and licenses used in LoBBY",
+                            icon = PhosphorIcons.Bold.File,
+                            accent = Color(0xFF5B7CFA),
+                            onClick = { onSelectCategory("about_acknowledgements") }
+                        )
+                    }
+                    LobbyGroupItem(index = 3, count = 4) {
+                        SettingsRow(
+                            title = "Loopback test & reset",
+                            subtitle = "Local 127.0.0.1 transfer self-test and restore defaults",
+                            icon = PhosphorIcons.Bold.ArrowsDownUp,
+                            accent = Color(0xFFFF6B6B),
+                            onClick = { onSelectCategory("about_diagnostics") }
+                        )
+                    }
+                }
             }
         }
     }

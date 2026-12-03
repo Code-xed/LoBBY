@@ -567,6 +567,8 @@ class MainActivity : ComponentActivity() {
                         else -> currentPage
                     }
                     val activeScrollState = scrollPositions.getOrPut(scrollKey) { androidx.compose.foundation.ScrollState(0) }
+                    var loopbackState by remember { mutableStateOf(LoopbackSelfTest.State()) }
+                    var loopbackCopied by remember { mutableStateOf(false) }
                     if (currentPage == "home" || currentPage == "settings" || currentPage == "send") {
                     val beginDevicePairing: (DiscoveredDevice) -> Unit = { selectedPeer ->
                         pairingInProgress = true
@@ -1220,6 +1222,18 @@ class MainActivity : ComponentActivity() {
                                 onOpenUrl = { targetUrl ->
                                     try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))) }
                                     catch (_: Exception) { }
+                                },
+                                loopbackRunning = loopbackState.running,
+                                loopbackCopied = loopbackCopied,
+                                loopbackSteps = loopbackState.steps,
+                                onRunLoopback = {
+                                    loopbackCopied = false
+                                    LoopbackSelfTest.run(this@MainActivity) { loopbackState = it }
+                                },
+                                onCopyLoopbackLogs = {
+                                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("LoBBY loopback logs", loopbackState.steps.joinToString("\n")))
+                                    loopbackCopied = true
                                 }
                             )
                         }
@@ -1245,8 +1259,6 @@ class MainActivity : ComponentActivity() {
                             listState = historyListState
                         )
                     } else {
-                        var loopbackState by remember { mutableStateOf(LoopbackSelfTest.State()) }
-                        var loopbackCopied by remember { mutableStateOf(false) }
                         SharedInfoPage(
                             page = currentPage,
                             onBackToSettings = { navigator.switchTab(LobbyRoute.Settings) },

@@ -24,6 +24,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -154,86 +156,135 @@ fun SharedInfoPage(
             }
         ) {
             if (isHelp) {
-                val helpTopics = listOf(
-                    "Connect devices" to "For now, connect both devices to the same Wi-Fi network or to the same manually created hotspot. Internet access is not required.",
-                    "Device discovery" to "Turn on LoBBY on the receiving device so it can advertise its service. On the sending device, tap the discovered device or share files to LoBBY from Android’s Share menu.",
-                    "Can't find another device?" to "Check that both devices are on the same network, that the router allows communication between clients, and that local-network access is not blocked by a guest network or firewall.",
-                    "Browser compatibility" to "If the other device does not have a LoBBY app, use the displayed local address or scan the connection QR code in a browser on the same network.",
-                    "Hotspot setup" to "You can create a hotspot manually in Android Settings and connect the other device. Automatic temporary hotspot setup and QR-based Wi-Fi joining are planned connection options, not yet enabled in this build."
-                )
-                LobbySection(title = "Troubleshooting", accent = Color(0xFF64B5F6)) {
-                    helpTopics.forEachIndexed { index, (heading, body) ->
-                        LobbyGroupItem(index = index, count = helpTopics.size) {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(heading, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                                Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-                            }
-                        }
-                    }
-                }
-
-                LobbySection(title = "Native loopback self-test", accent = Color(0xFF64B5F6)) {
-                    LobbyGroupItem(index = 0, count = 1) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                "Test native pairing, encrypted chunked transfer, and benchmark PUT on this device over 127.0.0.1 without needing a second phone.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 13.sp
-                            )
-                            LobbyPrimaryButton(
-                                text = if (loopbackRunning) "Running loopback test…" else "Run loopback test",
-                                icon = PhosphorIcons.Bold.Broadcast,
-                                loading = loopbackRunning,
-                                enabled = !loopbackRunning,
-                                onClick = {
-                                    feedback.playHaptic(HapticEvent.MEDIUM)
-                                    onRunLoopback()
-                                }
-                            )
-                            if (loopbackSteps.isNotEmpty()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        feedback.selection()
-                                        onCopyLoopbackLogs()
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = CircleShape
-                                ) {
-                                    Icon(PhosphorIcons.Bold.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (loopbackCopied) "Logs copied to clipboard" else "Copy logs")
-                                }
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    SelectionContainer {
-                                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            loopbackSteps.forEach { step ->
-                                                val stepColor = when {
-                                                    step.contains("✗") -> MaterialTheme.colorScheme.error
-                                                    step.contains("✓") -> MaterialTheme.colorScheme.primary
-                                                    else -> MaterialTheme.colorScheme.onSurface
-                                                }
-                                                Text(
-                                                    step,
-                                                    fontSize = 11.sp,
-                                                    fontFamily = JetBrainsMonoFamily(),
-                                                    color = stepColor
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                HelpFaqSections()
             } else {
                 AboutProjectAndSupportSections(brandConfig = brandConfig, onOpenUrl = onOpenUrl)
                 AboutLicensesSections(onOpenUrl = onOpenUrl)
                 AboutAcknowledgementsSection(onOpenUrl = onOpenUrl)
+            }
+        }
+    }
+}
+
+/**
+ * Collapsible FAQ & troubleshooting accordions for the dedicated Help page.
+ */
+@Composable
+fun HelpFaqSections() {
+    val expandedMap = remember { mutableStateMapOf<Int, Boolean>().apply { this[0] = true } }
+    val faqs = listOf(
+        Triple(
+            "How do I connect two devices?",
+            "Same Wi-Fi, hotspot, or Wi-Fi Direct",
+            "Connect both devices to the same Wi-Fi network or to a hotspot created on one phone, then turn on LoBBY using the power icon inside the radar. Internet access is not needed."
+        ),
+        Triple(
+            "Why isn't the other phone showing up?",
+            "Checks for nearby discovery & router isolation",
+            "Make sure LoBBY is turned on on both devices, Nearby Devices / Location permission is granted, and you aren't on a public/guest Wi-Fi that blocks device-to-device discovery."
+        ),
+        Triple(
+            "How do I send to someone without the LoBBY app?",
+            "Using Browser & WebDAV mode",
+            "On the Home screen, turn on WebDAV & Browser access. A local address and QR code appear—scan or open that address in the other device's web browser."
+        ),
+        Triple(
+            "How can I get faster transfer speeds?",
+            "5 GHz links & direct transfers",
+            "When possible, connect via 5 GHz Wi-Fi or a 5 GHz hotspot instead of 2.4 GHz, or switch the radar mode pill to Wi-Fi Direct 5G. You can also run a speed benchmark under Settings -> Transfers."
+        ),
+        Triple(
+            "Where are received files saved?",
+            "Shared folder & storage permissions",
+            "Completed files go straight into your selected shared folder (usually Downloads/LoBBY) and are listed in Transfer History so you can open or re-share them anytime."
+        )
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        faqs.forEachIndexed { index, (question, subtitle, answer) ->
+            SettingsAccordion(
+                title = question,
+                subtitle = subtitle,
+                expanded = expandedMap[index] == true,
+                onToggle = { expandedMap[index] = !(expandedMap[index] ?: false) }
+            ) {
+                Text(
+                    text = answer,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Native 127.0.0.1 loopback pairing & encrypted transfer diagnostic section.
+ */
+@Composable
+fun LoopbackSelfTestSection(
+    loopbackRunning: Boolean,
+    loopbackCopied: Boolean,
+    loopbackSteps: List<String>,
+    onRunLoopback: () -> Unit,
+    onCopyLoopbackLogs: () -> Unit
+) {
+    val feedback = LocalFeedback.current
+    LobbySection(title = "Native loopback self-test", accent = Color(0xFF64B5F6)) {
+        LobbyGroupItem(index = 0, count = 1) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Test native pairing, encrypted chunked transfer, and benchmark PUT on this device over 127.0.0.1 without needing a second phone.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
+                )
+                LobbyPrimaryButton(
+                    text = if (loopbackRunning) "Running loopback test…" else "Run loopback test",
+                    icon = PhosphorIcons.Bold.Broadcast,
+                    loading = loopbackRunning,
+                    enabled = !loopbackRunning,
+                    onClick = {
+                        feedback.playHaptic(HapticEvent.MEDIUM)
+                        onRunLoopback()
+                    }
+                )
+                if (loopbackSteps.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = {
+                            feedback.selection()
+                            onCopyLoopbackLogs()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = CircleShape
+                    ) {
+                        Icon(PhosphorIcons.Bold.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (loopbackCopied) "Logs copied to clipboard" else "Copy logs")
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        SelectionContainer {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                loopbackSteps.forEach { step ->
+                                    val stepColor = when {
+                                        step.contains("✗") -> MaterialTheme.colorScheme.error
+                                        step.contains("✓") -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
+                                    Text(
+                                        step,
+                                        fontSize = 11.sp,
+                                        fontFamily = JetBrainsMonoFamily(),
+                                        color = stepColor
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -322,80 +373,121 @@ fun AboutProjectAndSupportSections(
 
 @Composable
 fun AboutLicensesSections(onOpenUrl: (String) -> Unit) {
-    LobbySection(title = "Privacy & license", accent = Color(0xFF5B7CFA)) {
-        LobbyGroupItem(index = 0, count = 3) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Privacy and network access", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                Text("LoBBY does not require an account or cloud service for local transfers. Browser uploads use local HTTP without encryption — only enable WebDAV mode on a trusted network and stop sharing when finished.")
-                Text(
-                    "This codebase contains no analytics or advertising integration. Android and included open-source libraries remain subject to their own platform and license terms.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
-                )
-            }
-        }
-        LobbyGroupItem(index = 1, count = 3) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Copyright", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                Text("Copyright © 2026 Code-xed. LoBBY's original source code and project documentation are distributed under the Apache License, Version 2.0.")
-            }
-        }
-        LobbyGroupItem(index = 2, count = 3) {
-            SettingsRow(
-                title = "Read Apache License 2.0",
-                subtitle = "apache.org/licenses/LICENSE-2.0",
-                icon = PhosphorIcons.Fill.ShieldCheck,
-                accent = Color(0xFF5B7CFA),
-                onClick = { onOpenUrl("https://www.apache.org/licenses/LICENSE-2.0") }
+    val expandedMap = remember { mutableStateMapOf<Int, Boolean>().apply { this[0] = true } }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsAccordion(
+            title = "Privacy & local network",
+            subtitle = "No cloud, no accounts, and no analytics",
+            expanded = expandedMap[0] == true,
+            onToggle = { expandedMap[0] = !(expandedMap[0] ?: false) }
+        ) {
+            Text(
+                "LoBBY does not require an account or cloud service for local transfers. Browser uploads use local HTTP without encryption — only enable WebDAV mode on a trusted network and stop sharing when finished.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
             )
+            Text(
+                "This codebase contains no analytics or advertising integration. Android and included open-source libraries remain subject to their own platform and license terms.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp
+            )
+        }
+
+        SettingsAccordion(
+            title = "Copyright & authorship",
+            subtitle = "Copyright © 2026 Code-xed",
+            expanded = expandedMap[1] == true,
+            onToggle = { expandedMap[1] = !(expandedMap[1] ?: false) }
+        ) {
+            Text(
+                "Copyright © 2026 Code-xed. LoBBY's original source code and project documentation are distributed under the Apache License, Version 2.0.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        SettingsAccordion(
+            title = "Apache License 2.0",
+            subtitle = "Full license terms on apache.org",
+            expanded = expandedMap[2] == true,
+            onToggle = { expandedMap[2] = !(expandedMap[2] ?: false) },
+            badge = {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ) {
+                    Text(
+                        "Apache-2.0",
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        ) {
+            Text(
+                "Licensed under the Apache License, Version 2.0. You may use, modify, and distribute this software in compliance with the License.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            OutlinedButton(
+                onClick = { onOpenUrl("https://www.apache.org/licenses/LICENSE-2.0") },
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Read Apache License 2.0")
+            }
         }
     }
 }
 
 @Composable
 fun AboutAcknowledgementsSection(onOpenUrl: (String) -> Unit) {
+    data class CreditItem(val name: String, val license: String, val role: String, val url: String)
     val credits = listOf(
-        Triple("NanoHTTPD 2.3.1", "BSD 3-Clause", "https://github.com/NanoHttpd/nanohttpd"),
-        Triple("AndroidX Core KTX 1.15.0", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/core"),
-        Triple("AndroidX DocumentFile 1.0.1", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/documentfile"),
-        Triple("AndroidX Activity Compose 1.10.0", "Apache-2.0", "https://developer.android.com/jetpack/androidx/releases/activity"),
-        Triple("Jetpack Compose UI and Material 3", "Apache-2.0", "https://developer.android.com/jetpack/compose"),
-        Triple("ZXing Core 3.5.3", "Apache-2.0", "https://github.com/zxing/zxing"),
-        Triple("Compose Phosphor Icons 1.0.0", "MIT", "https://github.com/adamglin0/compose-phosphor-icon")
+        CreditItem("NanoHTTPD 2.3.1", "BSD 3-Clause", "Embedded HTTP server for local browser and native transfers.", "https://github.com/NanoHttpd/nanohttpd"),
+        CreditItem("AndroidX Core KTX 1.15.0", "Apache-2.0", "Core Android Kotlin extensions and compatibility helpers.", "https://developer.android.com/jetpack/androidx/releases/core"),
+        CreditItem("AndroidX DocumentFile 1.0.1", "Apache-2.0", "Scoped Storage Access Framework (SAF) file and folder handling.", "https://developer.android.com/jetpack/androidx/releases/documentfile"),
+        CreditItem("AndroidX Activity Compose 1.10.0", "Apache-2.0", "Activity Compose integration and edge-to-edge system bars.", "https://developer.android.com/jetpack/androidx/releases/activity"),
+        CreditItem("Jetpack Compose UI & Material 3", "Apache-2.0", "Cross-platform declarative UI, animations, and adaptive components.", "https://developer.android.com/jetpack/compose"),
+        CreditItem("ZXing Core 3.5.3", "Apache-2.0", "QR code matrix generation for browser connection links.", "https://github.com/zxing/zxing"),
+        CreditItem("Compose Phosphor Icons 1.0.0", "MIT", "Crisp multiplatform vector icon set used across LoBBY.", "https://github.com/adamglin0/compose-phosphor-icon")
     )
-    LobbySection(title = "Third-party libraries", accent = Color(0xFF5B7CFA)) {
-        credits.forEachIndexed { index, (name, license, url) ->
-            LobbyGroupItem(
-                index = index,
-                count = credits.size,
-                onClick = { onOpenUrl(url) }
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(name, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp)
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
-                            Text(
-                                license,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)) {
+    val expandedMap = remember { mutableStateMapOf<Int, Boolean>() }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        credits.forEachIndexed { index, credit ->
+            SettingsAccordion(
+                title = credit.name,
+                subtitle = credit.role,
+                expanded = expandedMap[index] == true,
+                onToggle = { expandedMap[index] = !(expandedMap[index] ?: false) },
+                badge = {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    ) {
                         Text(
-                            "Open",
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontSize = 11.sp,
+                            credit.license,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
+                }
+            ) {
+                Text(
+                    "Distributed under ${credit.license}. Source and license notice:",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+                OutlinedButton(
+                    onClick = { onOpenUrl(credit.url) },
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("View project")
                 }
             }
         }

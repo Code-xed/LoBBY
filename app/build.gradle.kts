@@ -17,7 +17,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "app.localbridge"
+        applicationId = "com.codexed.localbridge.lobby"
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode

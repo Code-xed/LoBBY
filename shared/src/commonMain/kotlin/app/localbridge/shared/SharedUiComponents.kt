@@ -20,6 +20,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,8 +29,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -748,16 +751,23 @@ fun ExpressiveNavBar(
     val spec = LocalLobbyThemeSpec.current
     val navShape = RoundedCornerShape(spec.shapes.dockRadiusDp.dp)
     val dockStyle = spec.components.dockStyle
-    val isTranslucentDock = spec.isGlass || spec.hasBorderStroke
+    val isGlassDock = spec.isGlass
     val hPad = spec.dimensions.dockHorizontalPaddingDp.dp
     val vPad = spec.dimensions.dockBottomPaddingDp.dp
+    val dockBorder = if (!isGlassDock && spec.borders.dockStrokeDp > 0f) {
+        BorderStroke(
+            spec.borders.dockStrokeDp.dp,
+            MaterialTheme.colorScheme.primary.copy(alpha = spec.borders.dockBorderAlpha)
+        )
+    } else null
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = hPad, vertical = vPad)
             .let {
-                if (isTranslucentDock) {
+                if (isGlassDock) {
                     it.lobbyGlassSurface(
                         shape = navShape,
                         spec = spec,
@@ -767,18 +777,20 @@ fun ExpressiveNavBar(
                 } else it
             },
         shape = navShape,
-        color = if (isTranslucentDock) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = spec.dockFillAlpha),
+        // Keep opaque surface fill whenever shadowElevation > 0 so Compose drop shadow never bleeds through.
+        color = if (isGlassDock) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = if (isTranslucentDock) 0.dp else spec.shadows.dockElevationDp.dp,
-        shadowElevation = if (spec.isGlass && spec.shadows.dockElevationDp <= 0f) 0.dp else spec.shadows.dockElevationDp.dp,
-        border = if (isTranslucentDock) null else BorderStroke(spec.borders.dockStrokeDp.dp, MaterialTheme.colorScheme.primary.copy(alpha = spec.borders.dockBorderAlpha))
+        tonalElevation = 0.dp,
+        shadowElevation = if (isGlassDock) 0.dp else spec.shadows.dockElevationDp.dp,
+        border = dockBorder
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .height(IntrinsicSize.Min)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items.forEach { tab ->
                 val isCenterTab = tab.label == null
@@ -790,92 +802,76 @@ fun ExpressiveNavBar(
                 }
                 val interactionSource = remember { MutableInteractionSource() }
                 val pressed by interactionSource.collectIsPressedAsState()
+                val selectedFill = when (dockStyle) {
+                    LobbyDockStyle.IOS_FROSTED_BAR -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                    LobbyDockStyle.FLUENT_DOCK -> MaterialTheme.colorScheme.primaryContainer
+                    LobbyDockStyle.EXPRESSIVE_PILL -> MaterialTheme.colorScheme.primary
+                }
                 val pillColor by animateColorAsState(
-                    targetValue = when {
-                        dockStyle == LobbyDockStyle.IOS_FROSTED_BAR && (isCenterTab || selected) ->
-                            MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.22f else 0.12f)
-                        dockStyle == LobbyDockStyle.IOS_FROSTED_BAR -> Color.Transparent
-                        dockStyle == LobbyDockStyle.FLUENT_DOCK && (isCenterTab || selected) ->
-                            if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-                        dockStyle == LobbyDockStyle.FLUENT_DOCK -> Color.Transparent
-                        isCenterTab && selected -> MaterialTheme.colorScheme.primary
-                        isCenterTab -> MaterialTheme.colorScheme.primaryContainer
-                        selected -> MaterialTheme.colorScheme.primary
-                        else -> Color.Transparent
-                    },
+                    targetValue = if (selected) selectedFill else selectedFill.copy(alpha = 0f),
                     animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
                     label = "navPill"
                 )
                 val contentColor by animateColorAsState(
                     targetValue = when {
-                        dockStyle == LobbyDockStyle.IOS_FROSTED_BAR && (isCenterTab || selected) -> MaterialTheme.colorScheme.primary
-                        dockStyle == LobbyDockStyle.IOS_FROSTED_BAR -> MaterialTheme.colorScheme.onSurfaceVariant
-                        dockStyle == LobbyDockStyle.FLUENT_DOCK && selected -> MaterialTheme.colorScheme.primary
-                        dockStyle == LobbyDockStyle.FLUENT_DOCK && isCenterTab -> MaterialTheme.colorScheme.onSurface
-                        dockStyle == LobbyDockStyle.FLUENT_DOCK -> MaterialTheme.colorScheme.onSurfaceVariant
-                        isCenterTab && selected -> MaterialTheme.colorScheme.onPrimary
-                        isCenterTab -> MaterialTheme.colorScheme.onPrimaryContainer
+                        selected && dockStyle == LobbyDockStyle.IOS_FROSTED_BAR -> MaterialTheme.colorScheme.primary
+                        selected && dockStyle == LobbyDockStyle.FLUENT_DOCK -> MaterialTheme.colorScheme.onPrimaryContainer
                         selected -> MaterialTheme.colorScheme.onPrimary
+                        isCenterTab -> MaterialTheme.colorScheme.primary
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                     label = "navContent"
                 )
                 val itemScale by animateFloatAsState(
-                    targetValue = when {
-                        pressed -> spec.motion.pressScale
-                        dockStyle == LobbyDockStyle.EXPRESSIVE_PILL && isCenterTab -> 1.06f
-                        selected -> 1.02f
-                        else -> 1f
-                    },
+                    targetValue = if (pressed) spec.motion.pressScale else 1f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
                     label = "navScale"
                 )
                 val iconScale by animateFloatAsState(
-                    targetValue = if (selected || isCenterTab) 1.12f else 1f,
+                    targetValue = if (selected) 1.08f else 1f,
                     animationSpec = spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMediumLow),
                     label = "navIconScale"
                 )
-                val tabShape = RoundedCornerShape((if (isCenterTab) spec.shapes.dockCenterRadiusDp else spec.shapes.dockItemRadiusDp).dp)
-                val centerLiftDp = if (isCenterTab && dockStyle == LobbyDockStyle.EXPRESSIVE_PILL) spec.dimensions.dockCenterLiftDp else 0f
-                Surface(
-                    shape = tabShape,
-                    color = pillColor,
-                    contentColor = contentColor,
-                    shadowElevation = if (dockStyle == LobbyDockStyle.EXPRESSIVE_PILL && isCenterTab) 8.dp else 0.dp,
-                    border = when {
-                        dockStyle == LobbyDockStyle.IOS_FROSTED_BAR && (selected || isCenterTab) -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.42f else 0.28f))
-                        dockStyle == LobbyDockStyle.FLUENT_DOCK && (selected || isCenterTab) -> BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline)
-                        dockStyle == LobbyDockStyle.EXPRESSIVE_PILL && isCenterTab -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
-                        else -> null
-                    },
+                val concentricRadiusDp = (spec.shapes.dockRadiusDp - 6f).coerceAtLeast(6f)
+                val tabRadiusDp = (if (isCenterTab) spec.shapes.dockCenterRadiusDp else spec.shapes.dockItemRadiusDp)
+                    .coerceAtMost(concentricRadiusDp)
+                val tabShape = RoundedCornerShape(tabRadiusDp.dp)
+                val tabBorder: BorderStroke? = when {
+                    dockStyle == LobbyDockStyle.IOS_FROSTED_BAR && selected ->
+                        BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.36f))
+                    dockStyle == LobbyDockStyle.FLUENT_DOCK && selected ->
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+                    else -> null
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .weight(if (isCenterTab) 1.15f else 1f)
+                        .weight(if (isCenterTab) 1.08f else 1f)
+                        .fillMaxHeight()
                         .graphicsLayer {
                             scaleX = itemScale
                             scaleY = itemScale
-                            if (centerLiftDp > 0f) translationY = -centerLiftDp.dp.toPx()
                         }
                         .clip(tabShape)
+                        .background(pillColor, tabShape)
+                        .let { if (tabBorder != null) it.border(tabBorder, tabShape) else it }
                         .clickable(interactionSource = interactionSource, indication = null) {
                             feedback.selection()
                             onSelect(tab.id)
                         }
                 ) {
                     Column(
-                        Modifier.padding(
-                            horizontal = 12.dp,
-                            vertical = if (isCenterTab) 15.dp else 9.dp
-                        ),
+                        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Icon(
                             imageVector = if (selected || isCenterTab) tab.activeIcon else tab.regularIcon,
                             contentDescription = tab.contentDescription,
                             tint = contentColor,
                             modifier = Modifier
-                                .size(if (isCenterTab) 28.dp else 21.dp)
+                                .size(if (isCenterTab) 24.dp else 20.dp)
                                 .graphicsLayer {
                                     scaleX = iconScale
                                     scaleY = iconScale

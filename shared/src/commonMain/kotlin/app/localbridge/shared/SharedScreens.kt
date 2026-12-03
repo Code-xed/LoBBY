@@ -57,13 +57,11 @@ import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
-import com.adamglin.phosphoricons.Fill
-import com.adamglin.phosphoricons.bold.Broadcast
+import com.adamglin.phosphoricons.bold.Code
 import com.adamglin.phosphoricons.bold.Copy
-import com.adamglin.phosphoricons.bold.File
-import com.adamglin.phosphoricons.bold.PaperPlaneTilt
-import com.adamglin.phosphoricons.fill.Gear
-import com.adamglin.phosphoricons.fill.ShieldCheck
+import com.adamglin.phosphoricons.bold.Info
+import com.adamglin.phosphoricons.bold.Lightning
+import com.adamglin.phosphoricons.bold.Question
 
 /**
  * Shared selectable cards for [TransferProfile] presets in Settings.
@@ -149,7 +147,7 @@ fun SharedInfoPage(
                 "Local-first file sharing by Code-xed · Apache License 2.0."
             },
             eyebrow = if (isHelp) "HELP" else "ABOUT",
-            icon = if (isHelp) PhosphorIcons.Bold.Broadcast else PhosphorIcons.Fill.Gear,
+            icon = if (isHelp) PhosphorIcons.Bold.Question else PhosphorIcons.Bold.Info,
             accent = if (isHelp) Color(0xFF64B5F6) else Color(0xFF5B7CFA),
             onBack = onBackToSettings,
             footerTip = if (isHelp) {
@@ -246,7 +244,7 @@ fun LoopbackSelfTestSection(
                 )
                 LobbyPrimaryButton(
                     text = if (loopbackRunning) "Running loopback test…" else "Run loopback test",
-                    icon = PhosphorIcons.Bold.Broadcast,
+                    icon = PhosphorIcons.Bold.Lightning,
                     loading = loopbackRunning,
                     enabled = !loopbackRunning,
                     onClick = {
@@ -361,7 +359,7 @@ fun AboutProjectAndSupportSections(
             SettingsRow(
                 title = "View LoBBY on GitHub",
                 subtitle = "github.com/Code-xed/Local-Bridge",
-                icon = PhosphorIcons.Bold.PaperPlaneTilt,
+                icon = PhosphorIcons.Bold.Code,
                 accent = Color(0xFF5B7CFA),
                 onClick = { onOpenUrl("https://github.com/Code-xed/Local-Bridge") }
             )

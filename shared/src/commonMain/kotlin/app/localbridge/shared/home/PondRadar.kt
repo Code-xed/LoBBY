@@ -17,6 +17,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,10 +44,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -160,13 +163,25 @@ fun PondRadar(
 
     val themeSpec = LocalLobbyThemeSpec.current
     val radarBg = MaterialTheme.colorScheme.surfaceContainerLow
-    val containerBg = if (themeSpec.isGlass) radarBg.copy(alpha = themeSpec.cardFillAlpha) else radarBg
+    val radarShape = RoundedCornerShape(themeSpec.shapes.cardRadiusDp.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(410.dp),
-        shape = RectangleShape,
-        color = containerBg,
+            .padding(horizontal = 12.dp)
+            .height(410.dp)
+            .clip(radarShape)
+            .let {
+                if (themeSpec.isGlass) {
+                    it.lobbyGlassSurface(
+                        shape = radarShape,
+                        spec = themeSpec,
+                        baseColor = radarBg,
+                        fillAlpha = themeSpec.cardFillAlpha
+                    )
+                } else it
+            },
+        shape = radarShape,
+        color = if (themeSpec.isGlass) Color.Transparent else radarBg,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -446,9 +461,21 @@ internal fun RadarStatsAndPowerRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Surface(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .let {
+                    if (spec.isGlass) {
+                        it.lobbyGlassSurface(
+                            shape = CircleShape,
+                            spec = spec,
+                            baseColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            fillAlpha = 0.88f,
+                            strokeWidthDp = 0.85f
+                        )
+                    } else it
+                },
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface.copy(alpha = if (spec.isGlass) 0.68f else 0.84f),
+            color = if (spec.isGlass) Color.Transparent else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
         ) {
             AnimatedContent(
@@ -470,8 +497,6 @@ internal fun RadarStatsAndPowerRow(
             }
         }
 
-        val btnBg = if (running) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primary
-        val btnFg = if (running) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimary
         val glowRingColor = MaterialTheme.colorScheme.tertiary
 
         Box(
@@ -487,22 +512,39 @@ internal fun RadarStatsAndPowerRow(
                     )
                 }
             }
-            Surface(
+            val btnBg = if (running) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+            val btnFg = if (running) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary
+            val btnTop = lerp(btnBg, Color.White, 0.16f)
+            Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .lobbyPressable(shape = CircleShape, onClick = onToggleServer),
-                shape = CircleShape,
-                color = btnBg,
-                contentColor = btnFg
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = PhosphorIcons.Bold.Power,
-                        contentDescription = if (running) "Turn off LoBBY" else "Turn on LoBBY",
-                        tint = btnFg,
-                        modifier = Modifier.size(21.dp)
+                    .lobbyPressable(shape = CircleShape, onClick = onToggleServer)
+                    .background(
+                        brush = Brush.verticalGradient(listOf(btnTop, btnBg)),
+                        shape = CircleShape
                     )
-                }
+                    .let {
+                        if (spec.isGlass) {
+                            it.border(
+                                width = 0.9.dp,
+                                brush = Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (spec.isDark) 0.36f else 0.55f),
+                                        Color.White.copy(alpha = 0.08f)
+                                    )
+                                ),
+                                shape = CircleShape
+                            )
+                        } else it
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = PhosphorIcons.Bold.Power,
+                    contentDescription = if (running) "Turn off LoBBY" else "Turn on LoBBY",
+                    tint = btnFg,
+                    modifier = Modifier.size(21.dp)
+                )
             }
         }
     }

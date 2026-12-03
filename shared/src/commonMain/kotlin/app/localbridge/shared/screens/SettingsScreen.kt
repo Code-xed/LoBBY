@@ -68,6 +68,7 @@ import app.localbridge.shared.brand.LobbyLogoAndIconSwitcherSection
 import app.localbridge.shared.components.LobbyDialog
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
+import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
@@ -101,15 +102,33 @@ import app.localbridge.shared.home.CircuitFlashCustomizer
 import app.localbridge.shared.home.CircuitFlashSettings
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
-import com.adamglin.phosphoricons.Fill
-import com.adamglin.phosphoricons.bold.ArrowsDownUp
+import com.adamglin.phosphoricons.bold.Aperture
+import com.adamglin.phosphoricons.bold.BookOpen
 import com.adamglin.phosphoricons.bold.Broadcast
+import com.adamglin.phosphoricons.bold.Browsers
+import com.adamglin.phosphoricons.bold.Code
 import com.adamglin.phosphoricons.bold.File
-import com.adamglin.phosphoricons.bold.Image
-import com.adamglin.phosphoricons.bold.MusicNote
-import com.adamglin.phosphoricons.bold.Tray
-import com.adamglin.phosphoricons.fill.Gear
-import com.adamglin.phosphoricons.fill.ShieldCheck
+import com.adamglin.phosphoricons.bold.FolderOpen
+import com.adamglin.phosphoricons.bold.Gauge
+import com.adamglin.phosphoricons.bold.Gear
+import com.adamglin.phosphoricons.bold.Globe
+import com.adamglin.phosphoricons.bold.HardDrives
+import com.adamglin.phosphoricons.bold.Info
+import com.adamglin.phosphoricons.bold.Lightning
+import com.adamglin.phosphoricons.bold.Lock
+import com.adamglin.phosphoricons.bold.PaintBrush
+import com.adamglin.phosphoricons.bold.Palette
+import com.adamglin.phosphoricons.bold.Question
+import com.adamglin.phosphoricons.bold.ShieldCheck
+import com.adamglin.phosphoricons.bold.Sliders
+import com.adamglin.phosphoricons.bold.Sparkle
+import com.adamglin.phosphoricons.bold.SpeakerHigh
+import com.adamglin.phosphoricons.bold.Swatches
+import com.adamglin.phosphoricons.bold.Users
+import com.adamglin.phosphoricons.bold.Vibrate
+import com.adamglin.phosphoricons.bold.Waveform
+import com.adamglin.phosphoricons.bold.WifiHigh
+import com.adamglin.phosphoricons.bold.Wind
 
 /**
  * Shared Settings Hub & Category Pages (S8) with Quick Settings tiles,
@@ -262,7 +281,7 @@ fun SettingsScreen(
                 QuickToggleTile(
                     title = "Sounds",
                     checked = feedbackSettings.soundEnabled,
-                    icon = PhosphorIcons.Bold.MusicNote,
+                    icon = PhosphorIcons.Bold.SpeakerHigh,
                     onClick = {
                         val next = feedbackSettings.copy(soundEnabled = !feedbackSettings.soundEnabled)
                         onUpdateFeedbackSettings(next)
@@ -273,7 +292,7 @@ fun SettingsScreen(
                 QuickToggleTile(
                     title = "Haptics",
                     checked = feedbackSettings.hapticEnabled,
-                    icon = PhosphorIcons.Bold.Broadcast,
+                    icon = PhosphorIcons.Bold.Vibrate,
                     onClick = {
                         val next = feedbackSettings.copy(hapticEnabled = !feedbackSettings.hapticEnabled)
                         onUpdateFeedbackSettings(next)
@@ -284,7 +303,7 @@ fun SettingsScreen(
                 QuickToggleTile(
                     title = "Calm UI",
                     checked = animationMode != AnimationMode.FULL,
-                    icon = PhosphorIcons.Bold.Image,
+                    icon = PhosphorIcons.Bold.Wind,
                     onClick = {
                         val next = if (animationMode == AnimationMode.FULL) AnimationMode.REDUCED else AnimationMode.FULL
                         onSelectAnimationMode(next)
@@ -310,28 +329,28 @@ fun SettingsScreen(
                     id = "appearance",
                     title = "Appearance",
                     subtitle = "${activeTheme.name} · ${themeMode.title}",
-                    icon = PhosphorIcons.Bold.Image,
+                    icon = PhosphorIcons.Bold.Palette,
                     accent = Color(0xFF5B7CFA)
                 ),
                 HubTileSpec(
                     id = "sounds",
                     title = "Sounds",
                     subtitle = if (feedbackSettings.soundEnabled) "${(feedbackSettings.soundVolume * 100).toInt()}% volume" else "Muted",
-                    icon = PhosphorIcons.Bold.MusicNote,
+                    icon = PhosphorIcons.Bold.SpeakerHigh,
                     accent = Color(0xFF4CD4A9)
                 ),
                 HubTileSpec(
                     id = "haptics",
                     title = "Haptics",
                     subtitle = if (feedbackSettings.hapticEnabled) "${feedbackSettings.hapticIntensity.title} pulse" else "Off",
-                    icon = PhosphorIcons.Bold.Broadcast,
+                    icon = PhosphorIcons.Bold.Vibrate,
                     accent = Color(0xFFFFB74D)
                 ),
                 HubTileSpec(
                     id = "motion",
                     title = "Motion",
                     subtitle = "${animationMode.title} springs",
-                    icon = PhosphorIcons.Bold.ArrowsDownUp,
+                    icon = PhosphorIcons.Bold.Sparkle,
                     accent = Color(0xFF9C7CF4)
                 ),
                 HubTileSpec(
@@ -342,7 +361,7 @@ fun SettingsScreen(
                         autoAcceptTrusted -> "Auto-accept trusted"
                         else -> "Ask every time"
                     },
-                    icon = PhosphorIcons.Fill.ShieldCheck,
+                    icon = PhosphorIcons.Bold.ShieldCheck,
                     accent = Color(0xFF5B7CFA),
                     badge = "${trustedPeers.size}"
                 ),
@@ -358,14 +377,14 @@ fun SettingsScreen(
                     id = "performance",
                     title = "Transfers",
                     subtitle = "${performanceProfile.title} · ${performanceTuning.maxConnections} conn",
-                    icon = PhosphorIcons.Bold.ArrowsDownUp,
+                    icon = PhosphorIcons.Bold.Gauge,
                     accent = Color(0xFF78909C)
                 ),
                 HubTileSpec(
                     id = "storage",
                     title = "Storage",
                     subtitle = "${if (allFilesMode) "All Files" else "SAF"} · $sharePath",
-                    icon = PhosphorIcons.Bold.Tray,
+                    icon = PhosphorIcons.Bold.HardDrives,
                     accent = Color(0xFF7C8CFF),
                     badge = if (allFilesMode) "All" else "SAF"
                 ),
@@ -373,7 +392,7 @@ fun SettingsScreen(
                     id = "brand_studio",
                     title = "Brand & assets",
                     subtitle = "Logo, splash & color debugger",
-                    icon = PhosphorIcons.Bold.Image,
+                    icon = PhosphorIcons.Bold.PaintBrush,
                     accent = Color(0xFF25C7B2),
                     badge = "Debug"
                 ),
@@ -381,7 +400,7 @@ fun SettingsScreen(
                     id = "about",
                     title = "About LoBBY",
                     subtitle = "Project, support, licenses & help",
-                    icon = PhosphorIcons.Fill.Gear,
+                    icon = PhosphorIcons.Bold.Info,
                     accent = Color(0xFF64B5F6)
                 )
             )
@@ -444,7 +463,7 @@ fun SettingsScreen(
                 title = "Appearance",
                 subtitle = "Design system themes, W3C / TailwindThemeMaker imports, radar style & progress bar.",
                 eyebrow = "VISUALS",
-                icon = PhosphorIcons.Bold.Image,
+                icon = PhosphorIcons.Bold.Palette,
                 accent = Color(0xFF5B7CFA),
                 onBack = { onSelectCategory(null) },
                 footerTip = "Themes control shapes, borders, surfaces, typography, motion, and component behavior across every screen."
@@ -483,23 +502,21 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedButton(
+                                LobbyOutlinedButton(
                                     onClick = {
                                         importError = null
                                         showThemeImportSheet = true
                                     },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(14.dp)
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Text("Import W3C / CSS", maxLines = 1)
                                 }
-                                OutlinedButton(
+                                LobbyOutlinedButton(
                                     onClick = {
                                         onCopyThemeJson(ThemeTokenImporter.exportToW3cJson(activeTheme))
                                         copiedThemeJson = true
                                     },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(14.dp)
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Text(if (copiedThemeJson) "Copied JSON ✓" else "Export W3C JSON", maxLines = 1)
                                 }
@@ -660,7 +677,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "Open Brand & Asset Studio",
                             subtitle = "Customize colors, dither engine, custom logo & fullscreen splash",
-                            icon = PhosphorIcons.Bold.Image,
+                            icon = PhosphorIcons.Bold.PaintBrush,
                             accent = Color(0xFF25C7B2),
                             onClick = { onSelectCategory("brand_studio") }
                         )
@@ -671,7 +688,7 @@ fun SettingsScreen(
                 LobbySheet(onDismissRequest = { showThemeImportSheet = false }) {
                     SheetHeader(
                         title = "Import custom theme",
-                        icon = PhosphorIcons.Bold.Image,
+                        icon = PhosphorIcons.Bold.Swatches,
                         subtitle = "Supports TailwindThemeMaker (:root / .dark CSS or JSON) and W3C Design Tokens JSON."
                     )
                     LobbyTextField(
@@ -714,10 +731,9 @@ fun SettingsScreen(
                     importError?.let { err ->
                         Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
-                    OutlinedButton(
+                    LobbyOutlinedButton(
                         onClick = onPickThemeFile,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Load .json or .css file from storage")
                     }
@@ -757,7 +773,7 @@ fun SettingsScreen(
                 title = "Brand & asset studio",
                 subtitle = "Switch custom logos & home screen icons, inspect animations, and tune every brand color live.",
                 eyebrow = "DEBUGGER",
-                icon = PhosphorIcons.Bold.Image,
+                icon = PhosphorIcons.Bold.Aperture,
                 accent = Color(0xFF25C7B2),
                 onBack = { onSelectCategory(null) },
                 footerTip = "Changes apply immediately to the launch splash, About showcase, and header emblem."
@@ -779,7 +795,7 @@ fun SettingsScreen(
                 title = "Transfer performance",
                 subtitle = "Speed profiles, parallel worker limits, and live pair throughput benchmarking.",
                 eyebrow = "ENGINE",
-                icon = PhosphorIcons.Bold.ArrowsDownUp,
+                icon = PhosphorIcons.Bold.Gauge,
                 accent = Color(0xFF78909C),
                 onBack = { onSelectCategory(null) }
             ) {
@@ -932,14 +948,14 @@ fun SettingsScreen(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             LobbyPrimaryButton(
                                 text = if (benchmarkRunning) "Benchmarking…" else if (benchmarkLoopback) "Run loopback benchmark" else "Run network + storage benchmark",
-                                icon = PhosphorIcons.Bold.ArrowsDownUp,
+                                icon = PhosphorIcons.Bold.Lightning,
                                 loading = benchmarkRunning,
                                 enabled = !benchmarkRunning && (benchmarkLoopback || (benchmarkDevice != null && benchmarkPeerTrusted)),
                                 onClick = onRunBenchmark
                             )
                             if (benchmarkRunning) {
                                 ExpressiveProgressBar(progress = 0.6f, style = progressBarStyle)
-                                OutlinedButton(onClick = onCancelBenchmark, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                                LobbyOutlinedButton(onClick = onCancelBenchmark, destructive = true, modifier = Modifier.fillMaxWidth()) {
                                     Text("Cancel benchmark")
                                 }
                             }
@@ -973,7 +989,7 @@ fun SettingsScreen(
                 title = "Receiving & device trust",
                 subtitle = "Control incoming confirmation prompts and manage paired devices.",
                 eyebrow = "SECURITY",
-                icon = PhosphorIcons.Fill.ShieldCheck,
+                icon = PhosphorIcons.Bold.ShieldCheck,
                 accent = Color(0xFF5B7CFA),
                 onBack = { onSelectCategory(null) }
             ) {
@@ -999,7 +1015,7 @@ fun SettingsScreen(
                     SettingsInfoCard(
                         title = "Open network warning",
                         body = "Anyone on your local network may send files automatically while this is enabled.",
-                        icon = PhosphorIcons.Fill.ShieldCheck,
+                        icon = PhosphorIcons.Bold.Lock,
                         accent = Color(0xFFFFB74D)
                     )
                 }
@@ -1029,7 +1045,7 @@ fun SettingsScreen(
                     }
                 }
                 if (trustedPeers.size > 1) {
-                    OutlinedButton(onClick = onRevokeAllPeers, modifier = Modifier.fillMaxWidth(), shape = CircleShape) {
+                    LobbyOutlinedButton(onClick = onRevokeAllPeers, destructive = true, modifier = Modifier.fillMaxWidth()) {
                         Text("Revoke all trusted devices")
                     }
                 }
@@ -1041,7 +1057,7 @@ fun SettingsScreen(
                 title = "Storage & WebDAV UI",
                 subtitle = "Shared folder mode, HTTP share path, bundled WebDAV UI selector, and pluggable website.",
                 eyebrow = "STORAGE",
-                icon = PhosphorIcons.Bold.Tray,
+                icon = PhosphorIcons.Bold.HardDrives,
                 accent = Color(0xFF7C8CFF),
                 onBack = { onSelectCategory(null) },
                 footerTip = "Stop sharing before changing storage or server settings."
@@ -1062,7 +1078,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (allFilesGranted) "Browse internal storage" else "Grant All Files Access",
                                 subtitle = allFilesPathDisplay,
-                                icon = PhosphorIcons.Bold.Tray,
+                                icon = PhosphorIcons.Bold.HardDrives,
                                 accent = Color(0xFF7C8CFF),
                                 onClick = if (!running) onManageAllFiles else null
                             )
@@ -1072,7 +1088,7 @@ fun SettingsScreen(
                                 SettingsRow(
                                     title = "Change shared folder",
                                     subtitle = "Select which directory is served and receives files.",
-                                    icon = PhosphorIcons.Bold.File,
+                                    icon = PhosphorIcons.Bold.FolderOpen,
                                     accent = Color(0xFF7C8CFF),
                                     onClick = if (!running) onBrowseAllFilesFolder else null
                                 )
@@ -1083,7 +1099,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = "Choose shared folder (SAF)",
                                 subtitle = safPathDisplay,
-                                icon = PhosphorIcons.Bold.Tray,
+                                icon = PhosphorIcons.Bold.FolderOpen,
                                 accent = Color(0xFF7C8CFF),
                                 onClick = if (!running) onChooseSafFolder else null
                             )
@@ -1109,7 +1125,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "WebDAV serve folder",
                             subtitle = webdavServeFolderDisplay,
-                            icon = PhosphorIcons.Bold.Tray,
+                            icon = PhosphorIcons.Bold.Browsers,
                             accent = Color(0xFF7C8CFF),
                             trailing = if (hasCustomWebdavServeFolder) {
                                 {
@@ -1146,7 +1162,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "Preview WebDAV UI in WebView",
                             subtitle = "Test the active browser interface directly inside LoBBY.",
-                            icon = PhosphorIcons.Bold.Broadcast,
+                            icon = PhosphorIcons.Bold.Globe,
                             accent = Color(0xFF7C8CFF),
                             onClick = onOpenWebviewPreview
                         )
@@ -1169,7 +1185,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "Choose website folder",
                             subtitle = sitePathDisplay,
-                            icon = PhosphorIcons.Bold.File,
+                            icon = PhosphorIcons.Bold.Code,
                             accent = Color(0xFF7C8CFF),
                             onClick = if (!running) onChooseWebsiteFolder else null
                         )
@@ -1183,7 +1199,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = "${formatFileSize(storageSpaceInfo.freeBytes)} available",
                                 subtitle = "${formatFileSize(usedBytes)} used of ${formatFileSize(storageSpaceInfo.totalBytes)}",
-                                icon = PhosphorIcons.Bold.Tray,
+                                icon = PhosphorIcons.Bold.HardDrives,
                                 accent = Color(0xFF7C8CFF)
                             )
                         }
@@ -1197,7 +1213,7 @@ fun SettingsScreen(
                 title = "Sounds",
                 subtitle = "Master volume, sample previews, and per-event audio cues.",
                 eyebrow = "AUDIO",
-                icon = PhosphorIcons.Bold.MusicNote,
+                icon = PhosphorIcons.Bold.SpeakerHigh,
                 accent = Color(0xFF4CD4A9),
                 onBack = { onSelectCategory(null) }
             ) {
@@ -1205,7 +1221,7 @@ fun SettingsScreen(
                     SettingsInfoCard(
                         title = "System sound is muted",
                         body = "Sounds follow your phone's system sound settings.",
-                        icon = PhosphorIcons.Bold.MusicNote,
+                        icon = PhosphorIcons.Bold.SpeakerHigh,
                         accent = Color(0xFFFFB74D)
                     )
                 }
@@ -1277,7 +1293,7 @@ fun SettingsScreen(
                 title = "Haptics",
                 subtitle = "Explicit-amplitude vibration waveforms and category controls.",
                 eyebrow = "TACTILE",
-                icon = PhosphorIcons.Bold.Broadcast,
+                icon = PhosphorIcons.Bold.Vibrate,
                 accent = Color(0xFFFFB74D),
                 onBack = { onSelectCategory(null) }
             ) {
@@ -1285,7 +1301,7 @@ fun SettingsScreen(
                     SettingsInfoCard(
                         title = "Unsupported hardware",
                         body = "This device doesn't support haptic feedback.",
-                        icon = PhosphorIcons.Bold.Broadcast,
+                        icon = PhosphorIcons.Bold.Waveform,
                         accent = Color(0xFFFFB74D)
                     )
                 } else {
@@ -1356,7 +1372,7 @@ fun SettingsScreen(
                 title = "Motion",
                 subtitle = "Spring physics level and optional visual effects.",
                 eyebrow = "ANIMATIONS",
-                icon = PhosphorIcons.Bold.ArrowsDownUp,
+                icon = PhosphorIcons.Bold.Sparkle,
                 accent = Color(0xFF9C7CF4),
                 onBack = { onSelectCategory(null) }
             ) {
@@ -1446,7 +1462,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "Platform label",
                             subtitle = "Advertised to nearby devices as Android",
-                            icon = PhosphorIcons.Bold.Broadcast,
+                            icon = PhosphorIcons.Bold.Users,
                             accent = Color(0xFF26A69A)
                         )
                     }
@@ -1464,7 +1480,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "Local Wi-Fi hardware",
                             subtitle = localWifiCapability?.summaryLabel ?: "Probing Wi-Fi radio…",
-                            icon = PhosphorIcons.Bold.Broadcast,
+                            icon = PhosphorIcons.Bold.WifiHigh,
                             accent = Color(0xFF26A69A)
                         )
                     }
@@ -1472,7 +1488,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "Hotspot & tethering settings",
                             subtitle = "Android restricts third-party apps from changing hotspot band automatically; tap to switch 2.4 / 5 GHz.",
-                            icon = PhosphorIcons.Fill.Gear,
+                            icon = PhosphorIcons.Bold.Sliders,
                             accent = Color(0xFF26A69A),
                             onClick = onOpenHotspotSettings
                         )
@@ -1486,7 +1502,7 @@ fun SettingsScreen(
                 title = "Help & troubleshooting",
                 subtitle = "Frequently asked questions and connection tips.",
                 eyebrow = "HELP",
-                icon = PhosphorIcons.Bold.Broadcast,
+                icon = PhosphorIcons.Bold.Question,
                 accent = Color(0xFF64B5F6),
                 onBack = { onSelectCategory(null) },
                 footerTip = "Internet access is not required for local Wi-Fi or hotspot transfers."
@@ -1500,7 +1516,7 @@ fun SettingsScreen(
                 title = "Licenses & privacy",
                 subtitle = "Privacy notice, copyright, and Apache License 2.0.",
                 eyebrow = "LEGAL",
-                icon = PhosphorIcons.Fill.ShieldCheck,
+                icon = PhosphorIcons.Bold.Lock,
                 accent = Color(0xFF5B7CFA),
                 onBack = { onSelectCategory(null) }
             ) {
@@ -1513,7 +1529,7 @@ fun SettingsScreen(
                 title = "Open-source acknowledgements",
                 subtitle = "Libraries and third-party notices used inside LoBBY.",
                 eyebrow = "CREDITS",
-                icon = PhosphorIcons.Bold.File,
+                icon = PhosphorIcons.Bold.BookOpen,
                 accent = Color(0xFF5B7CFA),
                 onBack = { onSelectCategory(null) },
                 footerTip = "See THIRD_PARTY_NOTICES.md for full notice text."
@@ -1528,7 +1544,7 @@ fun SettingsScreen(
                 title = "Loopback & reset",
                 subtitle = "Local 127.0.0.1 transfer self-test and settings reset.",
                 eyebrow = "DIAGNOSTICS",
-                icon = PhosphorIcons.Fill.Gear,
+                icon = PhosphorIcons.Bold.Lightning,
                 accent = Color(0xFF64B5F6),
                 onBack = { onSelectCategory(null) }
             ) {
@@ -1545,7 +1561,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "Reset appearance, sound and haptic settings",
                             subtitle = "Restores theme, sound, haptic, and motion defaults (keeps Circuit Flash, trust & storage).",
-                            icon = PhosphorIcons.Bold.ArrowsDownUp,
+                            icon = PhosphorIcons.Bold.Gear,
                             accent = Color(0xFFFF6B6B),
                             onClick = { confirmResetDialog = true }
                         )
@@ -1576,7 +1592,7 @@ fun SettingsScreen(
                 title = "About LoBBY",
                 subtitle = "Local-first file sharing by Code-xed · Apache License 2.0.",
                 eyebrow = "ABOUT",
-                icon = PhosphorIcons.Fill.Gear,
+                icon = PhosphorIcons.Bold.Info,
                 accent = Color(0xFF64B5F6),
                 onBack = { onSelectCategory(null) }
             ) {
@@ -1591,7 +1607,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "Help & troubleshooting",
                             subtitle = "FAQs, connecting phones, and browser fallback tips",
-                            icon = PhosphorIcons.Bold.Broadcast,
+                            icon = PhosphorIcons.Bold.Question,
                             accent = Color(0xFF64B5F6),
                             onClick = { onSelectCategory("about_help") }
                         )
@@ -1600,7 +1616,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "Licenses & privacy",
                             subtitle = "Privacy notice, copyright & Apache License 2.0",
-                            icon = PhosphorIcons.Fill.ShieldCheck,
+                            icon = PhosphorIcons.Bold.ShieldCheck,
                             accent = Color(0xFF5B7CFA),
                             onClick = { onSelectCategory("about_licenses") }
                         )
@@ -1609,7 +1625,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "Open-source acknowledgements",
                             subtitle = "Third-party libraries and licenses used in LoBBY",
-                            icon = PhosphorIcons.Bold.File,
+                            icon = PhosphorIcons.Bold.BookOpen,
                             accent = Color(0xFF5B7CFA),
                             onClick = { onSelectCategory("about_acknowledgements") }
                         )
@@ -1618,7 +1634,7 @@ fun SettingsScreen(
                         SettingsRow(
                             title = "Loopback test & reset",
                             subtitle = "Local 127.0.0.1 transfer self-test and restore defaults",
-                            icon = PhosphorIcons.Bold.ArrowsDownUp,
+                            icon = PhosphorIcons.Bold.Lightning,
                             accent = Color(0xFFFF6B6B),
                             onClick = { onSelectCategory("about_diagnostics") }
                         )

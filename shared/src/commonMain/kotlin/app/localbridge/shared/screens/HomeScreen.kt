@@ -54,6 +54,7 @@ import app.localbridge.shared.WifiLinkNegotiation
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyGroupItem
+import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
@@ -80,14 +81,14 @@ import app.localbridge.shared.home.DiscoveryUiState
 import app.localbridge.shared.home.PondRadar
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
-import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.bold.ArrowRight
-import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.Copy
 import com.adamglin.phosphoricons.bold.PaperPlaneTilt
 import com.adamglin.phosphoricons.bold.QrCode
+import com.adamglin.phosphoricons.bold.ShieldCheck
 import com.adamglin.phosphoricons.bold.Tray
-import com.adamglin.phosphoricons.fill.ShieldCheck
+import com.adamglin.phosphoricons.bold.Users
+import com.adamglin.phosphoricons.bold.WifiHigh
 
 /**
  * Discovery-centered Home screen (S1 / S2) powered by [PondRadar] and grouped sections.
@@ -191,10 +192,17 @@ fun HomeScreen(
                             fontSize = 12.sp
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(onClick = { onDecidePairing(request.nonce, true) }, modifier = Modifier.weight(1f), shape = CircleShape) {
-                                Text("Accept & trust")
-                            }
-                            OutlinedButton(onClick = { onDecidePairing(request.nonce, false) }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                            LobbyPrimaryButton(
+                                text = "Accept & trust",
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onDecidePairing(request.nonce, true) }
+                            )
+                            LobbyOutlinedButton(
+                                onClick = { onDecidePairing(request.nonce, false) },
+                                destructive = true,
+                                modifier = Modifier.weight(1f)
+                            ) {
                                 Text("Decline")
                             }
                         }
@@ -241,10 +249,17 @@ fun HomeScreen(
                         Text(request.files.joinToString(" · ") { it.name }, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 2)
                         if (request.status == "pending") {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(onClick = { onDecideTransfer(request.id, true) }, modifier = Modifier.weight(1f), shape = CircleShape) {
-                                    Text("Accept")
-                                }
-                                OutlinedButton(onClick = { onDecideTransfer(request.id, false) }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                                LobbyPrimaryButton(
+                                    text = "Accept",
+                                    compact = true,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onDecideTransfer(request.id, true) }
+                                )
+                                LobbyOutlinedButton(
+                                    onClick = { onDecideTransfer(request.id, false) },
+                                    destructive = true,
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     Text("Decline")
                                 }
                             }
@@ -330,21 +345,27 @@ fun HomeScreen(
         ) {
             SectionLabel("NEARBY RADAR")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val homeChipSpec = LocalLobbyThemeSpec.current
+                val chipBase = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                }
                 Surface(
                     shape = CircleShape,
-                    color = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    modifier = Modifier.lobbyPressable(shape = CircleShape) {
-                        val next = if (transportMode == DiscoveryTransportMode.LAN_MDNS) {
-                            DiscoveryTransportMode.WIFI_DIRECT
-                        } else {
-                            DiscoveryTransportMode.LAN_MDNS
+                    color = if (homeChipSpec.isGlass) Color.Transparent else chipBase,
+                    modifier = Modifier
+                        .lobbyPressable(shape = CircleShape) {
+                            val next = if (transportMode == DiscoveryTransportMode.LAN_MDNS) {
+                                DiscoveryTransportMode.WIFI_DIRECT
+                            } else {
+                                DiscoveryTransportMode.LAN_MDNS
+                            }
+                            onSelectTransportMode(next)
                         }
-                        onSelectTransportMode(next)
-                    }
+                        .let {
+                            if (homeChipSpec.isGlass) it.lobbyGlassSurface(CircleShape, homeChipSpec, chipBase, fillAlpha = 0.86f, strokeWidthDp = 0.85f) else it
+                        }
                 ) {
                     Text(
                         text = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) "Wi-Fi Direct 5G" else "LAN Wi-Fi",
@@ -408,7 +429,7 @@ fun HomeScreen(
             body = "Both devices support ${linkNegotiation.mutualLabel}, but the active link is 2.4 GHz" +
                 (if (linkNegotiation.linkSpeedMbps > 0) " (${linkNegotiation.linkSpeedMbps} Mbps)" else "") +
                 ". Switch Hotspot to 5 GHz for faster transfers, then revert when finished.",
-            icon = PhosphorIcons.Bold.QrCode,
+            icon = PhosphorIcons.Bold.WifiHigh,
             accent = Color(0xFFFFB74D),
             actionLabel = "Hotspot",
             onAction = onOpenHotspotSettings,
@@ -565,12 +586,12 @@ fun HomeScreen(
                                 textDecoration = TextDecoration.Underline
                             )
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { feedback.selection(); onShowQr() }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                                LobbyOutlinedButton(onClick = { feedback.selection(); onShowQr() }, modifier = Modifier.weight(1f)) {
                                     Icon(PhosphorIcons.Bold.QrCode, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("QR code")
                                 }
-                                OutlinedButton(onClick = { feedback.selection(); onCopyUrl(url) }, modifier = Modifier.weight(1f), shape = CircleShape) {
+                                LobbyOutlinedButton(onClick = { feedback.selection(); onCopyUrl(url) }, modifier = Modifier.weight(1f)) {
                                     Icon(PhosphorIcons.Bold.Copy, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Copy link")
@@ -595,7 +616,7 @@ fun HomeScreen(
             SheetHeader(
                 title = "Nearby devices",
                 subtitle = if (nearbyDevices.isEmpty()) "Waiting for devices on the same network" else "${nearbyDevices.size} device(s) discovered",
-                icon = PhosphorIcons.Bold.Broadcast
+                icon = PhosphorIcons.Bold.Users
             )
             if (nearbyDevices.isEmpty()) {
                 Text(
@@ -706,7 +727,7 @@ fun HomeScreen(
             if (isWifiDirectPending) {
                 LobbyPrimaryButton(
                     text = "Connect Wi-Fi Direct",
-                    icon = PhosphorIcons.Bold.Broadcast,
+                    icon = PhosphorIcons.Bold.WifiHigh,
                     onClick = {
                         closeSheet()
                         onSelectDevice(peer)
@@ -715,7 +736,7 @@ fun HomeScreen(
             } else {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!trusted) {
-                        OutlinedButton(
+                        LobbyOutlinedButton(
                             onClick = {
                                 feedback.selection()
                                 closeSheet()
@@ -724,10 +745,9 @@ fun HomeScreen(
                             enabled = !pairingInProgress,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp),
-                            shape = RoundedCornerShape(16.dp)
+                                .height(52.dp)
                         ) {
-                            Icon(PhosphorIcons.Fill.ShieldCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(PhosphorIcons.Bold.ShieldCheck, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = if (pairingInProgress) "Pairing…" else "Pair device",

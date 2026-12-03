@@ -319,36 +319,49 @@ fun LobbyFilterChip(
     val spec = LocalLobbyThemeSpec.current
     val shape = RoundedCornerShape(spec.shapes.chipRadiusDp.dp)
     when (spec.components.chipStyle) {
-        LobbyChipStyle.TONAL_PILL -> {
-            FilterChip(
-                selected = selected,
-                onClick = onClick,
-                shape = shape,
-                label = { Text(label) },
-                modifier = modifier
-            )
-        }
-        LobbyChipStyle.FROSTED_GLASS -> {
+        LobbyChipStyle.TONAL_PILL, LobbyChipStyle.FROSTED_GLASS -> {
+            val isTonal = spec.components.chipStyle == LobbyChipStyle.TONAL_PILL
             val baseBg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-            Surface(
-                modifier = modifier
-                    .lobbyPressable(shape = shape, onClick = onClick)
-                    .lobbyGlassSurface(shape, spec, baseBg, fillAlpha = if (selected) spec.elevatedFillAlpha else spec.cardFillAlpha),
-                shape = shape,
-                color = Color.Transparent,
-                contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    contentAlignment = Alignment.Center
+            val textColor = when {
+                selected && isTonal -> MaterialTheme.colorScheme.onPrimaryContainer
+                selected -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            if (!spec.isGlass && isTonal) {
+                FilterChip(
+                    selected = selected,
+                    onClick = onClick,
+                    shape = shape,
+                    label = { Text(label, maxLines = 1) },
+                    modifier = modifier
+                )
+            } else {
+                Surface(
+                    modifier = modifier
+                        .lobbyPressable(shape = shape, onClick = onClick)
+                        .lobbyGlassSurface(
+                            shape = shape,
+                            spec = spec,
+                            baseColor = baseBg,
+                            fillAlpha = if (selected) spec.elevatedFillAlpha else spec.cardFillAlpha,
+                            strokeWidthDp = 0.85f
+                        ),
+                    shape = shape,
+                    color = Color.Transparent,
+                    contentColor = textColor
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = textColor,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

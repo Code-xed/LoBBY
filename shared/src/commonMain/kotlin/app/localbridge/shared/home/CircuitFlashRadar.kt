@@ -64,6 +64,7 @@ import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.LocalLobbyMotion
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyGlassSurface
+import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
@@ -188,13 +189,25 @@ fun CircuitFlashRadar(
     val trackingPath = remember { Path() }
 
     val themeSpec = LocalLobbyThemeSpec.current
-    val containerBg = if (themeSpec.isGlass) surfaceBg.copy(alpha = themeSpec.cardFillAlpha) else surfaceBg
+    val radarShape = RoundedCornerShape(themeSpec.shapes.cardRadiusDp.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(410.dp),
-        shape = RectangleShape,
-        color = containerBg,
+            .padding(horizontal = 12.dp)
+            .height(410.dp)
+            .clip(radarShape)
+            .let {
+                if (themeSpec.isGlass) {
+                    it.lobbyGlassSurface(
+                        shape = radarShape,
+                        spec = themeSpec,
+                        baseColor = surfaceBg,
+                        fillAlpha = themeSpec.cardFillAlpha
+                    )
+                } else it
+            },
+        shape = radarShape,
+        color = if (themeSpec.isGlass) Color.Transparent else surfaceBg,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Box(Modifier.fillMaxSize()) {

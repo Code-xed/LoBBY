@@ -82,6 +82,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -89,6 +90,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -104,17 +106,13 @@ import app.localbridge.shared.resources.jetbrains_mono_regular
 import app.localbridge.shared.resources.manrope_wght
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
-import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.CaretDown
-import com.adamglin.phosphoricons.bold.PaperPlaneTilt
-import com.adamglin.phosphoricons.fill.Gear
-import com.adamglin.phosphoricons.fill.House
-import com.adamglin.phosphoricons.fill.ShieldCheck
-import com.adamglin.phosphoricons.regular.Gear
-import com.adamglin.phosphoricons.regular.House
-import com.adamglin.phosphoricons.regular.PaperPlaneTilt
+import com.adamglin.phosphoricons.bold.Gear
+import com.adamglin.phosphoricons.bold.House
+import com.adamglin.phosphoricons.bold.ShieldCheck
+import com.adamglin.phosphoricons.regular.PaperPlane
 import org.jetbrains.compose.resources.Font
 import kotlin.math.PI
 import kotlin.math.abs
@@ -307,7 +305,9 @@ fun StatusPill(active: Boolean, activeText: String, idleText: String) {
         label = "pillFg"
     )
     Surface(
-        modifier = Modifier.let { if (spec.isGlass) it.lobbyGlassSurface(CircleShape, spec, bg) else it },
+        modifier = Modifier.let {
+            if (spec.isGlass) it.lobbyGlassSurface(CircleShape, spec, bg, fillAlpha = 0.88f, strokeWidthDp = 0.85f) else it
+        },
         shape = CircleShape,
         color = if (spec.isGlass) Color.Transparent else bg,
         contentColor = fg
@@ -606,7 +606,7 @@ fun DeviceAvatar(name: String, trusted: Boolean, modifier: Modifier = Modifier) 
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = PhosphorIcons.Fill.ShieldCheck,
+                    imageVector = PhosphorIcons.Bold.ShieldCheck,
                     contentDescription = "Trusted",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(14.dp)
@@ -744,9 +744,9 @@ fun ExpressiveNavBar(
 
     val feedback = LocalFeedback.current
     val items = listOf(
-        NavTab("home", "Home", "Home", PhosphorIcons.Regular.House, PhosphorIcons.Fill.House),
-        NavTab("send", null, "Transfer and Files", PhosphorIcons.Regular.PaperPlaneTilt, PhosphorIcons.Bold.PaperPlaneTilt),
-        NavTab("settings", "Settings", "Settings", PhosphorIcons.Regular.Gear, PhosphorIcons.Fill.Gear)
+        NavTab("home", "Home", "Home", PhosphorIcons.Bold.House, PhosphorIcons.Bold.House),
+        NavTab("send", null, "Transfer and Files", PhosphorIcons.Regular.PaperPlane, PhosphorIcons.Regular.PaperPlane),
+        NavTab("settings", "Settings", "Settings", PhosphorIcons.Bold.Gear, PhosphorIcons.Bold.Gear)
     )
     val spec = LocalLobbyThemeSpec.current
     val navShape = RoundedCornerShape(spec.shapes.dockRadiusDp.dp)
@@ -771,8 +771,10 @@ fun ExpressiveNavBar(
                     it.lobbyGlassSurface(
                         shape = navShape,
                         spec = spec,
-                        baseColor = MaterialTheme.colorScheme.surfaceContainer,
-                        fillAlpha = spec.dockFillAlpha
+                        baseColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        fillAlpha = spec.dockFillAlpha,
+                        strokeWidthDp = spec.borders.dockStrokeDp.coerceAtLeast(0.9f),
+                        frostedTintStrength = 0.06f
                     )
                 } else it
             },
@@ -803,15 +805,16 @@ fun ExpressiveNavBar(
                 val interactionSource = remember { MutableInteractionSource() }
                 val pressed by interactionSource.collectIsPressedAsState()
                 val selectedFill = when (dockStyle) {
-                    LobbyDockStyle.IOS_FROSTED_BAR -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                    LobbyDockStyle.FLUENT_DOCK -> MaterialTheme.colorScheme.primaryContainer
-                    LobbyDockStyle.EXPRESSIVE_PILL -> MaterialTheme.colorScheme.primary
+                    LobbyDockStyle.IOS_FROSTED_BAR -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                    LobbyDockStyle.FLUENT_DOCK -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.90f)
+                    LobbyDockStyle.EXPRESSIVE_PILL -> MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
                 }
                 val pillColor by animateColorAsState(
                     targetValue = if (selected) selectedFill else selectedFill.copy(alpha = 0f),
                     animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
                     label = "navPill"
                 )
+                val pillTopColor = if (selected && isGlassDock) lerp(pillColor, Color.White, 0.16f) else pillColor
                 val contentColor by animateColorAsState(
                     targetValue = when {
                         selected && dockStyle == LobbyDockStyle.IOS_FROSTED_BAR -> MaterialTheme.colorScheme.primary
@@ -838,10 +841,21 @@ fun ExpressiveNavBar(
                     .coerceAtMost(concentricRadiusDp)
                 val tabShape = RoundedCornerShape(tabRadiusDp.dp)
                 val tabBorder: BorderStroke? = when {
-                    dockStyle == LobbyDockStyle.IOS_FROSTED_BAR && selected ->
-                        BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.36f))
-                    dockStyle == LobbyDockStyle.FLUENT_DOCK && selected ->
+                    !selected -> null
+                    dockStyle == LobbyDockStyle.IOS_FROSTED_BAR ->
+                        BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.38f))
+                    dockStyle == LobbyDockStyle.FLUENT_DOCK ->
                         BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+                    isGlassDock ->
+                        BorderStroke(
+                            0.85.dp,
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (spec.isDark) 0.34f else 0.55f),
+                                    Color.White.copy(alpha = 0.08f)
+                                )
+                            )
+                        )
                     else -> null
                 }
                 Box(
@@ -854,7 +868,10 @@ fun ExpressiveNavBar(
                             scaleY = itemScale
                         }
                         .clip(tabShape)
-                        .background(pillColor, tabShape)
+                        .background(
+                            brush = Brush.verticalGradient(listOf(pillTopColor, pillColor)),
+                            shape = tabShape
+                        )
                         .let { if (tabBorder != null) it.border(tabBorder, tabShape) else it }
                         .clickable(interactionSource = interactionSource, indication = null) {
                             feedback.selection()
@@ -871,7 +888,7 @@ fun ExpressiveNavBar(
                             contentDescription = tab.contentDescription,
                             tint = contentColor,
                             modifier = Modifier
-                                .size(if (isCenterTab) 24.dp else 20.dp)
+                                .size(if (isCenterTab) 32.dp else 20.dp)
                                 .graphicsLayer {
                                     scaleX = iconScale
                                     scaleY = iconScale

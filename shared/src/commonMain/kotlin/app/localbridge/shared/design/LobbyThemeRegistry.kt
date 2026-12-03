@@ -161,16 +161,27 @@ object LobbyThemeRegistry {
         val b = definition.borders
         val colors = activeColors ?: if (isDark) definition.darkColors else definition.lightColors
         val effectiveDark = isDark || colors.background.luminance() < 0.42f
-        val topTint = Color.White
-        val bottomTint = if (effectiveDark) Color.White.copy(alpha = b.specularBottomAlpha) else colors.outline.copy(alpha = (b.specularBottomAlpha * 3f).coerceIn(0f, 1f))
         val specularTop = if (b.specularTopAlpha > 0.001f) {
-            topTint.copy(alpha = if (effectiveDark) b.specularTopAlpha else (b.specularTopAlpha * 2.8f).coerceAtMost(0.95f))
+            Color.White.copy(alpha = if (effectiveDark) b.specularTopAlpha else (b.specularTopAlpha * 4.2f).coerceIn(0f, 0.92f))
         } else {
             colors.outline.copy(alpha = b.cardBorderAlpha)
         }
-        val specularBottom = if (b.specularTopAlpha > 0.001f) bottomTint else colors.outline.copy(alpha = b.cardBorderAlpha)
+        val specularBottom = if (b.specularTopAlpha > 0.001f) {
+            if (effectiveDark) {
+                colors.outline.copy(alpha = (b.cardBorderAlpha * 1.35f).coerceIn(0.18f, 0.50f))
+            } else {
+                colors.outline.copy(alpha = (b.cardBorderAlpha * 1.65f).coerceIn(0.22f, 0.60f))
+            }
+        } else {
+            colors.outline.copy(alpha = b.cardBorderAlpha)
+        }
         val washTop = if (b.subtleWashTopAlpha > 0.001f) {
-            Color.White.copy(alpha = if (effectiveDark) b.subtleWashTopAlpha else (b.subtleWashTopAlpha * 3f).coerceAtMost(0.32f))
+            Color.White.copy(alpha = if (effectiveDark) b.subtleWashTopAlpha else (b.subtleWashTopAlpha * 4.5f).coerceAtMost(0.55f))
+        } else {
+            Color.Transparent
+        }
+        val washBottom = if (b.subtleWashTopAlpha > 0.001f) {
+            if (effectiveDark) Color.Black.copy(alpha = 0.14f) else colors.outline.copy(alpha = 0.06f)
         } else {
             Color.Transparent
         }
@@ -189,7 +200,7 @@ object LobbyThemeRegistry {
             specularBorderTop = specularTop,
             specularBorderBottom = specularBottom,
             specularWashTop = washTop,
-            specularWashBottom = Color.Transparent,
+            specularWashBottom = washBottom,
             colors = colors
         )
     }
@@ -199,22 +210,30 @@ object LobbyThemeRegistry {
 }
 
 /**
- * Applies theme-configured surface fill, optional translucent wash, and hairline/specular border.
+ * Applies dense frosted glass fill (diffused satin finish rather than see-through transparency),
+ * vertical bevel sheen, and asymmetric top-lit specular border.
  */
 fun Modifier.lobbyGlassSurface(
     shape: Shape,
     spec: LobbyThemeSpec,
     baseColor: Color,
-    fillAlpha: Float = spec.cardFillAlpha
+    fillAlpha: Float = spec.cardFillAlpha,
+    strokeWidthDp: Float = spec.borders.cardStrokeDp,
+    frostedTint: Color = spec.colors.primary,
+    frostedTintStrength: Float = 0.04f
 ): Modifier {
     val withFill = if (spec.surfaces.translucentSurfaces) {
+        val denseAlpha = fillAlpha.coerceIn(0.76f, 0.96f)
+        val tintedBase = lerp(baseColor, frostedTint, frostedTintStrength.coerceIn(0f, 0.25f))
         this
-            .background(baseColor.copy(alpha = fillAlpha), shape)
+            .background(tintedBase.copy(alpha = denseAlpha), shape)
             .let {
-                if (spec.specularWashTop.alpha > 0.001f) {
+                if (spec.specularWashTop.alpha > 0.001f || spec.specularWashBottom.alpha > 0.001f) {
                     it.background(
                         brush = Brush.verticalGradient(
-                            colors = listOf(spec.specularWashTop, spec.specularWashBottom)
+                            0.0f to spec.specularWashTop,
+                            0.45f to Color.Transparent,
+                            1.0f to spec.specularWashBottom
                         ),
                         shape = shape
                     )
@@ -223,10 +242,10 @@ fun Modifier.lobbyGlassSurface(
     } else {
         this.background(baseColor, shape)
     }
-    return if (spec.borders.cardStrokeDp > 0f) {
+    return if (strokeWidthDp > 0f) {
         withFill.border(
             border = BorderStroke(
-                width = spec.borders.cardStrokeDp.dp,
+                width = strokeWidthDp.dp,
                 brush = Brush.verticalGradient(
                     colors = listOf(spec.specularBorderTop, spec.specularBorderBottom)
                 )
@@ -239,8 +258,8 @@ fun Modifier.lobbyGlassSurface(
 }
 
 /**
- * Root backdrop rendered behind UI surfaces, adding subtle ambient refraction glows when
- * enabled by the active theme's [LobbySurfaceTokens.ambientBackdropGlow].
+ * Root backdrop rendered behind UI surfaces, adding soft atmospheric radial light washes
+ * so frosted surfaces catch subtle tonal depth without flat background voids.
  */
 @Composable
 fun LobbyThemeBackdrop(
@@ -249,6 +268,7 @@ fun LobbyThemeBackdrop(
 ) {
     val spec = LocalLobbyThemeSpec.current
     val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
     val secondary = MaterialTheme.colorScheme.secondary
     val bg = MaterialTheme.colorScheme.background
 
@@ -260,26 +280,39 @@ fun LobbyThemeBackdrop(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            primary.copy(alpha = if (spec.isDark) 0.16f else 0.14f),
+                            primary.copy(alpha = if (spec.isDark) 0.14f else 0.12f),
+                            primary.copy(alpha = if (spec.isDark) 0.04f else 0.03f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.20f, h * 0.14f),
-                        radius = size.maxDimension * 0.58f
+                        center = Offset(w * 0.18f, h * 0.12f),
+                        radius = size.maxDimension * 0.68f
                     ),
-                    radius = size.maxDimension * 0.58f,
-                    center = Offset(w * 0.20f, h * 0.14f)
+                    radius = size.maxDimension * 0.68f,
+                    center = Offset(w * 0.18f, h * 0.12f)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            secondary.copy(alpha = if (spec.isDark) 0.12f else 0.10f),
+                            tertiary.copy(alpha = if (spec.isDark) 0.09f else 0.08f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.85f, h * 0.78f),
-                        radius = size.maxDimension * 0.55f
+                        center = Offset(w * 0.88f, h * 0.42f),
+                        radius = size.maxDimension * 0.56f
                     ),
-                    radius = size.maxDimension * 0.55f,
-                    center = Offset(w * 0.85f, h * 0.78f)
+                    radius = size.maxDimension * 0.56f,
+                    center = Offset(w * 0.88f, h * 0.42f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            secondary.copy(alpha = if (spec.isDark) 0.11f else 0.09f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.45f, h * 0.90f),
+                        radius = size.maxDimension * 0.62f
+                    ),
+                    radius = size.maxDimension * 0.62f,
+                    center = Offset(w * 0.45f, h * 0.90f)
                 )
             }
         }

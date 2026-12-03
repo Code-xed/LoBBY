@@ -59,8 +59,8 @@ import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.design.lobbyPressable
 import com.adamglin.PhosphorIcons
-import com.adamglin.phosphoricons.Fill
-import com.adamglin.phosphoricons.fill.Play
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.Play
 import kotlin.math.roundToInt
 
 private enum class BrandAssetPreview(val label: String) {
@@ -283,7 +283,7 @@ fun LobbyBrandStudioContent(
                                 modifier = Modifier.weight(1f),
                                 shape = CircleShape
                             ) {
-                                Icon(PhosphorIcons.Fill.Play, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Icon(PhosphorIcons.Bold.Play, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Ripple")
                             }
@@ -296,7 +296,7 @@ fun LobbyBrandStudioContent(
                                 modifier = Modifier.weight(1f),
                                 shape = CircleShape
                             ) {
-                                Icon(PhosphorIcons.Fill.Play, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Icon(PhosphorIcons.Bold.Play, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Replay")
                             }
@@ -314,7 +314,7 @@ fun LobbyBrandStudioContent(
 
                     LobbyPrimaryButton(
                         text = "Launch fullscreen splash",
-                        icon = PhosphorIcons.Fill.Play,
+                        icon = PhosphorIcons.Bold.Play,
                         onClick = onLaunchFullscreenSplash
                     )
                 }

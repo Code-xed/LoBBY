@@ -44,6 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.localbridge.shared.AboutAcknowledgementsSection
+import app.localbridge.shared.AboutLicensesSections
+import app.localbridge.shared.AboutProjectAndSupportSections
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.ExpressiveProgressBar
@@ -202,7 +205,8 @@ fun SettingsScreen(
     onSelectThemePack: (LobbyThemePack) -> Unit = {},
     brandConfig: LobbyBrandConfig = LobbyBrandConfig(),
     onUpdateBrandConfig: (LobbyBrandConfig) -> Unit = {},
-    onLaunchSplashPreview: () -> Unit = {}
+    onLaunchSplashPreview: () -> Unit = {},
+    onOpenUrl: (String) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -339,8 +343,8 @@ fun SettingsScreen(
                 ),
                 HubTileSpec(
                     id = "about",
-                    title = "About & help",
-                    subtitle = "Self-test, licenses & reset",
+                    title = "About LoBBY",
+                    subtitle = "Project, support, licenses & help",
                     icon = PhosphorIcons.Fill.Gear,
                     accent = Color(0xFF64B5F6)
                 )
@@ -1271,36 +1275,80 @@ fun SettingsScreen(
             }
         }
 
+        "about_licenses" -> {
+            SettingsCategoryPage(
+                title = "Licenses & privacy",
+                subtitle = "Privacy notice, copyright, and Apache License 2.0.",
+                eyebrow = "LEGAL",
+                icon = PhosphorIcons.Fill.ShieldCheck,
+                accent = Color(0xFF5B7CFA),
+                onBack = { onSelectCategory(null) }
+            ) {
+                AboutLicensesSections(onOpenUrl = onOpenUrl)
+            }
+        }
+
+        "about_acknowledgements" -> {
+            SettingsCategoryPage(
+                title = "Open-source acknowledgements",
+                subtitle = "Libraries and third-party notices used inside LoBBY.",
+                eyebrow = "CREDITS",
+                icon = PhosphorIcons.Bold.File,
+                accent = Color(0xFF5B7CFA),
+                onBack = { onSelectCategory(null) },
+                footerTip = "See THIRD_PARTY_NOTICES.md for full notice text."
+            ) {
+                AboutAcknowledgementsSection(onOpenUrl = onOpenUrl)
+            }
+        }
+
         else -> {
             var confirmResetDialog by remember { mutableStateOf(false) }
             SettingsCategoryPage(
-                title = "About & help",
-                subtitle = "Loopback self-test, network troubleshooting, licenses, and reset.",
-                eyebrow = "DIAGNOSTICS",
+                title = "About LoBBY",
+                subtitle = "Local-first file sharing by Code-xed · Apache License 2.0.",
+                eyebrow = "ABOUT",
                 icon = PhosphorIcons.Fill.Gear,
                 accent = Color(0xFF64B5F6),
                 onBack = { onSelectCategory(null) }
             ) {
-                LobbySection(title = "Pages", accent = Color(0xFF64B5F6)) {
-                    LobbyGroupItem(index = 0, count = 3) {
+                AboutProjectAndSupportSections(
+                    brandConfig = brandConfig,
+                    onOpenUrl = onOpenUrl
+                )
+
+                LobbySection(title = "Licenses & acknowledgements", accent = Color(0xFF5B7CFA)) {
+                    LobbyGroupItem(index = 0, count = 2) {
+                        SettingsRow(
+                            title = "Licenses & privacy",
+                            subtitle = "Privacy notice, copyright & Apache License 2.0",
+                            icon = PhosphorIcons.Fill.ShieldCheck,
+                            accent = Color(0xFF5B7CFA),
+                            onClick = { onSelectCategory("about_licenses") }
+                        )
+                    }
+                    LobbyGroupItem(index = 1, count = 2) {
+                        SettingsRow(
+                            title = "Open-source acknowledgements",
+                            subtitle = "Third-party libraries and licenses used in LoBBY",
+                            icon = PhosphorIcons.Bold.File,
+                            accent = Color(0xFF5B7CFA),
+                            onClick = { onSelectCategory("about_acknowledgements") }
+                        )
+                    }
+                }
+
+                LobbySection(title = "Diagnostics & reset", accent = Color(0xFF64B5F6)) {
+                    LobbyGroupItem(index = 0, count = 2) {
                         SettingsRow(
                             title = "Help & loopback self-test",
                             subtitle = "Verify native pairing, encrypted chunked transfer, and PUT benchmark on 127.0.0.1",
-                            icon = PhosphorIcons.Bold.File,
+                            icon = PhosphorIcons.Bold.Broadcast,
                             accent = Color(0xFF64B5F6),
                             onClick = onOpenHelp
                         )
                     }
-                    LobbyGroupItem(index = 1, count = 3) {
-                        SettingsRow(
-                            title = "About LoBBY & licenses",
-                            subtitle = "Project info, privacy, Apache 2.0 license, and open-source acknowledgements",
-                            icon = PhosphorIcons.Fill.Gear,
-                            accent = Color(0xFF64B5F6),
-                            onClick = onOpenAbout
-                        )
-                    }
-                    LobbyGroupItem(index = 2, count = 3) {
+                    LobbyGroupItem(index = 1, count = 2) {
                         SettingsRow(
                             title = "Reset appearance, sound and haptic settings",
                             subtitle = "Restores theme, sound, haptic, and motion defaults (keeps Circuit Flash, trust & storage).",

@@ -169,26 +169,26 @@ fun HomeScreen(
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             if (brandConfig.dither.enabled) {
                 LobbyDitheredLogo(
                     config = brandConfig,
                     gridSizeOverride = 36,
                     interactive = true,
-                    modifier = Modifier.height(30.dp)
+                    modifier = Modifier.height(31.dp)
                 )
             } else {
                 LobbyStaticLogoMark(
                     config = brandConfig,
-                    modifier = Modifier.height(30.dp)
+                    modifier = Modifier.height(31.dp)
                 )
             }
             Text(
-                "LoBBY",
+                "oBBY",
                 fontSize = 32.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-1.2).sp,
+                letterSpacing = (-0.8).sp,
                 color = MaterialTheme.colorScheme.onBackground
             )
         }

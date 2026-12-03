@@ -1216,6 +1216,10 @@ class MainActivity : ComponentActivity() {
                                 onLaunchSplashPreview = {
                                     splashPlayTrigger++
                                     showSplashOverlay = true
+                                },
+                                onOpenUrl = { targetUrl ->
+                                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))) }
+                                    catch (_: Exception) { }
                                 }
                             )
                         }

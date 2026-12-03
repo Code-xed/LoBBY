@@ -591,6 +591,29 @@ class MainActivity : ComponentActivity() {
                         )
                         activePairingOperation = pairingOperation
                     }
+                    val toggleLobbyServer: () -> Unit = {
+                        if (!running) try {
+                            if (allFilesMode && !allFilesGranted) throw IllegalStateException("Grant All Files Access before starting")
+                            if (allFilesMode && (!browserFolder.exists() || !browserFolder.isDirectory)) throw IllegalStateException("Selected folder is unavailable")
+                            prefs.edit().putString("share_path", sharePath)
+                                .putString("shared_uri", shareUri?.toString())
+                                .putString("website_uri", siteUri?.toString())
+                                .putBoolean("all_files_mode", allFilesMode)
+                                .putString("file_root", browserFolder.absolutePath)
+                                .apply()
+                            val serviceIntent = Intent(this@MainActivity, LobbyServerService::class.java)
+                            androidx.core.content.ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
+                            url = lanIp()?.let { "http://$it:8765" }
+                            running = true
+                            status = "Starting LoBBY receiving service…"
+                        } catch (e: Exception) { status = "Start failed: ${e.message}" }
+                        else {
+                            stopService(Intent(this@MainActivity, LobbyServerService::class.java))
+                            running = false
+                            url = null
+                            status = "Server stopped"
+                        }
+                    }
                     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(activeScrollState).padding(horizontal = 12.dp).padding(top = 18.dp, bottom = 136.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         if (currentPage == "home") {
                             HomeScreen(
@@ -650,29 +673,7 @@ class MainActivity : ComponentActivity() {
                                     clipboard.setPrimaryClip(ClipData.newPlainText("LoBBY address", targetUrl))
                                     status = "Address copied"
                                 },
-                                onToggleServer = {
-                                    if (!running) try {
-                                        if (allFilesMode && !allFilesGranted) throw IllegalStateException("Grant All Files Access before starting")
-                                        if (allFilesMode && (!browserFolder.exists() || !browserFolder.isDirectory)) throw IllegalStateException("Selected folder is unavailable")
-                                        prefs.edit().putString("share_path", sharePath)
-                                            .putString("shared_uri", shareUri?.toString())
-                                            .putString("website_uri", siteUri?.toString())
-                                            .putBoolean("all_files_mode", allFilesMode)
-                                            .putString("file_root", browserFolder.absolutePath)
-                                            .apply()
-                                        val serviceIntent = Intent(this@MainActivity, LobbyServerService::class.java)
-                                        androidx.core.content.ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
-                                        url = lanIp()?.let { "http://$it:8765" }
-                                        running = true
-                                        status = "Starting LoBBY receiving service…"
-                                    } catch (e: Exception) { status = "Start failed: ${e.message}" }
-                                    else {
-                                        stopService(Intent(this@MainActivity, LobbyServerService::class.java))
-                                        running = false
-                                        url = null
-                                        status = "Server stopped"
-                                    }
-                                },
+                                onToggleServer = toggleLobbyServer,
                                 onSelectDevice = { device ->
                                     if (device.host.startsWith("p2p://")) {
                                         status = "Connecting Wi-Fi Direct to ${device.name}…"
@@ -759,6 +760,9 @@ class MainActivity : ComponentActivity() {
                                     setWebdavEnabled(true)
                                     qrDialog = true
                                 },
+                                running = running,
+                                onToggleServer = toggleLobbyServer,
+                                onClearFiles = { selectedFiles = emptyList() },
                                 historyExpandedInSend = historyExpandedInSend,
                                 historyEntries = historyEntries,
                                 formatTimestamp = { timestamp ->

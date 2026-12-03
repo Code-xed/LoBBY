@@ -1,6 +1,7 @@
 package app.localbridge.shared.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,8 +28,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DiscoveredDevice
@@ -50,6 +55,9 @@ import app.localbridge.shared.components.SettingsRow
 import app.localbridge.shared.components.TonalIconChip
 import app.localbridge.shared.components.deviceSigilPrimaryColor
 import app.localbridge.shared.design.LocalAnimationMode
+import app.localbridge.shared.design.LocalLobbyThemeSpec
+import app.localbridge.shared.design.lobbyGlassSurface
+import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.design.lobbyReveal
 import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
@@ -63,11 +71,15 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.File
+import com.adamglin.phosphoricons.bold.FolderOpen
 import com.adamglin.phosphoricons.bold.Image
 import com.adamglin.phosphoricons.bold.MusicNote
 import com.adamglin.phosphoricons.bold.PaperPlaneTilt
+import com.adamglin.phosphoricons.bold.Plus
+import com.adamglin.phosphoricons.bold.Power
 import com.adamglin.phosphoricons.bold.Trash
 import com.adamglin.phosphoricons.bold.VideoCamera
+import com.adamglin.phosphoricons.bold.X
 
 /**
  * Revamped Transfers tab (S3 / S5) aligned with the expressive [LobbySection] and
@@ -105,11 +117,15 @@ fun SendScreen(
     transferPaused: Boolean = false,
     onPauseTransfer: () -> Unit = {},
     onResumeTransfer: () -> Unit = {},
-    onUseWebdavFallback: () -> Unit = {}
+    onUseWebdavFallback: () -> Unit = {},
+    running: Boolean = true,
+    onToggleServer: () -> Unit = {},
+    onClearFiles: () -> Unit = {}
 ) {
     val dropletController = LocalDropletController.current
     val animationMode = LocalAnimationMode.current
     val feedback = LocalFeedback.current
+    val spec = LocalLobbyThemeSpec.current
 
     val activePhase = transferProgress?.resolvedPhase()
     LaunchedEffect(activePhase) {
@@ -123,12 +139,117 @@ fun SendScreen(
         }
     }
 
-    Column(
-        modifier = Modifier.lobbyReveal(0, key = "sendHeader"),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .lobbyReveal(0, key = "sendHeader"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("Transfers", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-        Text("Queue files, pick a nearby LoBBY device, and monitor live throughput.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text("Transfers", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            Text("Pick your files and choose someone nearby to send them to.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        }
+        Spacer(Modifier.width(10.dp))
+        val powerBg = if (running) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primary
+        val powerFg = if (running) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimary
+        Surface(
+            modifier = Modifier
+                .lobbyPressable(shape = CircleShape) {
+                    feedback.playHaptic(HapticEvent.MEDIUM)
+                    onToggleServer()
+                }
+                .let {
+                    if (spec.isGlass) it.lobbyGlassSurface(CircleShape, spec, powerBg, fillAlpha = 0.84f) else it
+                },
+            shape = CircleShape,
+            color = if (spec.isGlass) Color.Transparent else powerBg,
+            contentColor = powerFg
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (running) {
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.tertiary)
+                    )
+                } else {
+                    Icon(PhosphorIcons.Bold.Power, contentDescription = null, tint = powerFg, modifier = Modifier.size(14.dp))
+                }
+                Text(
+                    text = if (running) "Live · Off" else "Turn on",
+                    color = powerFg,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+
+    AnimatedVisibility(visible = !running) {
+        val bannerShape = RoundedCornerShape(spec.cardRadiusDp.dp)
+        val bannerBg = MaterialTheme.colorScheme.primaryContainer
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .let {
+                    if (spec.isGlass) it.lobbyGlassSurface(bannerShape, spec, bannerBg, fillAlpha = spec.elevatedFillAlpha) else it
+                },
+            shape = bannerShape,
+            color = if (spec.isGlass) Color.Transparent else bannerBg,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TonalIconChip(
+                    icon = PhosphorIcons.Bold.Power,
+                    accent = MaterialTheme.colorScheme.primary,
+                    sizeDp = 42
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "LoBBY is turned off",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        "Turn it on to find nearby phones and start sending.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    )
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.lobbyPressable(shape = CircleShape) {
+                        feedback.playHaptic(HapticEvent.MEDIUM)
+                        onToggleServer()
+                    }
+                ) {
+                    Text(
+                        text = "Turn on",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
     }
 
     AnimatedVisibility(visible = incomingTransfers.isNotEmpty()) {
@@ -184,39 +305,131 @@ fun SendScreen(
         }
     }
 
-    // Queued files section
+    // Polished file queue section
+    val totalQueuedBytes = selectedFiles.sumOf { it.size.coerceAtLeast(0L) }
     Box(Modifier.lobbyReveal(1, key = "sendFiles")) {
-        val fileRowsCount = if (selectedFiles.isEmpty()) 2 else selectedFiles.size + 1
-        LobbySection(title = "Files (${selectedFiles.size})", accent = MaterialTheme.colorScheme.primary) {
-            LobbyGroupItem(index = 0, count = fileRowsCount) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+        if (selectedFiles.isEmpty()) {
+            LobbySection(title = "Files to send", accent = MaterialTheme.colorScheme.primary) {
+                LobbyGroupItem(
+                    index = 0,
+                    count = 1,
+                    onClick = if (!sending) {
+                        { feedback.selection(); onPickFiles() }
+                    } else null
                 ) {
-                    if (selectedFiles.isNotEmpty()) {
-                        FilePreviewStack(files = selectedFiles)
-                    } else {
-                        Text("Ready to queue", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TonalIconChip(
+                            icon = PhosphorIcons.Bold.FolderOpen,
+                            accent = MaterialTheme.colorScheme.primary,
+                            sizeDp = 50
+                        )
+                        Text(
+                            "Choose files to send",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            "Photos, videos, documents — or share straight to LoBBY from any app.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.lobbyPressable(shape = CircleShape, enabled = !sending) {
+                                feedback.selection()
+                                onPickFiles()
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(PhosphorIcons.Bold.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(15.dp))
+                                Text("Select files", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                            }
+                        }
                     }
-                    OutlinedButton(
-                        onClick = { feedback.selection(); onPickFiles() },
-                        enabled = !sending,
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                    ) { Text("+ Add files", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
-            if (selectedFiles.isEmpty()) {
-                LobbyGroupItem(index = 1, count = fileRowsCount) {
-                    Text(
-                        "No files selected. Tap Add files, or share to LoBBY from Android's Share menu.",
-                        modifier = Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 13.sp
-                    )
+        } else {
+            val fileRowsCount = selectedFiles.size + 1
+            LobbySection(title = "Files to send", accent = MaterialTheme.colorScheme.primary) {
+                LobbyGroupItem(index = 0, count = fileRowsCount) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        FilePreviewStack(files = selectedFiles)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "${selectedFiles.size} ${if (selectedFiles.size == 1) "file" else "files"} ready",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "Total ${formatFileSize(totalQueuedBytes)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = JetBrainsMonoFamily(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (!sending && selectedFiles.size > 1) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.lobbyPressable(shape = CircleShape) {
+                                        feedback.playHaptic(HapticEvent.LIGHT)
+                                        onClearFiles()
+                                    }
+                                ) {
+                                    Text(
+                                        "Clear",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.lobbyPressable(shape = CircleShape, enabled = !sending) {
+                                    feedback.selection()
+                                    onPickFiles()
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(PhosphorIcons.Bold.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(13.dp))
+                                    Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                            }
+                        }
+                    }
                 }
-            } else {
                 selectedFiles.forEachIndexed { index, item ->
                     LobbyGroupItem(index = index + 1, count = fileRowsCount) {
                         Row(
@@ -226,25 +439,46 @@ fun SendScreen(
                         ) {
                             TonalIconChip(
                                 icon = sendMimeIcon(item.mimeType, item.name),
-                                accent = MaterialTheme.colorScheme.primary,
-                                sizeDp = 40
+                                accent = sendMimeAccent(item.mimeType, item.name),
+                                sizeDp = 42
                             )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(item.name, color = MaterialTheme.colorScheme.onSurface, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, maxLines = 2)
                                 Text(
-                                    "${formatFileSize(item.size)} · ${item.mimeType}",
+                                    item.name,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontFamily = ManropeFamily(),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "${formatFileSize(item.size)} · ${friendlyFileKind(item.mimeType, item.name)}",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontFamily = JetBrainsMonoFamily(),
-                                    fontSize = 11.sp
+                                    fontSize = 11.sp,
+                                    maxLines = 1
                                 )
                             }
-                            TextButton(
-                                enabled = !sending,
-                                onClick = {
-                                    feedback.playHaptic(HapticEvent.LIGHT)
-                                    onRemoveFile(index)
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .lobbyPressable(shape = CircleShape, enabled = !sending) {
+                                        feedback.playHaptic(HapticEvent.LIGHT)
+                                        onRemoveFile(index)
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = PhosphorIcons.Bold.X,
+                                        contentDescription = "Remove ${item.name}",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
                                 }
-                            ) { Text("Remove") }
+                            }
                         }
                     }
                 }
@@ -432,7 +666,11 @@ fun SendScreen(
                 if (nearbyDevices.isEmpty()) {
                     LobbyGroupItem(index = 0, count = 1) {
                         Text(
-                            "Searching for LoBBY devices… Turn on LoBBY on the receiving device.",
+                            if (running) {
+                                "Looking for nearby devices… Make sure LoBBY is turned on on their phone too."
+                            } else {
+                                "LoBBY is turned off. Turn it on above to find nearby devices."
+                            },
                             modifier = Modifier.padding(16.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp
@@ -501,7 +739,12 @@ fun SendScreen(
             }
 
             LobbyPrimaryButton(
-                text = if (sending) "Sending…" else "Send ${selectedFiles.size} file(s)",
+                text = when {
+                    sending -> "Sending…"
+                    selectedFiles.isEmpty() -> "Choose files to send"
+                    selectedPeer == null -> "Pick a device above"
+                    else -> "Send ${selectedFiles.size} ${if (selectedFiles.size == 1) "file" else "files"}"
+                },
                 icon = PhosphorIcons.Bold.PaperPlaneTilt,
                 loading = sending,
                 enabled = !sending && selectedFiles.isNotEmpty() && selectedPeer != null,
@@ -648,4 +891,23 @@ private fun sendMimeIcon(mimeType: String, name: String) = when {
     mimeType.startsWith("image/") -> PhosphorIcons.Bold.Image
     mimeType.startsWith("video/") -> PhosphorIcons.Bold.VideoCamera
     else -> PhosphorIcons.Bold.File
+}
+
+@Composable
+private fun sendMimeAccent(mimeType: String, name: String): Color = when {
+    mimeType.startsWith("image/") -> MaterialTheme.colorScheme.secondary
+    mimeType.startsWith("video/") -> MaterialTheme.colorScheme.tertiary
+    mimeType.startsWith("audio/") || name.endsWith(".mp3", true) || name.endsWith(".flac", true) || name.endsWith(".wav", true) -> Color(0xFFFFB74D)
+    else -> MaterialTheme.colorScheme.primary
+}
+
+private fun friendlyFileKind(mimeType: String, name: String): String = when {
+    mimeType.startsWith("image/") -> "Photo"
+    mimeType.startsWith("video/") -> "Video"
+    mimeType.startsWith("audio/") || name.endsWith(".mp3", true) || name.endsWith(".flac", true) || name.endsWith(".wav", true) -> "Audio"
+    mimeType == "application/pdf" || name.endsWith(".pdf", true) -> "PDF"
+    name.endsWith(".zip", true) || name.endsWith(".rar", true) || name.endsWith(".7z", true) || name.endsWith(".tar", true) -> "Archive"
+    name.endsWith(".apk", true) -> "Android app"
+    mimeType.startsWith("text/") || name.endsWith(".txt", true) || name.endsWith(".md", true) -> "Text"
+    else -> "File"
 }

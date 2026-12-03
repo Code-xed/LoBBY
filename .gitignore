@@ -3,5 +3,17 @@ Problems.md
 LoBBY_Compose_Multiplatform_Migration.md
 REVAMP.md
 Smart_Hotspot_Design.md
+IMPLEMENTATION_STATUS.md
+FEATURE_MATRIX.md
+FIXES.md
+LoBBY 1.0 Alpha UI UX Migration Specification*.md
+brand-assets/
+sounds/
+CircuitFlash.kt
+canvas-renderer.js
+ditheredlogoexamplenotracking.tsx
+/*.txt
+/*.log
+/*.zip
 app/src/main/assets/webdav/
 node_modules/

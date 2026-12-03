@@ -139,60 +139,14 @@ fun SendScreen(
         }
     }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .lobbyReveal(0, key = "sendHeader"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text("Transfers", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-            Text("Pick your files and choose someone nearby to send them to.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-        }
-        Spacer(Modifier.width(10.dp))
-        val powerBg = if (running) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primary
-        val powerFg = if (running) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimary
-        Surface(
-            modifier = Modifier
-                .lobbyPressable(shape = CircleShape) {
-                    feedback.playHaptic(HapticEvent.MEDIUM)
-                    onToggleServer()
-                }
-                .let {
-                    if (spec.isGlass) it.lobbyGlassSurface(CircleShape, spec, powerBg, fillAlpha = 0.84f) else it
-                },
-            shape = CircleShape,
-            color = if (spec.isGlass) Color.Transparent else powerBg,
-            contentColor = powerFg
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                if (running) {
-                    Box(
-                        Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.tertiary)
-                    )
-                } else {
-                    Icon(PhosphorIcons.Bold.Power, contentDescription = null, tint = powerFg, modifier = Modifier.size(14.dp))
-                }
-                Text(
-                    text = if (running) "Live · Off" else "Turn on",
-                    color = powerFg,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            }
-        }
+        Text("Transfers", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+        Text("Pick your files and choose someone nearby to send them to.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
     }
 
     AnimatedVisibility(visible = !running) {

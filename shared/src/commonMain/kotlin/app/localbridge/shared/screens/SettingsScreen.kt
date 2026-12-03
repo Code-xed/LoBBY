@@ -190,6 +190,8 @@ fun SettingsScreen(
     onSelectRadarStyle: (RadarStyle) -> Unit = {},
     circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings(),
     onUpdateCircuitFlashSettings: (CircuitFlashSettings) -> Unit = {},
+    matchRadarAccent: Boolean = true,
+    onToggleMatchRadarAccent: (Boolean) -> Unit = {},
     motionOptions: MotionOptions = MotionOptions(),
     onUpdateMotionOptions: (MotionOptions) -> Unit = {},
     storageSpaceInfo: StorageSpaceInfo? = null,
@@ -460,8 +462,9 @@ fun SettingsScreen(
                     }
                 }
 
-                LobbySection(title = "Home radar", accent = Color(0xFF5B7CFA)) {
-                    LobbyGroupItem(index = 0, count = if (radarStyle == RadarStyle.CIRCUIT_FLASH) 2 else 1) {
+                LobbySection(title = "Home radar", accent = MaterialTheme.colorScheme.primary) {
+                    val radarGroupCount = if (radarStyle == RadarStyle.CIRCUIT_FLASH) 3 else 2
+                    LobbyGroupItem(index = 0, count = radarGroupCount) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Radar style", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                             Row(
@@ -479,8 +482,20 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    LobbyGroupItem(index = 1, count = radarGroupCount) {
+                        SettingsToggle(
+                            title = "Match UI accents to radar",
+                            subtitle = if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+                                "Apply the configured radar palette across Home, Transfers, Settings & the floating pill."
+                            } else {
+                                "Sync buttons, Transfers, Settings & the floating pill with the active radar palette."
+                            },
+                            checked = matchRadarAccent,
+                            onCheckedChange = onToggleMatchRadarAccent
+                        )
+                    }
                     if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
-                        LobbyGroupItem(index = 1, count = 2) {
+                        LobbyGroupItem(index = 2, count = radarGroupCount) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 val sigColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex) ?: Color(0xFF96E4CB)
                                 val accColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.accentHex) ?: Color(0xFF88E7EA)

@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,8 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -147,17 +144,7 @@ fun HomeScreen(
         }
     }
 
-    val baseScheme = MaterialTheme.colorScheme
-    val homeScheme = remember(radarStyle, circuitFlashSettings, baseScheme) {
-        if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
-            deriveCircuitFlashHomeScheme(baseScheme, circuitFlashSettings)
-        } else {
-            baseScheme
-        }
-    }
-
-    MaterialTheme(colorScheme = homeScheme) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
 
     Row(
         Modifier
@@ -761,31 +748,4 @@ fun HomeScreen(
         }
     }
     }
-    }
-}
-
-private fun deriveCircuitFlashHomeScheme(
-    base: ColorScheme,
-    settings: CircuitFlashSettings
-): ColorScheme {
-    val signal = CircuitFlashSettings.parseHexColorOrNull(settings.signalHex) ?: return base
-    val accent = CircuitFlashSettings.parseHexColorOrNull(settings.accentHex) ?: signal
-    val isLightBg = base.surface.luminance() > 0.5f
-    val primary = if (isLightBg && signal.luminance() > 0.55f) lerp(signal, Color(0xFF0A141C), 0.38f) else signal
-    val tertiary = if (isLightBg && accent.luminance() > 0.55f) lerp(accent, Color(0xFF0A141C), 0.35f) else accent
-    val onPrimary = if (primary.luminance() > 0.52f) Color(0xFF081216) else Color.White
-    val onTertiary = if (tertiary.luminance() > 0.52f) Color(0xFF081216) else Color.White
-    val primaryContainer = lerp(base.surfaceContainerHigh, primary, if (isLightBg) 0.25f else 0.30f)
-    val tertiaryContainer = lerp(base.surfaceContainerHigh, tertiary, if (isLightBg) 0.24f else 0.28f)
-    return base.copy(
-        primary = primary,
-        onPrimary = onPrimary,
-        primaryContainer = primaryContainer,
-        onPrimaryContainer = if (isLightBg) Color(0xFF0A141C) else Color(0xFFF2FAFF),
-        secondary = lerp(primary, tertiary, 0.5f),
-        tertiary = tertiary,
-        onTertiary = onTertiary,
-        tertiaryContainer = tertiaryContainer,
-        onTertiaryContainer = if (isLightBg) Color(0xFF0A141C) else Color(0xFFF2FAFF)
-    )
 }

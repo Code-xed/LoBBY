@@ -63,6 +63,7 @@ import app.localbridge.shared.design.MotionOptions
 import app.localbridge.shared.design.ObsidianDarkColors
 import app.localbridge.shared.design.ObsidianLightColors
 import app.localbridge.shared.design.PlatformSystemBarsSync
+import app.localbridge.shared.home.CircuitFlashSettings
 import app.localbridge.shared.design.ThemeMode
 import app.localbridge.shared.design.ThemeRevealHost
 import app.localbridge.shared.design.lobbyGlassSurface
@@ -144,6 +145,9 @@ fun LobbyExpressiveTheme(
     appActive: Boolean = true,
     themeTriggerOffset: Offset? = null,
     feedbackPort: FeedbackPort = NoOpFeedbackPort,
+    radarStyle: RadarStyle = RadarStyle.POND_RADAR,
+    circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings(),
+    matchRadarAccent: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -153,7 +157,14 @@ fun LobbyExpressiveTheme(
         ThemeMode.DARK -> true
     }
     val dynamicScheme = if (dynamicColor) rememberPlatformDynamicScheme(dark) else null
-    val colorScheme = LobbyThemeRegistry.resolveColorScheme(themePack, dark, dynamicScheme)
+    val baseScheme = LobbyThemeRegistry.resolveColorScheme(themePack, dark, dynamicScheme)
+    val colorScheme = remember(baseScheme, matchRadarAccent, radarStyle, circuitFlashSettings) {
+        if (matchRadarAccent) {
+            LobbyThemeRegistry.deriveRadarAccentColorScheme(baseScheme, radarStyle, circuitFlashSettings)
+        } else {
+            baseScheme
+        }
+    }
     val themeSpec = remember(themePack, dark) { LobbyThemeRegistry.resolveSpec(themePack, dark) }
     val motion = remember(themePack, animationMode) { LobbyMotion.forPack(themePack, animationMode) }
 
@@ -719,7 +730,7 @@ fun ExpressiveNavBar(
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = if (spec.isGlass) 0.dp else 8.dp,
         shadowElevation = if (spec.isGlass) 0.dp else 14.dp,
-        border = if (spec.isGlass) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.24f))
+        border = if (spec.isGlass) null else BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.24f))
     ) {
         Row(
             Modifier

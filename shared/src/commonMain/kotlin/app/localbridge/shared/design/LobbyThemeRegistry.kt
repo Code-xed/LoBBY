@@ -20,7 +20,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import app.localbridge.shared.RadarStyle
+import app.localbridge.shared.home.CircuitFlashSettings
 
 /**
  * Standardized extensible theme pack registry so multiple full-system
@@ -140,6 +144,46 @@ object LobbyThemeRegistry {
             LobbyThemePack.OBSIDIAN -> if (isDark) ObsidianDarkColors else ObsidianLightColors
             LobbyThemePack.IOS_GLASS -> if (isDark) IosGlassDarkColors else IosGlassLightColors
         }
+    }
+
+    /**
+     * Derives an app-wide [ColorScheme] accented by the active radar's configured colors
+     * (when [RadarStyle.CIRCUIT_FLASH] is active), applying consistently across Home,
+     * Transfers, Settings, and the floating navigation pill.
+     */
+    fun deriveRadarAccentColorScheme(
+        base: ColorScheme,
+        radarStyle: RadarStyle,
+        circuitFlashSettings: CircuitFlashSettings
+    ): ColorScheme {
+        if (radarStyle != RadarStyle.CIRCUIT_FLASH) return base
+        val signal = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex) ?: return base
+        val accent = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.accentHex) ?: signal
+        val isLightBg = base.surface.luminance() > 0.5f
+        val primary = if (isLightBg && signal.luminance() > 0.55f) lerp(signal, Color(0xFF0A141C), 0.38f) else signal
+        val tertiary = if (isLightBg && accent.luminance() > 0.55f) lerp(accent, Color(0xFF0A141C), 0.35f) else accent
+        val secondary = lerp(primary, tertiary, 0.5f)
+        val onPrimary = if (primary.luminance() > 0.52f) Color(0xFF081216) else Color.White
+        val onSecondary = if (secondary.luminance() > 0.52f) Color(0xFF081216) else Color.White
+        val onTertiary = if (tertiary.luminance() > 0.52f) Color(0xFF081216) else Color.White
+        val onContainer = if (isLightBg) Color(0xFF0A141C) else Color(0xFFF2FAFF)
+        val primaryContainer = lerp(base.surfaceContainerHigh, primary, if (isLightBg) 0.25f else 0.30f)
+        val secondaryContainer = lerp(base.surfaceContainerHigh, secondary, if (isLightBg) 0.24f else 0.28f)
+        val tertiaryContainer = lerp(base.surfaceContainerHigh, tertiary, if (isLightBg) 0.24f else 0.28f)
+        return base.copy(
+            primary = primary,
+            onPrimary = onPrimary,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = onContainer,
+            secondary = secondary,
+            onSecondary = onSecondary,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = onContainer,
+            tertiary = tertiary,
+            onTertiary = onTertiary,
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = onContainer
+        )
     }
 
     fun resolveSpec(pack: LobbyThemePack, isDark: Boolean): LobbyThemeSpec = when (pack) {

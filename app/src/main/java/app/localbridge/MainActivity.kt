@@ -172,6 +172,20 @@ class MainActivity : ComponentActivity() {
                 val saved = prefs.getString("animation_mode", AnimationMode.FULL.name)
                 mutableStateOf(AnimationMode.values().firstOrNull { it.name == saved } ?: AnimationMode.FULL)
             }
+            var radarStyle by remember {
+                val saved = prefs.getString("radar_style", RadarStyle.POND_RADAR.name)
+                mutableStateOf(
+                    RadarStyle.values().firstOrNull { it.name == saved } ?: RadarStyle.POND_RADAR
+                )
+            }
+            var circuitFlashSettings by remember {
+                mutableStateOf(
+                    CircuitFlashSettings.deserialize(prefs.getString("circuit_flash_settings", null))
+                )
+            }
+            var matchRadarAccent by remember {
+                mutableStateOf(prefs.getBoolean("match_radar_accent", true))
+            }
             var brandConfig by remember {
                 mutableStateOf(LobbyBrandConfig.deserialize(prefs.getString("brand_config", null)))
             }
@@ -240,7 +254,10 @@ class MainActivity : ComponentActivity() {
                 animationMode = animationMode,
                 motionOptions = motionOptions,
                 appActive = appActive,
-                feedbackPort = feedbackManager
+                feedbackPort = feedbackManager,
+                radarStyle = radarStyle,
+                circuitFlashSettings = circuitFlashSettings,
+                matchRadarAccent = matchRadarAccent
             ) {
                 var running by remember { mutableStateOf(LobbyServerService.activeServer != null) }
                 var url by remember { mutableStateOf<String?>(null) }
@@ -277,17 +294,6 @@ class MainActivity : ComponentActivity() {
                     val saved = prefs.getString("progress_bar_style", ProgressBarStyle.WORMY_LINE.name)
                     mutableStateOf(
                         ProgressBarStyle.values().firstOrNull { it.name == saved } ?: ProgressBarStyle.WORMY_LINE
-                    )
-                }
-                var radarStyle by remember {
-                    val saved = prefs.getString("radar_style", RadarStyle.POND_RADAR.name)
-                    mutableStateOf(
-                        RadarStyle.values().firstOrNull { it.name == saved } ?: RadarStyle.POND_RADAR
-                    )
-                }
-                var circuitFlashSettings by remember {
-                    mutableStateOf(
-                        CircuitFlashSettings.deserialize(prefs.getString("circuit_flash_settings", null))
                     )
                 }
                 var autoAdaptWifiLink by remember {
@@ -773,7 +779,7 @@ class MainActivity : ComponentActivity() {
                                 pairingInProgress = pairingInProgress,
                                 transferStatus = transferStatus,
                                 progressBarStyle = progressBarStyle,
-                                transferAccentColor = if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+                                transferAccentColor = if (matchRadarAccent && radarStyle == RadarStyle.CIRCUIT_FLASH) {
                                     CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex)
                                 } else null,
                                 transferPaused = transferOperation?.isPaused() == true || transferStatus == "Paused",
@@ -1138,6 +1144,7 @@ class MainActivity : ComponentActivity() {
                                     dynamicColor = false
                                     progressBarStyle = ProgressBarStyle.WORMY_LINE
                                     animationMode = AnimationMode.FULL
+                                    matchRadarAccent = true
                                     motionOptions = MotionOptions()
                                     feedbackSettings = FeedbackSettings()
                                     prefs.edit()
@@ -1146,6 +1153,7 @@ class MainActivity : ComponentActivity() {
                                         .remove("dynamic_color")
                                         .remove("progress_bar_style")
                                         .remove("animation_mode")
+                                        .remove("match_radar_accent")
                                         .remove("fx_ambient")
                                         .remove("fx_droplet")
                                         .remove("fx_theme_reveal")
@@ -1214,6 +1222,12 @@ class MainActivity : ComponentActivity() {
                                 onUpdateCircuitFlashSettings = { updated ->
                                     circuitFlashSettings = updated
                                     prefs.edit().putString("circuit_flash_settings", updated.serialize()).apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                },
+                                matchRadarAccent = matchRadarAccent,
+                                onToggleMatchRadarAccent = { enabled ->
+                                    matchRadarAccent = enabled
+                                    prefs.edit().putBoolean("match_radar_accent", enabled).apply()
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)
                                 },
                                 localWifiCapability = localWifiCapability,

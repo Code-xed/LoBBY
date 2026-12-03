@@ -97,6 +97,6 @@ LoBBY's original source code and project documentation are licensed under the [A
 
 ## Project Links
 
-- Source code: https://github.com/Code-xed/Local-Bridge
+- Source code: https://github.com/Code-xed/LoBBY
 - Support: https://buymeacoffee.com/codexed
 - Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0

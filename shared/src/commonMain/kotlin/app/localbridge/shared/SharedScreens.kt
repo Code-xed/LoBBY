@@ -358,10 +358,10 @@ fun AboutProjectAndSupportSections(
         LobbyGroupItem(index = 1, count = 2) {
             SettingsRow(
                 title = "View LoBBY on GitHub",
-                subtitle = "github.com/Code-xed/Local-Bridge",
+                subtitle = "github.com/Code-xed/LoBBY",
                 icon = PhosphorIcons.Bold.Code,
                 accent = Color(0xFF5B7CFA),
-                onClick = { onOpenUrl("https://github.com/Code-xed/Local-Bridge") }
+                onClick = { onOpenUrl("https://github.com/Code-xed/LoBBY") }
             )
         }
     }

@@ -230,7 +230,7 @@ export default function App() {
         {!shareOk && (
           <div className="mb-3 flex items-start gap-3 rounded-2xl border border-line bg-panel p-3 text-sm">
             <CircleAlert size={20} className="mt-0.5 shrink-0 text-danger" />
-            <p className="flex-1">Downloads and uploads can’t find the file path. Set it to match the LocalBridge app.</p>
+            <p className="flex-1">Downloads and uploads can’t find the file path. Set it to match the LoBBY app.</p>
             <Button onClick={() => setPanel('settings')}>Open settings</Button>
           </div>
         )}

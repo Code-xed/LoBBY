@@ -44,7 +44,7 @@ export function encodePath(path: string): string {
 }
 
 export const NETWORK_MESSAGE =
-  "Can't reach LocalBridge. Check that sharing is running and this device is on the same Wi-Fi."
+  "Can't reach LoBBY. Check that sharing is running and this device is on the same Wi-Fi."
 
 export async function http(url: string, init?: RequestInit): Promise<Response> {
   let res: Response

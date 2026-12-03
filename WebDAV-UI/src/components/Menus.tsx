@@ -103,7 +103,7 @@ export function SettingsDialog(p: { theme: ThemePref; onTheme: (t: ThemePref) =>
         ]}
       />
       <h3 className="mb-1 mt-6 text-sm font-semibold">File share path</h3>
-      <p className="mb-2 text-xs text-muted">Must match “File share URL path” in the LocalBridge app. The default is {DEFAULT_SHARE_PATH}.</p>
+      <p className="mb-2 text-xs text-muted">Must match “File share URL path” in the LoBBY app. The default is {DEFAULT_SHARE_PATH}.</p>
       <input
         value={path} onChange={(e) => setPath(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false}
         className="h-11 w-full rounded-xl border border-line bg-canvas px-3 outline-none focus:border-accent" aria-label="File share path"
@@ -111,7 +111,7 @@ export function SettingsDialog(p: { theme: ThemePref; onTheme: (t: ThemePref) =>
       <p className={cx('mt-2 min-h-[1.25rem] text-xs', state === 'bad' ? 'text-danger' : 'text-muted')} aria-live="polite">
         {state === 'testing' && 'Checking…'}
         {state === 'ok' && 'The server answered at this path.'}
-        {state === 'bad' && `Nothing answered at ${normalizeSharePath(path)}/. Check the path in the LocalBridge app.`}
+        {state === 'bad' && `Nothing answered at ${normalizeSharePath(path)}/. Check the path in the LoBBY app.`}
       </p>
       <div className="mt-3 flex justify-end gap-2">
         <Button onClick={test} disabled={state === 'testing'}>{state === 'testing' ? <LoaderCircle size={18} className="animate-spin" /> : null}Test</Button>

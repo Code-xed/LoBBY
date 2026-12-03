@@ -22,7 +22,7 @@ export function Header(p: {
       <div className="px-safe flex items-center gap-2 py-2">
         <div className="flex items-center gap-2.5 pr-1">
           <BrandMark />
-          <span className="hidden text-[17px] font-semibold tracking-tight sm:block">LocalBridge</span>
+          <span className="hidden text-[17px] font-semibold tracking-tight sm:block">LoBBY</span>
         </div>
         <label className="relative mx-1 flex h-11 min-w-0 flex-1 items-center sm:max-w-md">
           <Search size={18} className="pointer-events-none absolute left-3.5 text-muted" />

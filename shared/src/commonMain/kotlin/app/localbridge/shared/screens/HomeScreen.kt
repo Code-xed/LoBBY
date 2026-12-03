@@ -1,20 +1,7 @@
 package app.localbridge.shared.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,11 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -105,7 +88,6 @@ import com.adamglin.phosphoricons.bold.ArrowRight
 import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.Copy
 import com.adamglin.phosphoricons.bold.PaperPlaneTilt
-import com.adamglin.phosphoricons.bold.Power
 import com.adamglin.phosphoricons.bold.QrCode
 import com.adamglin.phosphoricons.bold.Tray
 import com.adamglin.phosphoricons.fill.ShieldCheck
@@ -179,6 +161,7 @@ fun HomeScreen(
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp)
             .lobbyReveal(0, key = "homeHeader"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -213,7 +196,7 @@ fun HomeScreen(
     }
 
     // Needs attention: pairing requests
-    AnimatedVisibility(visible = pairingRequests.isNotEmpty()) {
+    AnimatedVisibility(visible = pairingRequests.isNotEmpty(), modifier = Modifier.padding(horizontal = 12.dp)) {
         LobbySection(title = "Pairing requests", accent = MaterialTheme.colorScheme.primary) {
             pairingRequests.forEachIndexed { index, request ->
                 LobbyGroupItem(index = index, count = pairingRequests.size) {
@@ -239,7 +222,7 @@ fun HomeScreen(
     }
 
     // Needs attention: incoming transfers
-    AnimatedVisibility(visible = incomingTransfers.isNotEmpty()) {
+    AnimatedVisibility(visible = incomingTransfers.isNotEmpty(), modifier = Modifier.padding(horizontal = 12.dp)) {
         LobbySection(title = "Incoming transfers", accent = MaterialTheme.colorScheme.tertiary) {
             incomingTransfers.forEachIndexed { index, request ->
                 LobbyGroupItem(index = index, count = incomingTransfers.size) {
@@ -356,7 +339,9 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -406,7 +391,9 @@ fun HomeScreen(
                 onOpenOverflowSheet = { showDeviceListSheet = true },
                 settings = circuitFlashSettings,
                 transportMode = transportMode,
-                serverStatus = status
+                serverStatus = status,
+                running = running,
+                onToggleServer = onToggleServer
             )
         } else {
             PondRadar(
@@ -418,7 +405,9 @@ fun HomeScreen(
                 onSelectDevice = { activePeerSheetDevice = it },
                 onOpenOverflowSheet = { showDeviceListSheet = true },
                 transportMode = transportMode,
-                serverStatus = status
+                serverStatus = status,
+                running = running,
+                onToggleServer = onToggleServer
             )
         }
     }
@@ -439,27 +428,16 @@ fun HomeScreen(
             icon = PhosphorIcons.Bold.QrCode,
             accent = Color(0xFFFFB74D),
             actionLabel = "Hotspot",
-            onAction = onOpenHotspotSettings
+            onAction = onOpenHotspotSettings,
+            modifier = Modifier.padding(horizontal = 12.dp)
         )
     }
-
-    // Bespoke Turn on / Live LoBBY power hero control
-    LobbyPowerHeroControl(
-        running = running,
-        url = url,
-        onClick = {
-            feedback.playHaptic(HapticEvent.MEDIUM)
-            onToggleServer()
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .lobbyReveal(2, key = "homeActions")
-    )
 
     // Recent strip (last 3 entries + See all)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp)
             .lobbyReveal(3, key = "homeRecent"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -528,7 +506,7 @@ fun HomeScreen(
     // Consolidated WebDAV & Browser QR access card
     val homeThemeSpec = LocalLobbyThemeSpec.current
     val webdavCardShape = RoundedCornerShape(if (homeThemeSpec.isGlass) 20.dp else 18.dp)
-    Box(Modifier.lobbyReveal(4, key = "homeBrowser")) {
+    Box(Modifier.padding(horizontal = 12.dp).lobbyReveal(4, key = "homeBrowser")) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -787,220 +765,6 @@ fun HomeScreen(
         }
     }
     }
-    }
-}
-
-@Composable
-private fun LobbyPowerHeroControl(
-    running: Boolean,
-    url: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val spec = LocalLobbyThemeSpec.current
-    val shapeRadius by animateDpAsState(
-        targetValue = when {
-            spec.isGlass -> 22.dp
-            running -> 28.dp
-            else -> 22.dp
-        },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "powerRadius"
-    )
-    val cardShape = RoundedCornerShape(shapeRadius)
-    val baseColor by animateColorAsState(
-        targetValue = if (running) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primary,
-        animationSpec = tween(320, easing = FastOutSlowInEasing),
-        label = "powerBg"
-    )
-    val fgColor by animateColorAsState(
-        targetValue = if (running) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimary,
-        animationSpec = tween(320, easing = FastOutSlowInEasing),
-        label = "powerFg"
-    )
-    val accentGlow = if (running) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onPrimary
-    val iconScale by animateFloatAsState(
-        targetValue = if (running) 1.08f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "powerIconScale"
-    )
-
-    val inf = rememberInfiniteTransition(label = "powerHero")
-    val pulse by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "powerRing"
-    )
-    val shimmer by inf.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "powerShimmer"
-    )
-
-    Surface(
-        modifier = modifier
-            .height(74.dp)
-            .lobbyPressable(shape = cardShape, onClick = onClick)
-            .let {
-                if (spec.isGlass) {
-                    it.lobbyGlassSurface(
-                        shape = cardShape,
-                        spec = spec,
-                        baseColor = baseColor,
-                        fillAlpha = if (running) 0.78f else 0.88f
-                    )
-                } else it
-            },
-        shape = cardShape,
-        color = if (spec.isGlass) Color.Transparent else baseColor,
-        contentColor = fgColor,
-        border = if (!spec.isGlass && running) BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)) else null
-    ) {
-        Box(Modifier.clip(cardShape)) {
-            Canvas(Modifier.matchParentSize()) {
-                if (running) {
-                    val beamX = size.width * shimmer
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                accentGlow.copy(alpha = 0.14f),
-                                Color.Transparent
-                            ),
-                            startX = beamX - size.width * 0.28f,
-                            endX = beamX + size.width * 0.28f
-                        )
-                    )
-                } else {
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.14f),
-                                Color.Transparent
-                            ),
-                            start = Offset.Zero,
-                            end = Offset(size.width * 0.65f, size.height)
-                        )
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .matchParentSize()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
-                    if (running) {
-                        Canvas(Modifier.matchParentSize()) {
-                            val center = Offset(size.width / 2f, size.height / 2f)
-                            drawCircle(
-                                color = accentGlow.copy(alpha = (1f - pulse) * 0.42f),
-                                radius = size.minDimension * (0.28f + 0.24f * pulse),
-                                center = center
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = if (running) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.24f) else fgColor.copy(alpha = 0.18f),
-                        contentColor = fgColor,
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (running) PhosphorIcons.Bold.Broadcast else PhosphorIcons.Bold.Power,
-                                contentDescription = null,
-                                tint = fgColor,
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
-                            )
-                        }
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = if (running) "LoBBY is Live" else "Turn on LoBBY",
-                        color = fgColor,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = when {
-                            running && url != null -> "$url · Tap to stop"
-                            running -> "Discoverable nearby · Tap to stop"
-                            else -> "Broadcast availability & receive files"
-                        },
-                        color = fgColor.copy(alpha = 0.80f),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Surface(
-                    shape = CircleShape,
-                    color = if (running) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f) else fgColor.copy(alpha = 0.18f),
-                    contentColor = fgColor
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        if (running) {
-                            Box(
-                                Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.tertiary)
-                            )
-                            Text(
-                                text = "STOP",
-                                color = fgColor,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.6.sp
-                            )
-                        } else {
-                            Text(
-                                text = "GO",
-                                color = fgColor,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.6.sp
-                            )
-                            Icon(
-                                imageVector = PhosphorIcons.Bold.ArrowRight,
-                                contentDescription = null,
-                                tint = fgColor,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

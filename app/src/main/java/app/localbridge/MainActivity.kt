@@ -614,7 +614,8 @@ class MainActivity : ComponentActivity() {
                             status = "Server stopped"
                         }
                     }
-                    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(activeScrollState).padding(horizontal = 12.dp).padding(top = 18.dp, bottom = 136.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    val pageHorizPad = if (currentPage == "home") 0.dp else 12.dp
+                    Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(activeScrollState).padding(horizontal = pageHorizPad).padding(top = 18.dp, bottom = 136.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         if (currentPage == "home") {
                             HomeScreen(
                                 running = running,

@@ -4,7 +4,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,13 +20,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,9 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
@@ -61,6 +68,9 @@ import app.localbridge.shared.design.rememberLobbyClock
 import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.feedback.SoundEvent
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.Power
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
@@ -92,6 +102,8 @@ fun PondRadar(
     onOpenOverflowSheet: () -> Unit,
     transportMode: DiscoveryTransportMode = DiscoveryTransportMode.LAN_MDNS,
     serverStatus: String = "",
+    running: Boolean = false,
+    onToggleServer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val rawMode = LocalAnimationMode.current
@@ -146,21 +158,20 @@ fun PondRadar(
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
     val themeSpec = LocalLobbyThemeSpec.current
-    val radarShape = RoundedCornerShape(if (themeSpec.isGlass) 24.dp else 30.dp)
     val radarBg = MaterialTheme.colorScheme.surfaceContainerLow
+    val containerBg = if (themeSpec.isGlass) radarBg.copy(alpha = themeSpec.cardFillAlpha) else radarBg
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(330.dp)
-            .let { if (themeSpec.isGlass) it.lobbyGlassSurface(radarShape, themeSpec, radarBg) else it },
-        shape = radarShape,
-        color = if (themeSpec.isGlass) Color.Transparent else radarBg,
+            .height(410.dp),
+        shape = RectangleShape,
+        color = containerBg,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Box(Modifier.fillMaxSize()) {
             Canvas(Modifier.fillMaxSize()) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val maxR = size.minDimension * 0.46f
+                val center = Offset(size.width / 2f, size.height * 0.44f)
+                val maxR = size.minDimension * 0.43f
 
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -335,8 +346,9 @@ fun PondRadar(
                 val width = constraints.maxWidth
                 val height = constraints.maxHeight
                 val cx = width / 2f
-                val cy = height / 2f
-                val maxOrbitR = (minOf(width, height) / 2f) * 0.78f
+                val cy = height * 0.44f
+                val maxOrbitR = (minOf(width, height) / 2f) * 0.74f
+                val bottomReserve = (78.dp.toPx()).roundToInt()
 
                 layout(width, height) {
                     // Place center avatar ("You")
@@ -363,9 +375,10 @@ fun PondRadar(
                         val rad = angleDeg * (PI.toFloat() / 180f)
                         val nx = cx + orbitR * cos(rad) - p.width / 2f
                         val ny = cy + orbitR * sin(rad) - p.height / 2f
+                        val maxBottomY = (height - p.height - bottomReserve).coerceAtLeast(12)
                         p.placeRelative(
-                            x = nx.roundToInt().coerceIn(8, (width - p.width - 8).coerceAtLeast(8)),
-                            y = ny.roundToInt().coerceIn(8, (height - p.height - 8).coerceAtLeast(8))
+                            x = nx.roundToInt().coerceIn(12, (width - p.width - 12).coerceAtLeast(12)),
+                            y = ny.roundToInt().coerceIn(12, maxBottomY)
                         )
                     }
 
@@ -373,14 +386,14 @@ fun PondRadar(
                         placeables.lastOrNull()?.let { overflowPlaceable ->
                             overflowPlaceable.placeRelative(
                                 x = width - overflowPlaceable.width - 16,
-                                y = height - overflowPlaceable.height - 16
+                                y = 16
                             )
                         }
                     }
                 }
             }
 
-            // Bottom subtle status caption for Off / Stalled / Error & active transport mode
+            // Bottom integrated stats pill + icon-only Power toggle
             val caption = resolveRadarCaption(
                 state = effectiveState,
                 transportMode = transportMode,
@@ -388,27 +401,105 @@ fun PondRadar(
                 deviceCount = devices.size,
                 circuitTheme = false
             )
-            Surface(
+            RadarStatsAndPowerRow(
+                caption = caption,
+                running = running,
+                onToggleServer = {
+                    feedback.playHaptic(HapticEvent.MEDIUM)
+                    onToggleServer()
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun RadarStatsAndPowerRow(
+    caption: String,
+    running: Boolean,
+    onToggleServer: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val spec = LocalLobbyThemeSpec.current
+    val motion = LocalLobbyMotion.current
+    val mode = LocalAnimationMode.current
+
+    val pulseInf = rememberInfiniteTransition(label = "radarPowerPulse")
+    val pulse by pulseInf.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "radarPowerRing"
+    )
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            modifier = Modifier.weight(1f),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = if (spec.isGlass) 0.68f else 0.84f),
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        ) {
+            AnimatedContent(
+                targetState = caption,
+                transitionSpec = { fadeIn(motion.fastEffects) togetherWith fadeOut(motion.fastEffects) },
+                label = "radarCaption"
+            ) { labelText ->
+                Text(
+                    text = labelText,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        val btnBg = if (running) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primary
+        val btnFg = if (running) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimary
+        val glowRingColor = MaterialTheme.colorScheme.tertiary
+
+        Box(
+            modifier = Modifier.size(50.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (running && mode == AnimationMode.FULL) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(
+                        color = glowRingColor.copy(alpha = (1f - pulse) * 0.45f),
+                        radius = size.minDimension * (0.36f + 0.16f * pulse),
+                        center = Offset(size.width / 2f, size.height / 2f)
+                    )
+                }
+            }
+            Surface(
+                modifier = Modifier
+                    .size(44.dp)
+                    .lobbyPressable(shape = CircleShape, onClick = onToggleServer),
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                color = btnBg,
+                contentColor = btnFg
             ) {
-                AnimatedContent(
-                    targetState = caption,
-                    transitionSpec = { fadeIn(motion.fastEffects) togetherWith fadeOut(motion.fastEffects) },
-                    label = "pondCaption"
-                ) { labelText ->
-                    Text(
-                        text = labelText,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = PhosphorIcons.Bold.Power,
+                        contentDescription = if (running) "Turn off LoBBY" else "Turn on LoBBY",
+                        tint = btnFg,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }

@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -93,6 +94,8 @@ fun CircuitFlashRadar(
     settings: CircuitFlashSettings = CircuitFlashSettings(),
     transportMode: DiscoveryTransportMode = DiscoveryTransportMode.LAN_MDNS,
     serverStatus: String = "",
+    running: Boolean = false,
+    onToggleServer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val mode = LocalAnimationMode.current
@@ -185,18 +188,16 @@ fun CircuitFlashRadar(
     val trackingPath = remember { Path() }
 
     val themeSpec = LocalLobbyThemeSpec.current
-    val radarShape = RoundedCornerShape(if (themeSpec.isGlass) 24.dp else 30.dp)
+    val containerBg = if (themeSpec.isGlass) surfaceBg.copy(alpha = themeSpec.cardFillAlpha) else surfaceBg
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(330.dp)
-            .clip(radarShape)
-            .let { if (themeSpec.isGlass) it.lobbyGlassSurface(radarShape, themeSpec, surfaceBg) else it },
-        shape = radarShape,
-        color = if (themeSpec.isGlass) Color.Transparent else surfaceBg,
+            .height(410.dp),
+        shape = RectangleShape,
+        color = containerBg,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
-        Box(Modifier.fillMaxSize().clip(radarShape)) {
+        Box(Modifier.fillMaxSize()) {
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
@@ -348,8 +349,9 @@ fun CircuitFlashRadar(
                 val width = constraints.maxWidth
                 val height = constraints.maxHeight
                 val cx = width / 2f
-                val cy = height / 2f
-                val maxOrbitR = (minOf(width, height) / 2f) * 0.78f
+                val cy = height * 0.44f
+                val maxOrbitR = (minOf(width, height) / 2f) * 0.74f
+                val bottomReserve = (78.dp.toPx()).roundToInt()
                 val anchors = mutableListOf<Offset>()
 
                 layout(width, height) {
@@ -372,8 +374,9 @@ fun CircuitFlashRadar(
                         }
                         usedAngles.add(angleDeg)
                         val rad = angleDeg * (PI.toFloat() / 180f)
-                        val px = (cx + orbitR * cos(rad) - p.width / 2f).roundToInt().coerceIn(8, (width - p.width - 8).coerceAtLeast(8))
-                        val py = (cy + orbitR * sin(rad) - p.height / 2f).roundToInt().coerceIn(8, (height - p.height - 8).coerceAtLeast(8))
+                        val px = (cx + orbitR * cos(rad) - p.width / 2f).roundToInt().coerceIn(12, (width - p.width - 12).coerceAtLeast(12))
+                        val maxBottomY = (height - p.height - bottomReserve).coerceAtLeast(12)
+                        val py = (cy + orbitR * sin(rad) - p.height / 2f).roundToInt().coerceIn(12, maxBottomY)
                         anchors.add(Offset(px + p.width / 2f, py + p.height / 2f))
                         p.placeRelative(x = px, y = py)
                     }
@@ -385,7 +388,7 @@ fun CircuitFlashRadar(
                         placeables.lastOrNull()?.let { overflowPlaceable ->
                             overflowPlaceable.placeRelative(
                                 x = width - overflowPlaceable.width - 16,
-                                y = height - overflowPlaceable.height - 16
+                                y = 16
                             )
                         }
                     }
@@ -399,30 +402,18 @@ fun CircuitFlashRadar(
                 deviceCount = devices.size,
                 circuitTheme = true
             )
-            Surface(
+            RadarStatsAndPowerRow(
+                caption = caption,
+                running = running,
+                onToggleServer = {
+                    feedback.playHaptic(HapticEvent.MEDIUM)
+                    onToggleServer()
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            ) {
-                AnimatedContent(
-                    targetState = caption,
-                    transitionSpec = { fadeIn(motion.fastEffects) togetherWith fadeOut(motion.fastEffects) },
-                    label = "circuitCaption"
-                ) { labelText ->
-                    Text(
-                        text = labelText,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            )
         }
     }
 }

@@ -48,11 +48,13 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
@@ -89,6 +91,8 @@ fun CircuitFlashRadar(
     onSelectDevice: (DiscoveredDevice) -> Unit,
     onOpenOverflowSheet: () -> Unit,
     settings: CircuitFlashSettings = CircuitFlashSettings(),
+    transportMode: DiscoveryTransportMode = DiscoveryTransportMode.LAN_MDNS,
+    serverStatus: String = "",
     modifier: Modifier = Modifier
 ) {
     val mode = LocalAnimationMode.current
@@ -388,19 +392,20 @@ fun CircuitFlashRadar(
                 }
             }
 
-            val caption = when (effectiveState) {
-                DiscoveryUiState.Off -> "Subspace array offline · Tap Turn on"
-                DiscoveryUiState.Starting -> "Calibrating subspace telemetry…"
-                is DiscoveryUiState.Scanning -> if (devices.isEmpty()) "Sweeping local sector…" else "${devices.size} beacon(s) locked in sector"
-                DiscoveryUiState.Stalled -> "Deep-space sweep active… verify both nodes share the same frequency"
-                is DiscoveryUiState.Error -> effectiveState.reason
-            }
+            val caption = resolveRadarCaption(
+                state = effectiveState,
+                transportMode = transportMode,
+                serverStatus = serverStatus,
+                deviceCount = devices.size,
+                circuitTheme = true
+            )
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
             ) {
                 AnimatedContent(
                     targetState = caption,
@@ -411,7 +416,10 @@ fun CircuitFlashRadar(
                         text = labelText,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

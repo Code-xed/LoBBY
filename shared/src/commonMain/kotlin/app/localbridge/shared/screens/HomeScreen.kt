@@ -154,11 +154,13 @@ fun HomeScreen(
     var showDeviceListSheet by remember { mutableStateOf(false) }
     var activePeerSheetDevice by remember { mutableStateOf<DiscoveredDevice?>(null) }
 
-    val discoveryState = remember(running, nearbyDevices.size) {
-        if (running) {
-            DiscoveryUiState.Scanning(nearbyDevices.size)
-        } else {
-            DiscoveryUiState.Off
+    val discoveryState = remember(running, nearbyDevices.size, status) {
+        when {
+            !running && (status.contains("failed", ignoreCase = true) || status.contains("denied", ignoreCase = true)) ->
+                DiscoveryUiState.Error(status)
+            !running -> DiscoveryUiState.Off
+            nearbyDevices.isEmpty() && status.startsWith("Starting", ignoreCase = true) -> DiscoveryUiState.Starting
+            else -> DiscoveryUiState.Scanning(nearbyDevices.size)
         }
     }
 
@@ -181,33 +183,31 @@ fun HomeScreen(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (brandConfig.dither.enabled) {
-                    LobbyDitheredLogo(
-                        config = brandConfig,
-                        gridSizeOverride = 36,
-                        interactive = true,
-                        modifier = Modifier.height(30.dp)
-                    )
-                } else {
-                    LobbyStaticLogoMark(
-                        config = brandConfig,
-                        modifier = Modifier.height(30.dp)
-                    )
-                }
-                Text(
-                    "LoBBY",
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-1.2).sp,
-                    color = MaterialTheme.colorScheme.onBackground
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (brandConfig.dither.enabled) {
+                LobbyDitheredLogo(
+                    config = brandConfig,
+                    gridSizeOverride = 36,
+                    interactive = true,
+                    modifier = Modifier.height(30.dp)
+                )
+            } else {
+                LobbyStaticLogoMark(
+                    config = brandConfig,
+                    modifier = Modifier.height(30.dp)
                 )
             }
-            Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
+            Text(
+                "LoBBY",
+                fontSize = 32.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-1.2).sp,
+                color = MaterialTheme.colorScheme.onBackground
+            )
         }
         StatusPill(active = running, activeText = "LIVE", idleText = "IDLE")
     }
@@ -404,7 +404,9 @@ fun HomeScreen(
                 isTrustedDevice = isTrustedDevice,
                 onSelectDevice = { activePeerSheetDevice = it },
                 onOpenOverflowSheet = { showDeviceListSheet = true },
-                settings = circuitFlashSettings
+                settings = circuitFlashSettings,
+                transportMode = transportMode,
+                serverStatus = status
             )
         } else {
             PondRadar(
@@ -414,7 +416,9 @@ fun HomeScreen(
                 selectedDevice = selectedDevice,
                 isTrustedDevice = isTrustedDevice,
                 onSelectDevice = { activePeerSheetDevice = it },
-                onOpenOverflowSheet = { showDeviceListSheet = true }
+                onOpenOverflowSheet = { showDeviceListSheet = true },
+                transportMode = transportMode,
+                serverStatus = status
             )
         }
     }

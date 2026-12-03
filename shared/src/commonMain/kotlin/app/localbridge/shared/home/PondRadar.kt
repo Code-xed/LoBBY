@@ -41,11 +41,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.design.AnimationMode
@@ -88,6 +90,8 @@ fun PondRadar(
     isTrustedDevice: (DiscoveredDevice) -> Boolean,
     onSelectDevice: (DiscoveredDevice) -> Unit,
     onOpenOverflowSheet: () -> Unit,
+    transportMode: DiscoveryTransportMode = DiscoveryTransportMode.LAN_MDNS,
+    serverStatus: String = "",
     modifier: Modifier = Modifier
 ) {
     val rawMode = LocalAnimationMode.current
@@ -376,20 +380,21 @@ fun PondRadar(
                 }
             }
 
-            // Bottom subtle status caption for Off / Stalled / Error
-            val caption = when (effectiveState) {
-                DiscoveryUiState.Off -> "Tap Turn on to become visible nearby"
-                DiscoveryUiState.Starting -> "Starting local discovery…"
-                is DiscoveryUiState.Scanning -> if (devices.isEmpty()) "Scanning local Wi-Fi or hotspot…" else "${devices.size} nearby device(s)"
-                DiscoveryUiState.Stalled -> "Still scanning… ensure both devices share the same network"
-                is DiscoveryUiState.Error -> effectiveState.reason
-            }
+            // Bottom subtle status caption for Off / Stalled / Error & active transport mode
+            val caption = resolveRadarCaption(
+                state = effectiveState,
+                transportMode = transportMode,
+                serverStatus = serverStatus,
+                deviceCount = devices.size,
+                circuitTheme = false
+            )
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 12.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
             ) {
                 AnimatedContent(
                     targetState = caption,
@@ -400,10 +405,68 @@ fun PondRadar(
                         text = labelText,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+        }
+    }
+}
+
+internal fun resolveRadarCaption(
+    state: DiscoveryUiState,
+    transportMode: DiscoveryTransportMode,
+    serverStatus: String,
+    deviceCount: Int,
+    circuitTheme: Boolean
+): String {
+    if (state is DiscoveryUiState.Error) return state.reason
+    val trimmed = serverStatus.trim()
+    val hasActionableNotice = trimmed.isNotBlank() && (
+        trimmed.contains("fail", ignoreCase = true) ||
+            trimmed.contains("denied", ignoreCase = true) ||
+            trimmed.contains("error", ignoreCase = true) ||
+            trimmed.contains("unavailable", ignoreCase = true) ||
+            trimmed.contains("connecting", ignoreCase = true) ||
+            trimmed.contains("copied", ignoreCase = true) ||
+            trimmed.contains("paired", ignoreCase = true) ||
+            trimmed.contains("accepted", ignoreCase = true) ||
+            trimmed.contains("declined", ignoreCase = true)
+        )
+    if (hasActionableNotice) return trimmed
+
+    val direct = transportMode == DiscoveryTransportMode.WIFI_DIRECT
+    return if (circuitTheme) {
+        when (state) {
+            DiscoveryUiState.Off -> if (direct) "Direct beam offline · Tap Turn on" else "Subspace array offline · Tap Turn on"
+            DiscoveryUiState.Starting -> if (direct) "Charging direct beam link…" else "Warming up subspace array…"
+            is DiscoveryUiState.Scanning -> if (deviceCount == 0) {
+                if (direct) "Sweeping nearby for direct link…" else "Sweeping home Wi-Fi sector…"
+            } else {
+                if (direct) "$deviceCount direct ${if (deviceCount == 1) "beacon" else "beacons"} locked"
+                else "$deviceCount ${if (deviceCount == 1) "beacon" else "beacons"} locked nearby"
+            }
+            DiscoveryUiState.Stalled -> if (direct) "Deep-space direct sweep… bring devices closer" else "Deep-space sweep… check both share one Wi-Fi"
+            is DiscoveryUiState.Error -> state.reason
+        }
+    } else {
+        when (state) {
+            DiscoveryUiState.Off -> if (direct) "Still water · Turn on for direct waves" else "Pond at rest · Tap Turn on"
+            DiscoveryUiState.Starting -> if (direct) "Sending out direct ripples…" else "Waking up the pond…"
+            is DiscoveryUiState.Scanning -> if (deviceCount == 0) {
+                if (direct) "Listening for direct waves nearby…" else "Rippling across your Wi-Fi pond…"
+            } else {
+                if (deviceCount == 1) {
+                    if (direct) "1 direct ripple nearby" else "1 device floating nearby"
+                } else {
+                    if (direct) "$deviceCount direct ripples nearby" else "$deviceCount devices floating nearby"
+                }
+            }
+            DiscoveryUiState.Stalled -> if (direct) "Calm surface… bring both devices closer" else "Wide ripples… check both share one Wi-Fi"
+            is DiscoveryUiState.Error -> state.reason
         }
     }
 }

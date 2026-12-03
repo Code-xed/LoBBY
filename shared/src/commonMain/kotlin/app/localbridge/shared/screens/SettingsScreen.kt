@@ -890,10 +890,10 @@ fun SettingsScreen(
                             Text("Generated test size", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(1, 4, 8, 16).forEach { sizeMiB ->
-                                    FilterChip(
+                                    LobbyFilterChip(
                                         selected = benchmarkFileName == null && benchmarkPayloadMiB == sizeMiB,
                                         onClick = { onSelectBenchmarkSizeMiB(sizeMiB) },
-                                        label = { Text("${sizeMiB} MiB") },
+                                        label = "${sizeMiB} MiB",
                                         modifier = Modifier.weight(1f)
                                     )
                                 }

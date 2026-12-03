@@ -234,7 +234,7 @@ fun LobbySwitch(
             val offTrack = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (spec.isDark) 0.28f else 0.24f)
             val trackColor by animateColorAsState(
                 targetValue = if (checked) onTrack else offTrack,
-                animationSpec = motion.fastEffects,
+                animationSpec = motion.defaultEffectsColor,
                 label = "iosSwitchTrack"
             )
             val thumbOffset by animateDpAsState(
@@ -270,12 +270,12 @@ fun LobbySwitch(
             val travel = (spec.dimensions.switchWidthDp - spec.dimensions.switchHeightDp).coerceAtLeast(14f).dp
             val trackBg by animateColorAsState(
                 targetValue = if (checked) MaterialTheme.colorScheme.primary else Color.Transparent,
-                animationSpec = motion.fastEffects,
+                animationSpec = motion.defaultEffectsColor,
                 label = "fluentSwitchTrack"
             )
             val borderColor by animateColorAsState(
                 targetValue = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                animationSpec = motion.fastEffects,
+                animationSpec = motion.defaultEffectsColor,
                 label = "fluentSwitchBorder"
             )
             val thumbOffset by animateDpAsState(

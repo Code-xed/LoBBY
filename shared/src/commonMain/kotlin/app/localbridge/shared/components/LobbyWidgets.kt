@@ -134,7 +134,7 @@ fun LobbyOutlinedButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     destructive: Boolean = false,
-    contentPadding: PaddingValues = ButtonDefaults.OutlinedButtonContentPadding,
+    contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit
 ) {
     val spec = LocalLobbyThemeSpec.current

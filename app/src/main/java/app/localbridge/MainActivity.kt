@@ -1305,6 +1305,21 @@ class MainActivity : ComponentActivity() {
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)
                                     status = "Imported theme: ${imported.name}"
                                 },
+                                onImportCustomThemes = { batch ->
+                                    val selected = batch.firstOrNull()
+                                    if (selected != null) {
+                                        val incomingIds = batch.mapTo(hashSetOf()) { it.id }
+                                        val deduplicated = customThemes.filterNot { it.id in incomingIds } + batch
+                                        customThemes = deduplicated
+                                        activeThemeId = selected.id
+                                        prefs.edit()
+                                            .putString("custom_themes", ThemeTokenImporter.serializeCustomThemes(deduplicated))
+                                            .putString("theme_id", selected.id)
+                                            .apply()
+                                        ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                        status = "Imported ${batch.size} themes (active: ${selected.name})"
+                                    }
+                                },
                                 onDeleteCustomTheme = { removeId ->
                                     val updatedList = customThemes.filterNot { it.id == removeId }
                                     customThemes = updatedList

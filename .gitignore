@@ -17,3 +17,4 @@ ditheredlogoexamplenotracking.tsx
 /*.zip
 app/src/main/assets/webdav/
 node_modules/
+theme-implementation-files-do-not-track-in-commits/

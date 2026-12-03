@@ -59,7 +59,8 @@ data class LobbyThemeSpec(
     val specularBorderTop: Color,
     val specularBorderBottom: Color,
     val specularWashTop: Color,
-    val specularWashBottom: Color
+    val specularWashBottom: Color,
+    val colors: LobbyColorTokens = LobbyColorTokens.fromColorScheme(ObsidianDarkColors)
 ) {
     val isGlass: Boolean get() = surfaces.translucentSurfaces
     val cardFillAlpha: Float get() = surfaces.cardFillAlpha
@@ -102,7 +103,8 @@ object LobbyThemeRegistry {
     ): ColorScheme {
         if (dynamicScheme != null) return dynamicScheme
         val tokens = if (isDark) definition.darkColors else definition.lightColors
-        return tokens.toColorScheme(isDark)
+        val effectiveDark = isDark || tokens.background.luminance() < 0.42f
+        return tokens.toColorScheme(effectiveDark)
     }
 
     fun resolveColorScheme(
@@ -151,26 +153,31 @@ object LobbyThemeRegistry {
         )
     }
 
-    fun resolveSpec(definition: LobbyThemeDefinition, isDark: Boolean): LobbyThemeSpec {
+    fun resolveSpec(
+        definition: LobbyThemeDefinition,
+        isDark: Boolean,
+        activeColors: LobbyColorTokens? = null
+    ): LobbyThemeSpec {
         val b = definition.borders
-        val colors = if (isDark) definition.darkColors else definition.lightColors
-        val topTint = if (isDark) Color.White else Color.White
-        val bottomTint = if (isDark) Color.White.copy(alpha = b.specularBottomAlpha) else colors.outline.copy(alpha = (b.specularBottomAlpha * 3f).coerceIn(0f, 1f))
+        val colors = activeColors ?: if (isDark) definition.darkColors else definition.lightColors
+        val effectiveDark = isDark || colors.background.luminance() < 0.42f
+        val topTint = Color.White
+        val bottomTint = if (effectiveDark) Color.White.copy(alpha = b.specularBottomAlpha) else colors.outline.copy(alpha = (b.specularBottomAlpha * 3f).coerceIn(0f, 1f))
         val specularTop = if (b.specularTopAlpha > 0.001f) {
-            topTint.copy(alpha = if (isDark) b.specularTopAlpha else (b.specularTopAlpha * 2.8f).coerceAtMost(0.95f))
+            topTint.copy(alpha = if (effectiveDark) b.specularTopAlpha else (b.specularTopAlpha * 2.8f).coerceAtMost(0.95f))
         } else {
             colors.outline.copy(alpha = b.cardBorderAlpha)
         }
         val specularBottom = if (b.specularTopAlpha > 0.001f) bottomTint else colors.outline.copy(alpha = b.cardBorderAlpha)
         val washTop = if (b.subtleWashTopAlpha > 0.001f) {
-            Color.White.copy(alpha = if (isDark) b.subtleWashTopAlpha else (b.subtleWashTopAlpha * 3f).coerceAtMost(0.32f))
+            Color.White.copy(alpha = if (effectiveDark) b.subtleWashTopAlpha else (b.subtleWashTopAlpha * 3f).coerceAtMost(0.32f))
         } else {
             Color.Transparent
         }
         return LobbyThemeSpec(
             themeId = definition.id,
             family = definition.family,
-            isDark = isDark,
+            isDark = effectiveDark,
             shapes = definition.shapes,
             borders = definition.borders,
             surfaces = definition.surfaces,
@@ -182,7 +189,8 @@ object LobbyThemeRegistry {
             specularBorderTop = specularTop,
             specularBorderBottom = specularBottom,
             specularWashTop = washTop,
-            specularWashBottom = Color.Transparent
+            specularWashBottom = Color.Transparent,
+            colors = colors
         )
     }
 

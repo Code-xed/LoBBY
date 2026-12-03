@@ -66,7 +66,21 @@ data class LobbyColorTokens(
     val onError: Color,
     val success: Color = tertiary,
     val warning: Color = Color(0xFFFFB74D),
-    val info: Color = primary
+    val info: Color = primary,
+    val outlineVariant: Color = outline.copy(alpha = 0.5f),
+    val focusRing: Color = primary,
+    val link: Color = primary,
+    val inverseSurface: Color = onSurface,
+    val inverseOnSurface: Color = surface,
+    val skeleton: Color = surfaceVariant,
+    val successContainer: Color = lerp(surfaceContainer, success, 0.22f),
+    val warningContainer: Color = lerp(surfaceContainer, warning, 0.22f),
+    val errorContainer: Color = lerp(surfaceContainer, error, 0.22f),
+    val infoContainer: Color = lerp(surfaceContainer, info, 0.22f),
+    val brandGradientStart: Color = primary,
+    val brandGradientEnd: Color = tertiary,
+    val brandGlow: Color = primary.copy(alpha = 0.22f),
+    val scrim: Color = Color.Black.copy(alpha = 0.48f)
 ) {
     fun toColorScheme(isDark: Boolean): ColorScheme = if (isDark) {
         darkColorScheme(
@@ -93,8 +107,13 @@ data class LobbyColorTokens(
             surfaceContainerHigh = surfaceContainerHigh,
             surfaceContainerHighest = surfaceContainerHighest,
             outline = outline,
+            outlineVariant = outlineVariant,
             error = error,
-            onError = onError
+            onError = onError,
+            errorContainer = errorContainer,
+            inverseSurface = inverseSurface,
+            inverseOnSurface = inverseOnSurface,
+            scrim = scrim
         )
     } else {
         lightColorScheme(
@@ -121,8 +140,13 @@ data class LobbyColorTokens(
             surfaceContainerHigh = surfaceContainerHigh,
             surfaceContainerHighest = surfaceContainerHighest,
             outline = outline,
+            outlineVariant = outlineVariant,
             error = error,
-            onError = onError
+            onError = onError,
+            errorContainer = errorContainer,
+            inverseSurface = inverseSurface,
+            inverseOnSurface = inverseOnSurface,
+            scrim = scrim
         )
     }
 
@@ -152,7 +176,12 @@ data class LobbyColorTokens(
             onTertiaryContainer = scheme.onTertiaryContainer,
             outline = scheme.outline,
             error = scheme.error,
-            onError = scheme.onError
+            onError = scheme.onError,
+            outlineVariant = scheme.outlineVariant,
+            inverseSurface = scheme.inverseSurface,
+            inverseOnSurface = scheme.inverseOnSurface,
+            errorContainer = scheme.errorContainer,
+            scrim = scheme.scrim
         )
 
         fun deriveContainerPair(baseSurface: Color, accent: Color, isDark: Boolean): Pair<Color, Color> {

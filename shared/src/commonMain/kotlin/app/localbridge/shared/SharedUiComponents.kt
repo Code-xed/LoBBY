@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
@@ -162,10 +163,34 @@ fun LobbyExpressiveTheme(
             baseScheme
         }
     }
-    val themeSpec = remember(resolvedDef, dark) { LobbyThemeRegistry.resolveSpec(resolvedDef, dark) }
+    val effectiveDark = colorScheme.background.luminance() < 0.42f
+    val baseColors = if (dark) resolvedDef.darkColors else resolvedDef.lightColors
+    val activeColors = remember(baseColors, colorScheme, matchRadarAccent, dynamicColor) {
+        val adaptAccents = matchRadarAccent || dynamicColor
+        baseColors.copy(
+            primary = colorScheme.primary,
+            onPrimary = colorScheme.onPrimary,
+            primaryContainer = colorScheme.primaryContainer,
+            onPrimaryContainer = colorScheme.onPrimaryContainer,
+            secondary = colorScheme.secondary,
+            onSecondary = colorScheme.onSecondary,
+            secondaryContainer = colorScheme.secondaryContainer,
+            onSecondaryContainer = colorScheme.onSecondaryContainer,
+            tertiary = colorScheme.tertiary,
+            onTertiary = colorScheme.onTertiary,
+            tertiaryContainer = colorScheme.tertiaryContainer,
+            onTertiaryContainer = colorScheme.onTertiaryContainer,
+            outlineVariant = colorScheme.outlineVariant,
+            focusRing = if (adaptAccents) colorScheme.primary else baseColors.focusRing,
+            link = if (adaptAccents) colorScheme.primary else baseColors.link
+        )
+    }
+    val themeSpec = remember(resolvedDef, effectiveDark, activeColors) {
+        LobbyThemeRegistry.resolveSpec(resolvedDef, effectiveDark, activeColors)
+    }
     val motion = remember(resolvedDef, animationMode) { LobbyMotion.forDefinition(resolvedDef, animationMode) }
 
-    PlatformSystemBarsSync(dark)
+    PlatformSystemBarsSync(effectiveDark)
 
     val manrope = ManropeFamily()
     val mono = JetBrainsMonoFamily()

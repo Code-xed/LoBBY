@@ -24,10 +24,14 @@ import app.localbridge.shared.design.LobbyThemeDefinition
 import app.localbridge.shared.design.LobbyTypographyTokens
 import app.localbridge.shared.design.presets.LobbyBuiltInThemes
 import app.localbridge.shared.design.scaledFromBase
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Imports and exports universal design token payloads compatible with:
- * 1. **TailwindThemeMaker** CSS (`:root { ... } .dark { ... }` / `@theme`) and JSON exports
+ * 1. **TailwindThemeMaker** CSS (`:root { ... } .dark { ... }` / `@theme`), single preset JSON
+ *    (`{ name, spec, harmonyType, tokens, darkTokens }`), and bundle JSON (`{ themes: [...] }`)
  * 2. **W3C Design Tokens JSON (DTCG)** (`$value`, `$type`, aliases `{group.token}`)
  *
  * New themes can be loaded completely dynamically at runtime and persisted across sessions
@@ -39,9 +43,14 @@ object ThemeTokenImporter {
         data class Failure(val reason: String) : ImportResult()
     }
 
+    sealed class BundleImportResult {
+        data class Success(val themes: List<LobbyThemeDefinition>) : BundleImportResult()
+        data class Failure(val reason: String) : BundleImportResult()
+    }
+
     /**
-     * Auto-detects TailwindThemeMaker CSS vs W3C Design Tokens JSON vs TailwindThemeMaker JSON
-     * and converts the payload into a complete [LobbyThemeDefinition].
+     * Auto-detects TailwindThemeMaker CSS, TailwindThemeMaker preset/bundle JSON,
+     * or W3C Design Tokens JSON and converts the payload into a [LobbyThemeDefinition].
      */
     fun importTheme(
         rawInput: String,
@@ -51,12 +60,87 @@ object ThemeTokenImporter {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return ImportResult.Failure("Paste W3C JSON or TailwindThemeMaker CSS/JSON first.")
 
-        if (trimmed.startsWith("{")) {
-            val root = KmpJsonParser.parseOrNull(trimmed) as? KmpJsonElement.JsonObject
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            val parsed = KmpJsonParser.parseOrNull(trimmed)
                 ?: return ImportResult.Failure("Invalid JSON syntax.")
-            return importFromJsonObject(root, preferredName, baseFamily)
+            return when (parsed) {
+                is KmpJsonElement.JsonArray -> pickThemeFromBundle(parsed.items, preferredName, baseFamily)
+                is KmpJsonElement.JsonObject -> {
+                    val bundleArray = parsed.asArray("themes")
+                    if (bundleArray != null) {
+                        pickThemeFromBundle(bundleArray.items, preferredName, baseFamily)
+                    } else {
+                        importFromJsonObject(parsed, preferredName, baseFamily)
+                    }
+                }
+                else -> ImportResult.Failure("JSON root must be a theme object, a bundle with 'themes', or an array.")
+            }
         }
         return importFromCss(trimmed, preferredName, baseFamily)
+    }
+
+    /**
+     * Imports either a single theme OR a full TailwindThemeMaker `themes.json` bundle / JSON array.
+     */
+    fun importThemeBundle(
+        rawInput: String,
+        preferredName: String? = null,
+        baseFamily: LobbyDesignFamily = LobbyDesignFamily.MATERIAL_3
+    ): BundleImportResult {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return BundleImportResult.Failure("Paste W3C JSON or TailwindThemeMaker CSS/JSON first.")
+
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            val parsed = KmpJsonParser.parseOrNull(trimmed)
+                ?: return BundleImportResult.Failure("Invalid JSON syntax.")
+            val items = when (parsed) {
+                is KmpJsonElement.JsonArray -> parsed.items
+                is KmpJsonElement.JsonObject -> parsed.asArray("themes")?.items
+                else -> null
+            }
+            if (items != null) {
+                val imported = items.mapNotNull { el ->
+                    val obj = el as? KmpJsonElement.JsonObject ?: return@mapNotNull null
+                    (importFromJsonObject(obj, null, baseFamily) as? ImportResult.Success)?.theme
+                }
+                if (imported.isEmpty()) {
+                    return BundleImportResult.Failure("Bundle contained no valid themes.")
+                }
+                if (!preferredName.isNullOrBlank()) {
+                    val needle = preferredName.trim()
+                    val matched = imported.firstOrNull {
+                        it.name.equals(needle, ignoreCase = true) || it.id.contains(slugId(needle))
+                    }
+                    if (matched != null) return BundleImportResult.Success(listOf(matched))
+                }
+                return BundleImportResult.Success(imported)
+            }
+        }
+
+        return when (val single = importTheme(trimmed, preferredName, baseFamily)) {
+            is ImportResult.Success -> BundleImportResult.Success(listOf(single.theme))
+            is ImportResult.Failure -> BundleImportResult.Failure(single.reason)
+        }
+    }
+
+    private fun pickThemeFromBundle(
+        items: List<KmpJsonElement>,
+        preferredName: String?,
+        baseFamily: LobbyDesignFamily
+    ): ImportResult {
+        val objects = items.mapNotNull { it as? KmpJsonElement.JsonObject }
+        if (objects.isEmpty()) return ImportResult.Failure("Bundle 'themes' array is empty.")
+
+        val needle = preferredName?.trim()?.takeIf { it.isNotEmpty() }
+        val target = if (needle != null) {
+            objects.firstOrNull { obj ->
+                val objName = obj.asString("name") ?: obj.asObject("spec")?.asString("name")
+                objName?.equals(needle, ignoreCase = true) == true
+            } ?: objects.first()
+        } else {
+            objects.first()
+        }
+        return importFromJsonObject(target, preferredName, baseFamily)
     }
 
     private fun importFromCss(
@@ -82,7 +166,6 @@ object ThemeTokenImporter {
         }
 
         if (!matchedAnyBlock) {
-            // Allow pasting raw CSS var lines (`--primary: ...; --radius: 0.5rem;`)
             parseCssDeclarations(css, darkVars)
         }
 
@@ -93,41 +176,25 @@ object ThemeTokenImporter {
         val resolvedLightRaw = if (lightVars.isNotEmpty()) lightVars else darkVars
         val resolvedDarkRaw = if (darkVars.isNotEmpty()) darkVars else lightVars
 
-        val basePreset = LobbyBuiltInThemes.byFamily(baseFamily)
         val mergedMeta = resolvedLightRaw + resolvedDarkRaw
         val inferredFamily = inferFamilyFromVars(mergedMeta, baseFamily)
-        val template = LobbyBuiltInThemes.byFamily(inferredFamily)
+        val template = applyVibeOverrides(mergedMeta, LobbyBuiltInThemes.byFamily(inferredFamily))
 
         val lightColors = buildColorTokens(resolvedLightRaw, template.lightColors, isDark = false)
         val darkColors = buildColorTokens(resolvedDarkRaw, template.darkColors, isDark = true)
-        val shapes = applyStructuralShapeTokens(mergedMeta, template.shapes)
-        val borders = applyBorderTokens(mergedMeta, template.borders)
-        val surfaces = applySurfaceTokens(mergedMeta, template.surfaces)
-        val shadows = applyShadowTokens(mergedMeta, template.shadows)
-        val dimensions = applyDimensionTokens(mergedMeta, template.dimensions)
-        val typography = applyTypographyTokens(mergedMeta, template.typography)
-        val motion = applyMotionTokens(mergedMeta, template.motion)
-        val components = applyComponentTokens(mergedMeta, template.components)
-
         val title = preferredName?.trim()?.takeIf { it.isNotEmpty() }
             ?: mergedMeta["theme-name"]?.takeIf { it.isNotBlank() }
             ?: "Imported ${template.name}"
+
         return ImportResult.Success(
-            LobbyThemeDefinition(
-                id = slugId(title),
-                name = title,
+            assembleThemeDefinition(
+                title = title,
                 subtitle = "TailwindThemeMaker CSS · ${inferredFamily.title}",
                 family = inferredFamily,
+                template = template,
                 lightColors = lightColors,
                 darkColors = darkColors,
-                shapes = shapes,
-                borders = borders,
-                surfaces = surfaces,
-                shadows = shadows,
-                dimensions = dimensions,
-                typography = typography,
-                motion = motion,
-                components = components,
+                meta = mergedMeta,
                 sourceFormat = "tailwind-theme-maker-css"
             )
         )
@@ -138,16 +205,24 @@ object ThemeTokenImporter {
         preferredName: String?,
         baseFamily: LobbyDesignFamily
     ): ImportResult {
+        val specNode = root.asObject("spec")
         val rawName = preferredName?.trim()?.takeIf { it.isNotEmpty() }
             ?: root.asString("name")
+            ?: specNode?.asString("name")
             ?: root.asString("title")
             ?: root.asString("\$name")
 
-        // Support nested modes: { light: {...}, dark: {...} } OR { cssVars: { light: {...}, dark: {...} } }
-        // OR { lightColors: {...}, darkColors: {...} } OR W3C Design Tokens JSON tree
+        // Support nested modes:
+        // 1. TailwindThemeMaker preset: { spec, tokens, darkTokens }
+        // 2. TailwindThemeMaker CSS-vars JSON: { cssVars: { light, dark } }
+        // 3. W3C DTCG JSON / LoBBY round-trip: { light, dark } or { lightColors, darkColors } or single-mode
         val cssVarsObj = root.asObject("cssVars") ?: root
-        val lightNode = cssVarsObj.asObject("light") ?: root.asObject("lightColors")
-        val darkNode = cssVarsObj.asObject("dark") ?: root.asObject("darkColors")
+        val lightNode = cssVarsObj.asObject("light")
+            ?: root.asObject("lightColors")
+            ?: root.asObject("tokens")
+        val darkNode = cssVarsObj.asObject("dark")
+            ?: root.asObject("darkColors")
+            ?: root.asObject("darkTokens")
 
         val flatAll = linkedMapOf<String, String>()
         flattenTokens("", root, flatAll)
@@ -164,10 +239,15 @@ object ThemeTokenImporter {
             resolveAliases(darkFlat, flatAll)
         }
 
-        // Handle TailwindThemeMaker `theme` sub-keys or W3C tokens without separate light/dark objects
-        val sharedWithoutModes = flatAll.filterKeys {
-            !it.startsWith("light.") && !it.startsWith("dark.") &&
-                !it.startsWith("cssvars.light.") && !it.startsWith("cssvars.dark.")
+        // Exclude mode-specific prefixes from shared metadata so light tokens never leak dark values or vice versa.
+        val modePrefixes = listOf(
+            "light.", "dark.",
+            "cssvars.light.", "cssvars.dark.",
+            "lightcolors.", "darkcolors.",
+            "tokens.", "darktokens."
+        )
+        val sharedWithoutModes = flatAll.filterKeys { key ->
+            modePrefixes.none { prefix -> key.startsWith(prefix) }
         }
 
         if (lightFlat.isEmpty() && darkFlat.isEmpty() && sharedWithoutModes.isEmpty()) {
@@ -179,51 +259,87 @@ object ThemeTokenImporter {
         val mergedAll = sharedWithoutModes + lightFlat + darkFlat
 
         val inferredFamily = inferFamilyFromVars(mergedAll, baseFamily)
-        val template = LobbyBuiltInThemes.byFamily(inferredFamily)
+        val template = applyVibeOverrides(mergedAll, LobbyBuiltInThemes.byFamily(inferredFamily))
 
-        // Detect single-mode W3C token export and auto-adapt colors cleanly
-        val lightBgSample = findColor(effectiveLight, "background", "color.background", "canvas")
+        // Detect single-mode W3C / CSS-vars export without separate light & dark objects
+        val lightBgSample = findColor(
+            effectiveLight,
+            "background", "bg-page", "color.background", "canvas"
+        )
         val hasExplicitModes = lightNode != null || darkNode != null
         val isSingleLightExport = !hasExplicitModes && (lightBgSample?.luminance() ?: 0f) > 0.5f
         val isSingleDarkExport = !hasExplicitModes && lightBgSample != null && lightBgSample.luminance() <= 0.5f
 
         val lightColors = if (isSingleDarkExport) {
-            // Preserve primary/secondary/accent from imported dark export cleanly onto light template
-            buildAccentAdaptedLight(effectiveDark, template.lightColors)
+            buildAccentAdapted(effectiveDark, template.lightColors, isDark = false)
         } else {
             buildColorTokens(effectiveLight, template.lightColors, isDark = false)
         }
 
         val darkColors = if (isSingleLightExport) {
-            buildAccentAdaptedDark(effectiveLight, template.darkColors)
+            buildAccentAdapted(effectiveLight, template.darkColors, isDark = true)
         } else {
             buildColorTokens(effectiveDark, template.darkColors, isDark = true)
         }
 
         val hasDtcgMarkers = containsW3cMarker(root)
-        val sourceFormat = if (hasDtcgMarkers) "w3c-dtcg-json" else "tailwind-theme-maker-json"
-        val title = rawName ?: if (hasDtcgMarkers) "W3C Token Theme" else "TailwindThemeMaker Theme"
+        val isTtmPreset = root.asObject("tokens") != null || root.asObject("darkTokens") != null
+        val sourceFormat = when {
+            hasDtcgMarkers -> "w3c-dtcg-json"
+            isTtmPreset -> "tailwind-theme-maker-preset"
+            else -> "tailwind-theme-maker-json"
+        }
+        val title = rawName ?: when (sourceFormat) {
+            "w3c-dtcg-json" -> "W3C Token Theme"
+            else -> "TailwindThemeMaker Theme"
+        }
+        val vibeLabel = findValue(mergedAll, "vibe", "spec.vibe")?.lowercase()
+        val subtitle = when {
+            hasDtcgMarkers -> "W3C Design Tokens · ${inferredFamily.title}"
+            vibeLabel != null -> "TailwindThemeMaker ($vibeLabel) · ${inferredFamily.title}"
+            else -> "TailwindThemeMaker · ${inferredFamily.title}"
+        }
 
         return ImportResult.Success(
-            LobbyThemeDefinition(
-                id = slugId(title),
-                name = title,
-                subtitle = if (hasDtcgMarkers) "W3C Design Tokens · ${inferredFamily.title}" else "TailwindThemeMaker · ${inferredFamily.title}",
+            assembleThemeDefinition(
+                title = title,
+                subtitle = subtitle,
                 family = inferredFamily,
+                template = template,
                 lightColors = lightColors,
                 darkColors = darkColors,
-                shapes = applyStructuralShapeTokens(mergedAll, template.shapes),
-                borders = applyBorderTokens(mergedAll, template.borders),
-                surfaces = applySurfaceTokens(mergedAll, template.surfaces),
-                shadows = applyShadowTokens(mergedAll, template.shadows),
-                dimensions = applyDimensionTokens(mergedAll, template.dimensions),
-                typography = applyTypographyTokens(mergedAll, template.typography),
-                motion = applyMotionTokens(mergedAll, template.motion),
-                components = applyComponentTokens(mergedAll, template.components),
+                meta = mergedAll,
                 sourceFormat = sourceFormat
             )
         )
     }
+
+    private fun assembleThemeDefinition(
+        title: String,
+        subtitle: String,
+        family: LobbyDesignFamily,
+        template: LobbyThemeDefinition,
+        lightColors: LobbyColorTokens,
+        darkColors: LobbyColorTokens,
+        meta: Map<String, String>,
+        sourceFormat: String
+    ): LobbyThemeDefinition = LobbyThemeDefinition(
+        id = slugId(title),
+        name = title,
+        subtitle = subtitle,
+        family = family,
+        lightColors = lightColors,
+        darkColors = darkColors,
+        shapes = applyStructuralShapeTokens(meta, template.shapes),
+        borders = applyBorderTokens(meta, template.borders),
+        surfaces = applySurfaceTokens(meta, template.surfaces),
+        shadows = applyShadowTokens(meta, template.shadows),
+        dimensions = applyDimensionTokens(meta, template.dimensions),
+        typography = applyTypographyTokens(meta, template.typography),
+        motion = applyMotionTokens(meta, template.motion),
+        components = applyComponentTokens(meta, template.components),
+        sourceFormat = sourceFormat
+    )
 
     /** Exports any [LobbyThemeDefinition] into standards-compliant W3C Design Tokens JSON. */
     fun exportToW3cJson(theme: LobbyThemeDefinition): String {
@@ -236,6 +352,7 @@ object ThemeTokenImporter {
             append("{")
             append("\"background\":${colorObj(c.background)},")
             append("\"foreground\":${colorObj(c.onBackground)},")
+            append("\"surface\":${colorObj(c.surface)},")
             append("\"card\":${colorObj(c.surfaceContainer)},")
             append("\"card-foreground\":${colorObj(c.onSurface)},")
             append("\"popover\":${colorObj(c.surfaceContainerHigh)},")
@@ -252,9 +369,15 @@ object ThemeTokenImporter {
             append("\"accent-foreground\":${colorObj(c.onTertiary)},")
             append("\"destructive\":${colorObj(c.error)},")
             append("\"destructive-foreground\":${colorObj(c.onError)},")
+            append("\"success\":${colorObj(c.success)},")
+            append("\"warning\":${colorObj(c.warning)},")
+            append("\"info\":${colorObj(c.info)},")
             append("\"border\":${colorObj(c.outline)},")
-            append("\"input\":${colorObj(c.outline)},")
-            append("\"ring\":${colorObj(c.primary)}")
+            append("\"border-subtle\":${colorObj(c.outlineVariant)},")
+            append("\"ring\":${colorObj(c.focusRing)},")
+            append("\"text-link\":${colorObj(c.link)},")
+            append("\"skeleton\":${colorObj(c.skeleton)},")
+            append("\"input\":${colorObj(c.outline)}")
             append("}")
         }
 
@@ -343,7 +466,6 @@ object ThemeTokenImporter {
     }
 
     private fun parseCssDeclarations(body: String, out: MutableMap<String, String>) {
-        // Strip comments /* ... */
         val noComments = body.replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "")
         for (decl in noComments.split(';')) {
             val idx = decl.indexOf(':')
@@ -365,7 +487,6 @@ object ThemeTokenImporter {
     }
 
     private fun flattenTokens(prefix: String, obj: KmpJsonElement.JsonObject, out: MutableMap<String, String>) {
-        // Check if this node itself is a W3C token leaf `{ "$value": ... }`
         val dtcgValue = obj["\$value"]
         if (dtcgValue != null) {
             val scalar = elementAsScalar(dtcgValue)
@@ -415,7 +536,6 @@ object ThemeTokenImporter {
             tokens[k]?.let { return it }
             tokens[k.replace('-', '.')]?.let { return it }
         }
-        // Fallback suffix match (e.g. "color.primary" or "colors.primary")
         for (k in keys) {
             val match = tokens.entries.firstOrNull { (ek, _) -> ek.endsWith(".$k") || ek == k }
             if (match != null) return match.value
@@ -426,48 +546,171 @@ object ThemeTokenImporter {
     private fun findColor(tokens: Map<String, String>, vararg keys: String): Color? =
         findValue(tokens, *keys)?.let { ColorTokenParser.parseColorOrNull(it) }
 
+    /** Alpha-composites a potentially translucent foreground token onto an opaque surface. */
+    private fun compositeOver(fg: Color, bg: Color): Color {
+        if (fg.alpha >= 0.99f) return fg
+        val a = fg.alpha.coerceIn(0f, 1f)
+        return Color(
+            red = fg.red * a + bg.red * (1f - a),
+            green = fg.green * a + bg.green * (1f - a),
+            blue = fg.blue * a + bg.blue * (1f - a),
+            alpha = 1f
+        )
+    }
+
+    private fun contrastingForeground(surface: Color): Color =
+        if (surface.luminance() > 0.45f) Color(0xFF0A141C) else Color.White
+
+    private fun isAchromaticNeutral(color: Color): Boolean {
+        val chroma = max(color.red, max(color.green, color.blue)) - min(color.red, min(color.green, color.blue))
+        return chroma < 0.06f && (color.luminance() > 0.88f || color.luminance() < 0.06f)
+    }
+
+    private fun extractGradientColors(raw: String?): List<Color> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val tokenRegex = Regex("""(#[0-9a-fA-F]{3,8}|(?:rgba?|hsla?|oklch)\([^)]*\))""")
+        return tokenRegex.findAll(raw).mapNotNull { ColorTokenParser.parseColorOrNull(it.value) }.toList()
+    }
+
     private fun buildColorTokens(
         tokens: Map<String, String>,
         fallback: LobbyColorTokens,
         isDark: Boolean
     ): LobbyColorTokens {
-        val background = findColor(tokens, "background", "color.background", "canvas") ?: fallback.background
-        val onBackground = findColor(tokens, "foreground", "on-background", "color.foreground", "ink") ?: fallback.onBackground
-        val card = findColor(tokens, "card", "color.card", "panel") ?: fallback.surfaceContainer
-        val cardFg = findColor(tokens, "card-foreground", "on-surface", "color.card-foreground") ?: onBackground
-        val popover = findColor(tokens, "popover", "color.popover") ?: lerp(card, background, 0.1f)
-        val primary = findColor(tokens, "primary", "color.primary") ?: fallback.primary
-        val onPrimary = findColor(tokens, "primary-foreground", "on-primary", "color.primary-foreground")
-            ?: if (primary.luminance() > 0.55f) Color(0xFF0A141C) else Color.White
-        val secondary = findColor(tokens, "secondary", "color.secondary") ?: fallback.secondary
-        val onSecondary = findColor(tokens, "secondary-foreground", "on-secondary")
-            ?: if (secondary.luminance() > 0.55f) Color(0xFF0A141C) else Color.White
-        val accent = findColor(tokens, "tertiary", "accent", "color.accent") ?: lerp(primary, secondary, 0.5f)
-        val onAccent = findColor(tokens, "accent-foreground", "on-accent", "on-tertiary")
-            ?: if (accent.luminance() > 0.55f) Color(0xFF0A141C) else Color.White
-        val muted = findColor(tokens, "muted", "surface-variant", "sunken", "color.muted") ?: lerp(card, onBackground, 0.08f)
-        val mutedFg = findColor(tokens, "muted-foreground", "on-surface-variant", "color.muted-foreground") ?: fallback.onSurfaceVariant
-        val border = findColor(tokens, "border", "input", "line", "outline", "color.border") ?: fallback.outline
-        val destructive = findColor(tokens, "destructive", "danger", "error", "color.destructive") ?: fallback.error
-        val onDestructive = findColor(tokens, "destructive-foreground", "on-error")
-            ?: if (destructive.luminance() > 0.55f) Color(0xFF1A0808) else Color.White
+        val background = findColor(tokens, "background", "bg-page", "color.background", "canvas")
+            ?: fallback.background
+        // Derive effective polarity from actual background luminance so dark-first presets
+        // (Netflix, Spotify Music, JioCinema) render dark contrast even under `tokens`.
+        val effectiveDark = isDark || background.luminance() < 0.42f
 
+        val onBackground = findColor(tokens, "foreground", "on-background", "text-heading", "color.foreground", "ink")
+            ?: contrastingForeground(background)
+
+        val surfaceBaseRaw = findColor(tokens, "surface", "bg-surface")
+        val elevatedRaw = findColor(tokens, "card", "bg-elevated", "color.card", "panel")
+        val card = elevatedRaw ?: surfaceBaseRaw ?: fallback.surfaceContainer
+        val surfaceBase = surfaceBaseRaw ?: lerp(background, card, 0.55f)
+        val surfaceLow = if (surfaceBaseRaw != null && elevatedRaw != null) {
+            surfaceBaseRaw
+        } else {
+            lerp(background, card, 0.65f)
+        }
+
+        val cardFg = findColor(tokens, "card-foreground", "on-surface", "text-body", "color.card-foreground")
+            ?: onBackground
+        val popover = findColor(tokens, "popover", "color.popover")
+            ?: lerp(card, onBackground, if (effectiveDark) 0.06f else 0.03f)
+        val muted = findColor(tokens, "muted", "surface-variant", "bg-sunken", "sunken", "color.muted")
+            ?: lerp(card, onBackground, 0.08f)
+        val mutedFg = findColor(tokens, "muted-foreground", "on-surface-variant", "text-muted", "color.muted-foreground")
+            ?: fallback.onSurfaceVariant
+
+        // Primary: `brand-default` takes precedence over `spec.brand` (e.g. Apple Premium #000000/#ffffff override).
+        val primary = findColor(tokens, "primary", "brand-default", "color.primary") ?: fallback.primary
+        val brandLight = findColor(tokens, "brand-light")
+        val brandDark = findColor(tokens, "brand-dark")
+        val brandSubtle = findColor(tokens, "brand-subtle")
+        val onPrimaryRaw = findColor(tokens, "primary-foreground", "on-primary", "brand-foreground", "color.primary-foreground")
+        val onPrimary = if (onPrimaryRaw != null && contrastRatioDiff(onPrimaryRaw, primary) >= 0.25f) {
+            onPrimaryRaw
+        } else {
+            contrastingForeground(primary)
+        }
+
+        // Accent / secondary / tertiary with monochrome guard (Netflix, Apple Premium have accent-default == #ffffff)
+        val accentRaw = findColor(tokens, "accent-default", "accent", "color.accent")
+        val accentLight = findColor(tokens, "accent-light")
+        val explicitSecondary = findColor(tokens, "secondary", "color.secondary")
+        val explicitTertiary = findColor(tokens, "tertiary")
+        val accentIsMonochrome = accentRaw != null && isAchromaticNeutral(accentRaw)
+
+        val secondary = explicitSecondary ?: when {
+            accentRaw != null && !accentIsMonochrome -> accentRaw
+            brandLight != null && colorDistance(brandLight, primary) > 0.08f -> brandLight
+            brandDark != null && colorDistance(brandDark, primary) > 0.08f -> brandDark
+            else -> lerp(primary, onBackground, 0.28f)
+        }
+        val onSecondary = findColor(tokens, "secondary-foreground", "on-secondary")
+            ?: contrastingForeground(secondary)
+
+        val tertiary = explicitTertiary ?: when {
+            accentLight != null && !isAchromaticNeutral(accentLight) -> accentLight
+            accentRaw != null && !accentIsMonochrome -> lerp(primary, accentRaw, 0.5f)
+            brandLight != null && colorDistance(brandLight, secondary) > 0.06f -> brandLight
+            else -> findColor(tokens, "info-default", "info") ?: fallback.tertiary
+        }
+        val onTertiary = findColor(tokens, "accent-foreground", "on-accent", "on-tertiary")
+            ?.takeIf { !accentIsMonochrome && contrastRatioDiff(it, tertiary) >= 0.25f }
+            ?: contrastingForeground(tertiary)
+
+        val border = findColor(tokens, "border", "border-default", "input", "line", "outline", "color.border")
+            ?.let { if (it.alpha < 0.99f) compositeOver(it, card) else it }
+            ?: fallback.outline
+        val borderSubtle = findColor(tokens, "border-subtle", "outline-variant")
+            ?.let { if (it.alpha < 0.99f) compositeOver(it, surfaceBase) else it }
+            ?: lerp(card, border, 0.55f)
+        val focusRing = findColor(tokens, "ring", "border-focus")
+            ?.let { if (it.alpha < 0.99f) compositeOver(it, card) else it }
+            ?: primary
+
+        val success = findColor(tokens, "success", "success-default") ?: tertiary
+        val warning = findColor(tokens, "warning", "warning-default") ?: fallback.warning
+        val info = findColor(tokens, "info", "info-default") ?: primary
+        val destructive = findColor(tokens, "destructive", "danger", "error", "error-default", "color.destructive")
+            ?: fallback.error
+        val onDestructive = findColor(tokens, "destructive-foreground", "on-error")
+            ?.takeIf { contrastRatioDiff(it, destructive) >= 0.25f }
+            ?: contrastingForeground(destructive)
+
+        val derivedPrimaryPair = LobbyColorTokens.deriveContainerPair(card, primary, effectiveDark)
         val primaryContainer = findColor(tokens, "primary-container")
-            ?: LobbyColorTokens.deriveContainerPair(card, primary, isDark).first
-        val onPrimaryContainer = LobbyColorTokens.deriveContainerPair(card, primary, isDark).second
-        val secondaryContainer = findColor(tokens, "secondary-container") ?: muted
-        val onSecondaryContainer = LobbyColorTokens.deriveContainerPair(card, secondary, isDark).second
-        val tertiaryContainer = LobbyColorTokens.deriveContainerPair(card, accent, isDark).first
-        val onTertiaryContainer = LobbyColorTokens.deriveContainerPair(card, accent, isDark).second
+            ?: brandSubtle?.let { compositeOver(it, card) }
+            ?: derivedPrimaryPair.first
+        val onPrimaryContainer = if (findColor(tokens, "primary-container") == null && brandSubtle != null) {
+            contrastingForeground(primaryContainer)
+        } else {
+            derivedPrimaryPair.second
+        }
+
+        val accentSubtle = findColor(tokens, "accent-subtle")?.takeIf { !accentIsMonochrome }
+        val secondaryPair = LobbyColorTokens.deriveContainerPair(card, secondary, effectiveDark)
+        val secondaryContainer = findColor(tokens, "secondary-container")
+            ?: accentSubtle?.let { compositeOver(it, card) }
+            ?: secondaryPair.first
+        val onSecondaryContainer = contrastingForeground(secondaryContainer)
+
+        val tertiaryPair = LobbyColorTokens.deriveContainerPair(card, tertiary, effectiveDark)
+        val linkColor = findColor(tokens, "text-link")
+            ?.takeIf { contrastRatioDiff(it, surfaceBase) >= 0.14f }
+            ?: primary
+
+        val inverseOnSurface = findColor(tokens, "text-inverse")
+            ?: if (effectiveDark) Color(0xFF0A141C) else Color.White
+        val inverseSurface = onBackground
+
+        val rawSkeleton = findColor(tokens, "skeleton")
+        val skeleton = if (rawSkeleton != null && contrastRatioDiff(rawSkeleton, card) in 0.04f..0.42f) {
+            rawSkeleton
+        } else {
+            lerp(card, onSurfaceFallback(cardFg, effectiveDark), 0.14f)
+        }
+
+        val gradientStops = extractGradientColors(findValue(tokens, "gradient-brand"))
+        val gradStart = gradientStops.firstOrNull() ?: brandDark ?: primary
+        val gradEnd = gradientStops.getOrNull(1)?.takeIf { !isAchromaticNeutral(it) } ?: tertiary
+
+        val shadowBrandColor = extractGradientColors(findValue(tokens, "shadow-brand")).firstOrNull()
+            ?: primary.copy(alpha = 0.22f)
+        val overlayScrim = findColor(tokens, "overlay") ?: fallback.scrim
 
         return LobbyColorTokens(
             background = background,
             onBackground = onBackground,
-            surface = lerp(background, card, 0.55f),
+            surface = surfaceBase,
             onSurface = cardFg,
             surfaceVariant = muted,
             onSurfaceVariant = mutedFg,
-            surfaceContainerLow = lerp(background, card, 0.65f),
+            surfaceContainerLow = surfaceLow,
             surfaceContainer = card,
             surfaceContainerHigh = popover,
             surfaceContainerHighest = lerp(popover, onBackground, 0.07f),
@@ -479,37 +722,60 @@ object ThemeTokenImporter {
             onSecondary = onSecondary,
             secondaryContainer = secondaryContainer,
             onSecondaryContainer = onSecondaryContainer,
-            tertiary = accent,
-            onTertiary = onAccent,
-            tertiaryContainer = tertiaryContainer,
-            onTertiaryContainer = onTertiaryContainer,
+            tertiary = tertiary,
+            onTertiary = onTertiary,
+            tertiaryContainer = tertiaryPair.first,
+            onTertiaryContainer = tertiaryPair.second,
             outline = border,
             error = destructive,
-            onError = onDestructive
+            onError = onDestructive,
+            success = success,
+            warning = warning,
+            info = info,
+            outlineVariant = borderSubtle,
+            focusRing = focusRing,
+            link = linkColor,
+            inverseSurface = inverseSurface,
+            inverseOnSurface = inverseOnSurface,
+            skeleton = skeleton,
+            successContainer = LobbyColorTokens.deriveContainerPair(card, success, effectiveDark).first,
+            warningContainer = LobbyColorTokens.deriveContainerPair(card, warning, effectiveDark).first,
+            errorContainer = LobbyColorTokens.deriveContainerPair(card, destructive, effectiveDark).first,
+            infoContainer = LobbyColorTokens.deriveContainerPair(card, info, effectiveDark).first,
+            brandGradientStart = gradStart,
+            brandGradientEnd = gradEnd,
+            brandGlow = shadowBrandColor,
+            scrim = overlayScrim
         )
     }
 
-    private fun buildAccentAdaptedLight(darkTokens: Map<String, String>, base: LobbyColorTokens): LobbyColorTokens {
-        val primary = findColor(darkTokens, "primary", "color.primary") ?: base.primary
-        val secondary = findColor(darkTokens, "secondary", "accent", "color.accent") ?: base.tertiary
-        return base.copy(
-            primary = primary,
-            onPrimary = if (primary.luminance() > 0.55f) Color(0xFF0A141C) else Color.White,
-            primaryContainer = LobbyColorTokens.deriveContainerPair(base.surfaceContainer, primary, isDark = false).first,
-            onPrimaryContainer = LobbyColorTokens.deriveContainerPair(base.surfaceContainer, primary, isDark = false).second,
-            tertiary = secondary
-        )
-    }
+    private fun onSurfaceFallback(fg: Color, effectiveDark: Boolean): Color =
+        if ((effectiveDark && fg.luminance() > 0.3f) || (!effectiveDark && fg.luminance() < 0.7f)) fg
+        else if (effectiveDark) Color.White else Color.Black
 
-    private fun buildAccentAdaptedDark(lightTokens: Map<String, String>, base: LobbyColorTokens): LobbyColorTokens {
-        val primary = findColor(lightTokens, "primary", "color.primary") ?: base.primary
-        val secondary = findColor(lightTokens, "secondary", "accent", "color.accent") ?: base.tertiary
+    private fun contrastRatioDiff(a: Color, b: Color): Float = abs(a.luminance() - b.luminance())
+
+    private fun colorDistance(a: Color, b: Color): Float =
+        abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue)
+
+    private fun buildAccentAdapted(
+        sourceTokens: Map<String, String>,
+        base: LobbyColorTokens,
+        isDark: Boolean
+    ): LobbyColorTokens {
+        val primary = findColor(sourceTokens, "primary", "brand-default", "color.primary") ?: base.primary
+        val secondary = findColor(sourceTokens, "secondary", "accent", "accent-default", "color.accent")
+            ?.takeIf { !isAchromaticNeutral(it) }
+            ?: base.tertiary
+        val primaryPair = LobbyColorTokens.deriveContainerPair(base.surfaceContainer, primary, isDark = isDark)
         return base.copy(
             primary = primary,
-            onPrimary = if (primary.luminance() > 0.55f) Color(0xFF0A141C) else Color.White,
-            primaryContainer = LobbyColorTokens.deriveContainerPair(base.surfaceContainer, primary, isDark = true).first,
-            onPrimaryContainer = LobbyColorTokens.deriveContainerPair(base.surfaceContainer, primary, isDark = true).second,
-            tertiary = secondary
+            onPrimary = contrastingForeground(primary),
+            primaryContainer = primaryPair.first,
+            onPrimaryContainer = primaryPair.second,
+            tertiary = secondary,
+            link = primary,
+            focusRing = primary
         )
     }
 
@@ -518,7 +784,13 @@ object ThemeTokenImporter {
         LobbyDesignFamily.values().firstOrNull { it.name == explicit || it.title.equals(explicit, ignoreCase = true) }?.let {
             return if (it == LobbyDesignFamily.CUSTOM) fallback else it
         }
-        val radiusDp = findValue(tokens, "radius.base", "radius", "radius-base")?.let { ColorTokenParser.parseDimensionDpOrNull(it) }
+        val vibe = findValue(tokens, "vibe", "spec.vibe")?.lowercase()
+        when (vibe) {
+            "glass" -> return LobbyDesignFamily.APPLE_GLASS
+            "brutalist", "cyber" -> return LobbyDesignFamily.FLUENT_UI
+        }
+        val radiusDp = findValue(tokens, "radius.base", "radius", "radius-base", "radius-md", "radius-lg")
+            ?.let { ColorTokenParser.parseDimensionDpOrNull(it) }
         val translucent = findValue(tokens, "surface.translucent", "translucent")?.toBooleanStrictOrNull()
         return when {
             translucent == true -> LobbyDesignFamily.APPLE_GLASS
@@ -527,16 +799,51 @@ object ThemeTokenImporter {
         }
     }
 
+    private fun applyVibeOverrides(tokens: Map<String, String>, template: LobbyThemeDefinition): LobbyThemeDefinition {
+        return when (findValue(tokens, "vibe", "spec.vibe")?.lowercase()) {
+            "brutalist" -> template.copy(
+                borders = template.borders.copy(cardStrokeDp = max(template.borders.cardStrokeDp, 2f)),
+                typography = template.typography.copy(headingBoldness = 800),
+                motion = template.motion.copy(cornerMorphOnSelect = false)
+            )
+            "cyber" -> template.copy(
+                borders = template.borders.copy(cardStrokeDp = max(template.borders.cardStrokeDp, 1.5f)),
+                surfaces = template.surfaces.copy(ambientBackdropGlow = true),
+                motion = template.motion.copy(spatialStiffness = max(template.motion.spatialStiffness, 620f))
+            )
+            "bold" -> template.copy(
+                typography = template.typography.copy(headingBoldness = max(template.typography.headingBoldness, 750))
+            )
+            "minimal" -> template.copy(
+                borders = template.borders.copy(cardStrokeDp = max(template.borders.cardStrokeDp, 1f)),
+                shadows = template.shadows.copy(cardElevationDp = 0f)
+            )
+            else -> template
+        }
+    }
+
     private fun applyStructuralShapeTokens(tokens: Map<String, String>, base: LobbyShapeTokens): LobbyShapeTokens {
-        val baseRadius = findValue(tokens, "radius", "radius.base", "border-radius")?.let(ColorTokenParser::parseDimensionDpOrNull)
-        val scaled = if (baseRadius != null) base.scaledFromBase(baseRadius) else base
+        val rawBase = findValue(tokens, "radius", "radius.base", "border-radius", "radius-md", "radius-lg")
+            ?.let(ColorTokenParser::parseDimensionDpOrNull)
+            ?.takeIf { it < 900f }
+        val scaled = if (rawBase != null) base.scaledFromBase(rawBase) else base
+        val chipFull = findValue(tokens, "radius.chip", "radius-chip", "radius-full")
+            ?.let(ColorTokenParser::parseDimensionDpOrNull)
+            ?.let { if (it >= 900f) 999f else it.coerceIn(2f, 999f) }
         return scaled.copy(
-            buttonRadiusDp = findValue(tokens, "radius.button", "radius-button")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: scaled.buttonRadiusDp,
-            cardRadiusDp = findValue(tokens, "radius.card", "radius-card")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: scaled.cardRadiusDp,
-            inputRadiusDp = findValue(tokens, "radius.input", "radius-input")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: scaled.inputRadiusDp,
-            dialogRadiusDp = findValue(tokens, "radius.dialog", "radius-dialog")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: scaled.dialogRadiusDp,
-            sheetTopRadiusDp = findValue(tokens, "radius.sheet", "radius-sheet")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: scaled.sheetTopRadiusDp,
-            dockRadiusDp = findValue(tokens, "radius.dock", "radius-dock")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: scaled.dockRadiusDp
+            buttonRadiusDp = findValue(tokens, "radius.button", "radius-button", "radius-md")
+                ?.let(ColorTokenParser::parseDimensionDpOrNull) ?: scaled.buttonRadiusDp,
+            cardRadiusDp = findValue(tokens, "radius.card", "radius-card", "radius-xl", "radius-lg")
+                ?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceAtMost(32f) ?: scaled.cardRadiusDp,
+            inputRadiusDp = findValue(tokens, "radius.input", "radius-input", "radius-md", "radius-sm")
+                ?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceAtMost(24f) ?: scaled.inputRadiusDp,
+            chipRadiusDp = chipFull ?: scaled.chipRadiusDp,
+            dialogRadiusDp = findValue(tokens, "radius.dialog", "radius-dialog", "radius-2xl")
+                ?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceAtMost(36f) ?: scaled.dialogRadiusDp,
+            sheetTopRadiusDp = findValue(tokens, "radius.sheet", "radius-sheet", "radius-2xl")
+                ?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceAtMost(36f) ?: scaled.sheetTopRadiusDp,
+            dockRadiusDp = findValue(tokens, "radius.dock", "radius-dock")
+                ?.let(ColorTokenParser::parseDimensionDpOrNull) ?: scaled.dockRadiusDp
         )
     }
 
@@ -546,38 +853,50 @@ object ThemeTokenImporter {
         specularTopAlpha = findValue(tokens, "border.speculartopalpha", "specular-top-alpha")?.toFloatOrNull() ?: base.specularTopAlpha
     )
 
-    private fun applySurfaceTokens(tokens: Map<String, String>, base: LobbySurfaceTokens): LobbySurfaceTokens = base.copy(
-        translucentSurfaces = findValue(tokens, "surface.translucent", "translucent")?.toBooleanStrictOrNull() ?: base.translucentSurfaces,
-        cardFillAlpha = findValue(tokens, "surface.cardalpha", "card-alpha")?.toFloatOrNull()?.coerceIn(0.25f, 1f) ?: base.cardFillAlpha,
-        dockFillAlpha = findValue(tokens, "surface.dockalpha", "dock-alpha")?.toFloatOrNull()?.coerceIn(0.35f, 1f) ?: base.dockFillAlpha,
-        ambientBackdropGlow = findValue(tokens, "surface.ambientglow", "ambient-glow")?.toBooleanStrictOrNull() ?: base.ambientBackdropGlow
-    )
+    private fun applySurfaceTokens(tokens: Map<String, String>, base: LobbySurfaceTokens): LobbySurfaceTokens {
+        val overlayAlpha = findColor(tokens, "overlay")?.alpha?.takeIf { it in 0.1f..0.95f }
+        return base.copy(
+            translucentSurfaces = findValue(tokens, "surface.translucent", "translucent")?.toBooleanStrictOrNull() ?: base.translucentSurfaces,
+            cardFillAlpha = findValue(tokens, "surface.cardalpha", "card-alpha")?.toFloatOrNull()?.coerceIn(0.25f, 1f) ?: base.cardFillAlpha,
+            dockFillAlpha = findValue(tokens, "surface.dockalpha", "dock-alpha")?.toFloatOrNull()?.coerceIn(0.35f, 1f) ?: base.dockFillAlpha,
+            scrimAlpha = overlayAlpha ?: base.scrimAlpha,
+            ambientBackdropGlow = findValue(tokens, "surface.ambientglow", "ambient-glow")?.toBooleanStrictOrNull() ?: base.ambientBackdropGlow
+        )
+    }
 
     private fun applyShadowTokens(tokens: Map<String, String>, base: LobbyShadowTokens): LobbyShadowTokens = base.copy(
-        cardElevationDp = findValue(tokens, "shadow.cardelevation", "shadow-card")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: base.cardElevationDp,
-        dockElevationDp = findValue(tokens, "shadow.dockelevation", "shadow-dock")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: base.dockElevationDp,
-        dialogElevationDp = findValue(tokens, "shadow.dialogelevation", "shadow-dialog")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: base.dialogElevationDp
+        cardElevationDp = findValue(tokens, "shadow.cardelevation")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: base.cardElevationDp,
+        dockElevationDp = findValue(tokens, "shadow.dockelevation")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: base.dockElevationDp,
+        dialogElevationDp = findValue(tokens, "shadow.dialogelevation")?.let(ColorTokenParser::parseDimensionDpOrNull) ?: base.dialogElevationDp
     )
 
-    private fun applyDimensionTokens(tokens: Map<String, String>, base: LobbyDimensionTokens): LobbyDimensionTokens = base.copy(
-        primaryButtonHeightDp = findValue(tokens, "dimension.buttonheight", "button-height")?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceIn(36f, 68f) ?: base.primaryButtonHeightDp,
-        inputMinHeightDp = findValue(tokens, "dimension.inputheight", "input-height")?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceIn(36f, 64f) ?: base.inputMinHeightDp,
-        progressHeightDp = findValue(tokens, "dimension.progressheight", "progress-height")?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceIn(3f, 18f) ?: base.progressHeightDp,
-        dockCenterLiftDp = findValue(tokens, "dimension.dockcenterlift")?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceIn(0f, 12f) ?: base.dockCenterLiftDp
-    )
+    private fun applyDimensionTokens(tokens: Map<String, String>, base: LobbyDimensionTokens): LobbyDimensionTokens {
+        // Infer comfortable vs compact vs spacious density from Tailwind `spacing-4` when explicit dims are absent.
+        val densityBase = findValue(tokens, "spacing-4")?.let(ColorTokenParser::parseDimensionDpOrNull)
+        val densityHPad = densityBase?.coerceIn(12f, 24f) ?: base.cardHorizontalPaddingDp
+        val densityVPad = densityBase?.let { (it * 0.85f).coerceIn(10f, 20f) } ?: base.cardVerticalPaddingDp
+        return base.copy(
+            primaryButtonHeightDp = findValue(tokens, "dimension.buttonheight", "button-height")?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceIn(36f, 68f) ?: base.primaryButtonHeightDp,
+            inputMinHeightDp = findValue(tokens, "dimension.inputheight", "input-height")?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceIn(36f, 64f) ?: base.inputMinHeightDp,
+            progressHeightDp = findValue(tokens, "dimension.progressheight", "progress-height")?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceIn(3f, 18f) ?: base.progressHeightDp,
+            dockCenterLiftDp = findValue(tokens, "dimension.dockcenterlift")?.let(ColorTokenParser::parseDimensionDpOrNull)?.coerceIn(0f, 12f) ?: base.dockCenterLiftDp,
+            cardHorizontalPaddingDp = densityHPad,
+            cardVerticalPaddingDp = densityVPad
+        )
+    }
 
     private fun applyTypographyTokens(tokens: Map<String, String>, base: LobbyTypographyTokens): LobbyTypographyTokens {
-        val fontRaw = findValue(tokens, "typography.fontchoice", "font-sans", "font.sans")?.lowercase()
+        val fontRaw = findValue(tokens, "typography.fontchoice", "font-sans", "font.sans", "font-family-sans")?.lowercase()
         val fontChoice = when {
             fontRaw == null -> base.fontChoice
-            fontRaw.contains("mono") -> LobbyFontChoice.MONO
-            fontRaw.contains("rounded") || fontRaw.contains("sf pro") -> LobbyFontChoice.ROUNDED
-            fontRaw.contains("segoe") || fontRaw.contains("system") -> LobbyFontChoice.SYSTEM_SANS
             fontRaw.contains("manrope") -> LobbyFontChoice.MANROPE
+            fontRaw.contains("rounded") || fontRaw.contains("sf pro") -> LobbyFontChoice.ROUNDED
+            fontRaw.contains("jetbrains") || fontRaw.contains("fira code") -> LobbyFontChoice.MONO
+            fontRaw.contains("segoe") -> LobbyFontChoice.SYSTEM_SANS
             else -> LobbyFontChoice.values().firstOrNull { it.name.equals(fontRaw, ignoreCase = true) } ?: base.fontChoice
         }
         val scale = findValue(tokens, "typography.scale", "font-scale")?.toFloatOrNull()?.coerceIn(0.85f, 1.2f) ?: base.scaleFactor
-        val weight = findValue(tokens, "typography.headingweight", "heading-weight")?.let(ColorTokenParser::parseFontWeightOrNull) ?: base.headingBoldness
+        val weight = findValue(tokens, "typography.headingweight", "heading-weight", "font-weight-bold")?.let(ColorTokenParser::parseFontWeightOrNull) ?: base.headingBoldness
         return base.copy(fontChoice = fontChoice, scaleFactor = scale, headingBoldness = weight)
     }
 

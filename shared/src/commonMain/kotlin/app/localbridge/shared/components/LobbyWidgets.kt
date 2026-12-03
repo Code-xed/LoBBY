@@ -142,8 +142,10 @@ fun LobbyOutlinedButton(
     val fg = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val borderColor = if (destructive) {
         MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+    } else if (spec.hasBorderStroke) {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)
     } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = if (spec.hasBorderStroke) 0.85f else 0.55f)
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
     }
     OutlinedButton(
         onClick = onClick,
@@ -190,9 +192,10 @@ fun LobbyTextField(
         LobbyInputStyle.OUTLINED -> Color.Transparent
     }
     val unfocusedBorder = when (spec.components.inputStyle) {
-        LobbyInputStyle.FILLED_PILL -> MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+        LobbyInputStyle.FILLED_PILL -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
         else -> MaterialTheme.colorScheme.outline
     }
+    val focusColor = spec.colors.focusRing
 
     Box(modifier = modifier) {
         OutlinedTextField(
@@ -213,7 +216,7 @@ fun LobbyTextField(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = containerColor,
                 unfocusedContainerColor = containerColor,
-                focusedBorderColor = if (spec.components.inputStyle == LobbyInputStyle.FLUENT_UNDERLINE) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary,
+                focusedBorderColor = if (spec.components.inputStyle == LobbyInputStyle.FLUENT_UNDERLINE) MaterialTheme.colorScheme.outline else focusColor,
                 unfocusedBorderColor = unfocusedBorder
             ),
             modifier = Modifier
@@ -223,7 +226,7 @@ fun LobbyTextField(
         if (spec.components.inputStyle == LobbyInputStyle.FLUENT_UNDERLINE) {
             val barColor = when {
                 isError -> MaterialTheme.colorScheme.error
-                focused -> MaterialTheme.colorScheme.primary
+                focused -> focusColor
                 else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
             }
             Box(

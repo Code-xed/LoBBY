@@ -220,6 +220,7 @@ fun SettingsScreen(
         onSelectThemePack(if (def.family == LobbyDesignFamily.APPLE_GLASS) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN)
     },
     onImportCustomTheme: (LobbyThemeDefinition) -> Unit = {},
+    onImportCustomThemes: ((List<LobbyThemeDefinition>) -> Unit)? = null,
     onDeleteCustomTheme: (String) -> Unit = {},
     onCopyThemeJson: (String) -> Unit = {},
     onPickThemeFile: () -> Unit = {},
@@ -724,20 +725,24 @@ fun SettingsScreen(
                         text = "Import & Apply Theme",
                         onClick = {
                             when (
-                                val res = ThemeTokenImporter.importTheme(
+                                val res = ThemeTokenImporter.importThemeBundle(
                                     rawInput = importThemeRaw,
                                     preferredName = importThemeName,
                                     baseFamily = importBaseFamily
                                 )
                             ) {
-                                is ThemeTokenImporter.ImportResult.Success -> {
-                                    onImportCustomTheme(res.theme)
+                                is ThemeTokenImporter.BundleImportResult.Success -> {
+                                    if (res.themes.size > 1 && onImportCustomThemes != null) {
+                                        onImportCustomThemes(res.themes)
+                                    } else {
+                                        res.themes.forEach { onImportCustomTheme(it) }
+                                    }
                                     importThemeName = ""
                                     importThemeRaw = ""
                                     importError = null
                                     showThemeImportSheet = false
                                 }
-                                is ThemeTokenImporter.ImportResult.Failure -> {
+                                is ThemeTokenImporter.BundleImportResult.Failure -> {
                                     importError = res.reason
                                 }
                             }

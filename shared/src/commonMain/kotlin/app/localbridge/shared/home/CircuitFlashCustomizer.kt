@@ -24,12 +24,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import app.localbridge.shared.components.LobbySlider
+import app.localbridge.shared.components.LobbyTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -360,7 +360,7 @@ private fun ColorSwatchRow(
                 )
             }
             Spacer(Modifier.width(4.dp))
-            OutlinedTextField(
+            LobbyTextField(
                 value = hexInput,
                 onValueChange = { next ->
                     hexInput = next
@@ -369,8 +369,7 @@ private fun ColorSwatchRow(
                     }
                 },
                 singleLine = true,
-                modifier = Modifier.width(108.dp),
-                textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface)
+                modifier = Modifier.width(108.dp)
             )
         }
     }
@@ -461,7 +460,7 @@ private fun FloatParamSlider(
                 Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(formatted, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
-            Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = onValueChange, valueRange = range)
+            LobbySlider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = onValueChange, valueRange = range)
         }
     }
 }
@@ -482,7 +481,7 @@ private fun IntParamSlider(
                 Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(value.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
-            Slider(
+            LobbySlider(
                 value = value.coerceIn(range.first, range.last).toFloat(),
                 onValueChange = { onValueChange(it.roundToInt().coerceIn(range.first, range.last)) },
                 valueRange = range.first.toFloat()..range.last.toFloat()

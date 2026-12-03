@@ -40,18 +40,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.Typography
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.LobbyDockStyle
+import app.localbridge.shared.design.LobbyFontChoice
 import app.localbridge.shared.design.LobbyMotion
+import app.localbridge.shared.design.LobbyProgressStyle
 import app.localbridge.shared.design.LobbyThemeBackdrop
+import app.localbridge.shared.design.LobbyThemeDefinition
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.LobbyThemeRegistry
 import app.localbridge.shared.design.LocalAnimationMode
@@ -114,13 +116,6 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
-private val ExpressiveShapes = Shapes(
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(32.dp)
-)
-
 @Composable
 fun ManropeFamily(): FontFamily = FontFamily(
     Font(resource = Res.font.manrope_wght, weight = FontWeight.Normal),
@@ -139,6 +134,7 @@ fun JetBrainsMonoFamily(): FontFamily = FontFamily(
 fun LobbyExpressiveTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
     themePack: LobbyThemePack = LobbyThemePack.OBSIDIAN,
+    themeDefinition: LobbyThemeDefinition? = null,
     dynamicColor: Boolean = false,
     animationMode: AnimationMode = AnimationMode.FULL,
     motionOptions: MotionOptions = MotionOptions(),
@@ -156,8 +152,9 @@ fun LobbyExpressiveTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
+    val resolvedDef = themeDefinition ?: LobbyThemeRegistry.resolveDefinition(themePack.id)
     val dynamicScheme = if (dynamicColor) rememberPlatformDynamicScheme(dark) else null
-    val baseScheme = LobbyThemeRegistry.resolveColorScheme(themePack, dark, dynamicScheme)
+    val baseScheme = LobbyThemeRegistry.resolveColorScheme(resolvedDef, dark, dynamicScheme)
     val colorScheme = remember(baseScheme, matchRadarAccent, radarStyle, circuitFlashSettings) {
         if (matchRadarAccent) {
             LobbyThemeRegistry.deriveRadarAccentColorScheme(baseScheme, radarStyle, circuitFlashSettings)
@@ -165,26 +162,23 @@ fun LobbyExpressiveTheme(
             baseScheme
         }
     }
-    val themeSpec = remember(themePack, dark) { LobbyThemeRegistry.resolveSpec(themePack, dark) }
-    val motion = remember(themePack, animationMode) { LobbyMotion.forPack(themePack, animationMode) }
+    val themeSpec = remember(resolvedDef, dark) { LobbyThemeRegistry.resolveSpec(resolvedDef, dark) }
+    val motion = remember(resolvedDef, animationMode) { LobbyMotion.forDefinition(resolvedDef, animationMode) }
 
     PlatformSystemBarsSync(dark)
 
     val manrope = ManropeFamily()
-    val typography = remember(manrope) {
-        Typography(
-            headlineLarge = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp),
-            headlineMedium = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp),
-            titleLarge = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
-            titleMedium = TextStyle(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
-            titleSmall = TextStyle(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
-            bodyLarge = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp),
-            bodyMedium = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp),
-            bodySmall = TextStyle(fontFamily = manrope, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp),
-            labelLarge = TextStyle(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
-            labelMedium = TextStyle(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp),
-            labelSmall = TextStyle(fontFamily = manrope, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp)
-        )
+    val mono = JetBrainsMonoFamily()
+    val bodyFamily = when (resolvedDef.typography.fontChoice) {
+        LobbyFontChoice.MANROPE -> manrope
+        LobbyFontChoice.MONO -> mono
+        LobbyFontChoice.SYSTEM_SANS, LobbyFontChoice.ROUNDED -> FontFamily.SansSerif
+    }
+    val typography = remember(bodyFamily, resolvedDef.typography) {
+        resolvedDef.typography.toTypography(bodyFamily)
+    }
+    val themeShapes = remember(resolvedDef.shapes) {
+        resolvedDef.shapes.toMaterialShapes()
     }
 
     CompositionLocalProvider(
@@ -196,13 +190,13 @@ fun LobbyExpressiveTheme(
         LocalFeedback provides feedbackPort
     ) {
         ThemeRevealHost(
-            themeKey = Triple(dark, dynamicColor, themePack),
+            themeKey = Triple(dark, dynamicColor, resolvedDef.id),
             triggerOffset = themeTriggerOffset,
             animationMode = if (motionOptions.fxThemeReveal) animationMode else AnimationMode.OFF
         ) {
             MaterialTheme(
                 colorScheme = colorScheme,
-                shapes = ExpressiveShapes,
+                shapes = themeShapes,
                 typography = typography
             ) {
                 LobbyThemeBackdrop {
@@ -314,27 +308,30 @@ fun BouncyCard(
     enabled: Boolean = true,
     selected: Boolean = false,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp? = null,
     shape: Shape? = null,
     border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val mode = LocalAnimationMode.current
     val motion = LocalLobbyMotion.current
+    val spec = LocalLobbyThemeSpec.current
     val feedback = LocalFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val effectiveBaseRadius = cornerRadius ?: spec.shapes.cardRadiusDp.dp
     val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null && enabled && mode == AnimationMode.FULL) 0.96f else 1f,
+        targetValue = if (pressed && onClick != null && enabled && mode == AnimationMode.FULL) spec.motion.pressScale else 1f,
         animationSpec = motion.fastSpatial,
         label = "cardScale"
     )
     val morphedRadius by animateDpAsState(
         targetValue = when {
-            mode == AnimationMode.OFF -> if (selected) (cornerRadius + 4.dp) else cornerRadius
-            pressed && onClick != null && enabled && mode == AnimationMode.FULL -> (cornerRadius - 7.dp).coerceAtLeast(12.dp)
-            selected -> (cornerRadius + 4.dp)
-            else -> cornerRadius
+            !spec.motion.cornerMorphOnSelect -> effectiveBaseRadius
+            mode == AnimationMode.OFF -> if (selected) (effectiveBaseRadius + 4.dp) else effectiveBaseRadius
+            pressed && onClick != null && enabled && mode == AnimationMode.FULL -> (effectiveBaseRadius - 7.dp).coerceAtLeast(8.dp)
+            selected -> (effectiveBaseRadius + 4.dp)
+            else -> effectiveBaseRadius
         },
         animationSpec = motion.fastSpatialDp,
         label = "cardCornerMorph"
@@ -357,7 +354,7 @@ fun BouncyCard(
     } else Modifier
 
     val cardShape = shape ?: RoundedCornerShape(morphedRadius)
-    val spec = LocalLobbyThemeSpec.current
+    val useStyledSurface = spec.isGlass || spec.hasBorderStroke
     Surface(
         modifier = modifier
             .graphicsLayer {
@@ -365,12 +362,12 @@ fun BouncyCard(
                 scaleY = scale
             }
             .then(clickableModifier)
-            .let { if (spec.isGlass) it.lobbyGlassSurface(cardShape, spec, animatedColor) else it },
-        color = if (spec.isGlass) Color.Transparent else animatedColor,
+            .let { if (useStyledSurface) it.lobbyGlassSurface(cardShape, spec, animatedColor) else it },
+        color = if (useStyledSurface) Color.Transparent else animatedColor,
         contentColor = MaterialTheme.colorScheme.contentColorFor(animatedColor).takeOrElse { MaterialTheme.colorScheme.onSurface },
         shape = cardShape,
-        border = if (spec.isGlass) null else border,
-        tonalElevation = if (spec.isGlass) 0.dp else if (selected) 3.dp else 1.dp
+        border = if (useStyledSurface) null else border,
+        tonalElevation = if (useStyledSurface) 0.dp else if (selected) 3.dp else spec.shadows.cardElevationDp.dp
     ) {
         Column(content = content)
     }
@@ -389,7 +386,22 @@ fun ExpressiveProgressBar(
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "progressFill"
     )
-    if (spec.useCupertinoProgress && style == ProgressBarStyle.SMOOTH_PILL) {
+    if (spec.components.progressStyle == LobbyProgressStyle.FLUENT) {
+        val primary = colorOverride ?: MaterialTheme.colorScheme.primary
+        val track = MaterialTheme.colorScheme.surfaceVariant
+        val hDp = spec.dimensions.progressHeightDp.coerceIn(3f, 8f)
+        val cornerPx = spec.shapes.progressRadiusDp.coerceAtMost(4f)
+        Canvas(modifier.fillMaxWidth().height(hDp.dp)) {
+            val cr = CornerRadius(cornerPx.dp.toPx(), cornerPx.dp.toPx())
+            drawRoundRect(color = track, size = size, cornerRadius = cr)
+            val fillW = (size.width * animatedProgress).coerceIn(0f, size.width)
+            if (fillW > 1f) {
+                drawRoundRect(color = primary, size = Size(fillW, size.height), cornerRadius = cr)
+            }
+        }
+        return
+    }
+    if (spec.components.progressStyle == LobbyProgressStyle.CUPERTINO && style == ProgressBarStyle.SMOOTH_PILL) {
         val primary = colorOverride ?: MaterialTheme.colorScheme.primary
         val track = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (spec.isDark) 0.45f else 0.70f)
         Canvas(modifier.fillMaxWidth().height(8.dp)) {
@@ -709,14 +721,18 @@ fun ExpressiveNavBar(
         NavTab("settings", "Settings", "Settings", PhosphorIcons.Regular.Gear, PhosphorIcons.Fill.Gear)
     )
     val spec = LocalLobbyThemeSpec.current
-    val navShape = RoundedCornerShape(34.dp)
+    val navShape = RoundedCornerShape(spec.shapes.dockRadiusDp.dp)
+    val dockStyle = spec.components.dockStyle
+    val isTranslucentDock = spec.isGlass || spec.hasBorderStroke
+    val hPad = spec.dimensions.dockHorizontalPaddingDp.dp
+    val vPad = spec.dimensions.dockBottomPaddingDp.dp
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 28.dp)
+            .padding(horizontal = hPad, vertical = vPad)
             .let {
-                if (spec.isGlass) {
+                if (isTranslucentDock) {
                     it.lobbyGlassSurface(
                         shape = navShape,
                         spec = spec,
@@ -726,11 +742,11 @@ fun ExpressiveNavBar(
                 } else it
             },
         shape = navShape,
-        color = if (spec.isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.86f),
+        color = if (isTranslucentDock) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = spec.dockFillAlpha),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = if (spec.isGlass) 0.dp else 8.dp,
-        shadowElevation = if (spec.isGlass) 0.dp else 14.dp,
-        border = if (spec.isGlass) null else BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.24f))
+        tonalElevation = if (isTranslucentDock) 0.dp else spec.shadows.dockElevationDp.dp,
+        shadowElevation = if (spec.isGlass && spec.shadows.dockElevationDp <= 0f) 0.dp else spec.shadows.dockElevationDp.dp,
+        border = if (isTranslucentDock) null else BorderStroke(spec.borders.dockStrokeDp.dp, MaterialTheme.colorScheme.primary.copy(alpha = spec.borders.dockBorderAlpha))
     ) {
         Row(
             Modifier
@@ -751,9 +767,12 @@ fun ExpressiveNavBar(
                 val pressed by interactionSource.collectIsPressedAsState()
                 val pillColor by animateColorAsState(
                     targetValue = when {
-                        spec.isGlass && (isCenterTab || selected) ->
+                        dockStyle == LobbyDockStyle.IOS_FROSTED_BAR && (isCenterTab || selected) ->
                             MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.22f else 0.12f)
-                        spec.isGlass -> Color.Transparent
+                        dockStyle == LobbyDockStyle.IOS_FROSTED_BAR -> Color.Transparent
+                        dockStyle == LobbyDockStyle.FLUENT_DOCK && (isCenterTab || selected) ->
+                            if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                        dockStyle == LobbyDockStyle.FLUENT_DOCK -> Color.Transparent
                         isCenterTab && selected -> MaterialTheme.colorScheme.primary
                         isCenterTab -> MaterialTheme.colorScheme.primaryContainer
                         selected -> MaterialTheme.colorScheme.primary
@@ -764,8 +783,11 @@ fun ExpressiveNavBar(
                 )
                 val contentColor by animateColorAsState(
                     targetValue = when {
-                        spec.isGlass && (isCenterTab || selected) -> MaterialTheme.colorScheme.primary
-                        spec.isGlass -> MaterialTheme.colorScheme.onSurfaceVariant
+                        dockStyle == LobbyDockStyle.IOS_FROSTED_BAR && (isCenterTab || selected) -> MaterialTheme.colorScheme.primary
+                        dockStyle == LobbyDockStyle.IOS_FROSTED_BAR -> MaterialTheme.colorScheme.onSurfaceVariant
+                        dockStyle == LobbyDockStyle.FLUENT_DOCK && selected -> MaterialTheme.colorScheme.primary
+                        dockStyle == LobbyDockStyle.FLUENT_DOCK && isCenterTab -> MaterialTheme.colorScheme.onSurface
+                        dockStyle == LobbyDockStyle.FLUENT_DOCK -> MaterialTheme.colorScheme.onSurfaceVariant
                         isCenterTab && selected -> MaterialTheme.colorScheme.onPrimary
                         isCenterTab -> MaterialTheme.colorScheme.onPrimaryContainer
                         selected -> MaterialTheme.colorScheme.onPrimary
@@ -776,8 +798,8 @@ fun ExpressiveNavBar(
                 )
                 val itemScale by animateFloatAsState(
                     targetValue = when {
-                        pressed -> 0.92f
-                        isCenterTab -> 1.06f
+                        pressed -> spec.motion.pressScale
+                        dockStyle == LobbyDockStyle.EXPRESSIVE_PILL && isCenterTab -> 1.06f
                         selected -> 1.02f
                         else -> 1f
                     },
@@ -789,14 +811,17 @@ fun ExpressiveNavBar(
                     animationSpec = spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMediumLow),
                     label = "navIconScale"
                 )
+                val tabShape = RoundedCornerShape((if (isCenterTab) spec.shapes.dockCenterRadiusDp else spec.shapes.dockItemRadiusDp).dp)
+                val centerLiftDp = if (isCenterTab && dockStyle == LobbyDockStyle.EXPRESSIVE_PILL) spec.dimensions.dockCenterLiftDp else 0f
                 Surface(
-                    shape = RoundedCornerShape(if (isCenterTab) 28.dp else 24.dp),
+                    shape = tabShape,
                     color = pillColor,
                     contentColor = contentColor,
-                    shadowElevation = if (spec.isGlass) 0.dp else if (isCenterTab) 8.dp else 0.dp,
+                    shadowElevation = if (dockStyle == LobbyDockStyle.EXPRESSIVE_PILL && isCenterTab) 8.dp else 0.dp,
                     border = when {
-                        spec.isGlass && (selected || isCenterTab) -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.42f else 0.28f))
-                        !spec.isGlass && isCenterTab -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        dockStyle == LobbyDockStyle.IOS_FROSTED_BAR && (selected || isCenterTab) -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.42f else 0.28f))
+                        dockStyle == LobbyDockStyle.FLUENT_DOCK && (selected || isCenterTab) -> BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline)
+                        dockStyle == LobbyDockStyle.EXPRESSIVE_PILL && isCenterTab -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                         else -> null
                     },
                     modifier = Modifier
@@ -804,9 +829,9 @@ fun ExpressiveNavBar(
                         .graphicsLayer {
                             scaleX = itemScale
                             scaleY = itemScale
-                            if (isCenterTab && !spec.isGlass) translationY = -7.dp.toPx()
+                            if (centerLiftDp > 0f) translationY = -centerLiftDp.dp.toPx()
                         }
-                        .clip(RoundedCornerShape(if (isCenterTab) 28.dp else 24.dp))
+                        .clip(tabShape)
                         .clickable(interactionSource = interactionSource, indication = null) {
                             feedback.selection()
                             onSelect(tab.id)

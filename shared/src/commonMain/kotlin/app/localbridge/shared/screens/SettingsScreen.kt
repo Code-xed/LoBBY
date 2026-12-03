@@ -17,19 +17,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,10 +65,13 @@ import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.brand.LobbyBrandStudioContent
 import app.localbridge.shared.brand.LobbyLauncherIcon
 import app.localbridge.shared.brand.LobbyLogoAndIconSwitcherSection
+import app.localbridge.shared.components.LobbyDialog
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
+import app.localbridge.shared.components.LobbySheet
+import app.localbridge.shared.components.LobbyTextField
 import app.localbridge.shared.components.QuickToggleTile
 import app.localbridge.shared.components.SettingsCategoryPage
 import app.localbridge.shared.components.SettingsHubTile
@@ -81,11 +80,16 @@ import app.localbridge.shared.components.SettingsRow
 import app.localbridge.shared.components.SettingsSelectable
 import app.localbridge.shared.components.SettingsSlider
 import app.localbridge.shared.components.SettingsToggle
+import app.localbridge.shared.components.SheetHeader
 import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.LobbyDesignFamily
+import app.localbridge.shared.design.LobbyThemeDefinition
 import app.localbridge.shared.design.LobbyThemePack
+import app.localbridge.shared.design.LobbyThemeRegistry
 import app.localbridge.shared.design.MotionOptions
 import app.localbridge.shared.design.ThemeMode
 import app.localbridge.shared.design.lobbyReveal
+import app.localbridge.shared.design.tokens.ThemeTokenImporter
 import app.localbridge.shared.feedback.FeedbackSettings
 import app.localbridge.shared.feedback.HapticCapability
 import app.localbridge.shared.feedback.HapticEvent
@@ -210,6 +214,17 @@ fun SettingsScreen(
     onToggleWebdav: (Boolean) -> Unit = {},
     themePack: LobbyThemePack = LobbyThemePack.OBSIDIAN,
     onSelectThemePack: (LobbyThemePack) -> Unit = {},
+    availableThemes: List<LobbyThemeDefinition> = LobbyThemeRegistry.builtInThemes,
+    activeThemeId: String = themePack.id,
+    onSelectTheme: (LobbyThemeDefinition) -> Unit = { def ->
+        onSelectThemePack(if (def.family == LobbyDesignFamily.APPLE_GLASS) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN)
+    },
+    onImportCustomTheme: (LobbyThemeDefinition) -> Unit = {},
+    onDeleteCustomTheme: (String) -> Unit = {},
+    onCopyThemeJson: (String) -> Unit = {},
+    onPickThemeFile: () -> Unit = {},
+    pendingThemeImportText: String? = null,
+    onConsumePendingThemeImportText: () -> Unit = {},
     brandConfig: LobbyBrandConfig = LobbyBrandConfig(),
     onUpdateBrandConfig: (LobbyBrandConfig) -> Unit = {},
     customLogoBitmap: ImageBitmap? = null,
@@ -285,11 +300,15 @@ fun SettingsScreen(
                 val accent: Color,
                 val badge: String? = null
             )
+            val activeTheme = LobbyThemeRegistry.resolveDefinition(
+                activeThemeId,
+                availableThemes.filter { it.sourceFormat != "builtin" }
+            )
             val hubTiles = listOf(
                 HubTileSpec(
                     id = "appearance",
                     title = "Appearance",
-                    subtitle = "${themeMode.title} · ${radarStyle.title}",
+                    subtitle = "${activeTheme.name} · ${themeMode.title}",
                     icon = PhosphorIcons.Bold.Image,
                     accent = Color(0xFF5B7CFA)
                 ),
@@ -401,37 +420,99 @@ fun SettingsScreen(
 
         "appearance" -> {
             var showCircuitCustomizer by remember { mutableStateOf(false) }
+            var showThemeImportSheet by remember { mutableStateOf(false) }
+            var importThemeName by remember { mutableStateOf("") }
+            var importThemeRaw by remember { mutableStateOf("") }
+            var importBaseFamily by remember { mutableStateOf(LobbyDesignFamily.MATERIAL_3) }
+            var importError by remember { mutableStateOf<String?>(null) }
+            var copiedThemeJson by remember { mutableStateOf(false) }
+
+            LaunchedEffect(pendingThemeImportText) {
+                if (!pendingThemeImportText.isNullOrBlank()) {
+                    importThemeRaw = pendingThemeImportText
+                    importError = null
+                    showThemeImportSheet = true
+                    onConsumePendingThemeImportText()
+                }
+            }
+
+            val customThemesOnly = availableThemes.filter { it.sourceFormat != "builtin" }
+            val activeTheme = LobbyThemeRegistry.resolveDefinition(activeThemeId, customThemesOnly)
+
             SettingsCategoryPage(
                 title = "Appearance",
-                subtitle = "Theme mode, Material You colors, radar style, and progress bar.",
+                subtitle = "Design system themes, W3C / TailwindThemeMaker imports, radar style & progress bar.",
                 eyebrow = "VISUALS",
                 icon = PhosphorIcons.Bold.Image,
                 accent = Color(0xFF5B7CFA),
                 onBack = { onSelectCategory(null) },
-                footerTip = "Dynamic color changes accent tones on Android 12+."
+                footerTip = "Themes control shapes, borders, surfaces, typography, motion, and component behavior across every screen."
             ) {
-                LobbySection(title = "Theme & palette", accent = Color(0xFF5B7CFA)) {
+                LobbySection(title = "Theme & design system", accent = Color(0xFF5B7CFA)) {
                     LobbyGroupItem(index = 0, count = 3) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Theme pack", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Theme preset", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                            availableThemes.chunked(2).forEach { rowThemes ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowThemes.forEach { def ->
+                                        LobbyFilterChip(
+                                            selected = activeTheme.id == def.id,
+                                            onClick = {
+                                                copiedThemeJson = false
+                                                onSelectTheme(def)
+                                            },
+                                            label = def.name,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (rowThemes.size == 1) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                            Text(
+                                "${activeTheme.subtitle} · ${activeTheme.family.title}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                LobbyThemePack.values().forEach { pack ->
-                                    LobbyFilterChip(
-                                        selected = themePack == pack,
-                                        onClick = { onSelectThemePack(pack) },
-                                        label = pack.title,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                OutlinedButton(
+                                    onClick = {
+                                        importError = null
+                                        showThemeImportSheet = true
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text("Import W3C / CSS", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onCopyThemeJson(ThemeTokenImporter.exportToW3cJson(activeTheme))
+                                        copiedThemeJson = true
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text(if (copiedThemeJson) "Copied JSON ✓" else "Export W3C JSON", maxLines = 1)
                                 }
                             }
-                            Text(
-                                themePack.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (activeTheme.sourceFormat != "builtin") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    TextButton(onClick = { onDeleteCustomTheme(activeTheme.id) }) {
+                                        Text("Remove \"${activeTheme.name}\"", color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
                         }
                     }
                     LobbyGroupItem(index = 1, count = 3) {
@@ -583,6 +664,85 @@ fun SettingsScreen(
                             onClick = { onSelectCategory("brand_studio") }
                         )
                     }
+                }
+            }
+            if (showThemeImportSheet) {
+                LobbySheet(onDismissRequest = { showThemeImportSheet = false }) {
+                    SheetHeader(
+                        title = "Import custom theme",
+                        icon = PhosphorIcons.Bold.Image,
+                        subtitle = "Supports TailwindThemeMaker (:root / .dark CSS or JSON) and W3C Design Tokens JSON."
+                    )
+                    LobbyTextField(
+                        value = importThemeName,
+                        onValueChange = { importThemeName = it.take(40) },
+                        label = { Text("Theme name (optional)") },
+                        placeholder = { Text("e.g. Tokyo Night Glass") },
+                        singleLine = true
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Base component family", style = MaterialTheme.typography.labelLarge)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                LobbyDesignFamily.MATERIAL_3,
+                                LobbyDesignFamily.APPLE_GLASS,
+                                LobbyDesignFamily.FLUENT_UI
+                            ).forEach { fam ->
+                                LobbyFilterChip(
+                                    selected = importBaseFamily == fam,
+                                    onClick = { importBaseFamily = fam },
+                                    label = fam.title,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                    LobbyTextField(
+                        value = importThemeRaw,
+                        onValueChange = {
+                            importThemeRaw = it
+                            importError = null
+                        },
+                        label = { Text("TailwindThemeMaker CSS/JSON or W3C JSON") },
+                        placeholder = { Text(":root { --primary: oklch(...); --radius: 0.75rem; }") },
+                        singleLine = false,
+                        minLines = 4,
+                        maxLines = 8,
+                        isError = importError != null
+                    )
+                    importError?.let { err ->
+                        Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(
+                        onClick = onPickThemeFile,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Load .json or .css file from storage")
+                    }
+                    LobbyPrimaryButton(
+                        text = "Import & Apply Theme",
+                        onClick = {
+                            when (
+                                val res = ThemeTokenImporter.importTheme(
+                                    rawInput = importThemeRaw,
+                                    preferredName = importThemeName,
+                                    baseFamily = importBaseFamily
+                                )
+                            ) {
+                                is ThemeTokenImporter.ImportResult.Success -> {
+                                    onImportCustomTheme(res.theme)
+                                    importThemeName = ""
+                                    importThemeRaw = ""
+                                    importError = null
+                                    showThemeImportSheet = false
+                                }
+                                is ThemeTokenImporter.ImportResult.Failure -> {
+                                    importError = res.reason
+                                }
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -926,15 +1086,14 @@ fun SettingsScreen(
                     }
                     LobbyGroupItem(index = folderCount - 1, count = folderCount) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(
+                            LobbyTextField(
                                 value = sharePath,
                                 onValueChange = onSharePathChange,
                                 enabled = !running,
                                 singleLine = true,
                                 label = { Text("Share URL path") },
                                 supportingText = { Text("Example: /files") },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp)
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -1389,7 +1548,7 @@ fun SettingsScreen(
                 }
             }
             if (confirmResetDialog) {
-                AlertDialog(
+                LobbyDialog(
                     onDismissRequest = { confirmResetDialog = false },
                     title = { Text("Reset appearance & feedback?") },
                     text = { Text("Resets theme, progress style, sounds, haptics, and motion toggles to defaults. Your Circuit Flash customizer, paired devices, transfer tuning, and folders will be kept.") },

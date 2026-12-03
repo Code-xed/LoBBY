@@ -31,18 +31,20 @@ import kotlinx.coroutines.launch
  * honoring [LocalAnimationMode] and [LocalLobbyMotion].
  */
 fun Modifier.lobbyPressable(
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape? = null,
     enabled: Boolean = true,
     onClick: () -> Unit
 ): Modifier = composed {
     val mode = LocalAnimationMode.current
     val motion = LocalLobbyMotion.current
+    val spec = LocalLobbyThemeSpec.current
     val feedback = LocalFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val effectiveShape = shape ?: RoundedCornerShape(spec.shapes.cardRadiusDp.dp)
 
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled && mode == AnimationMode.FULL) 0.96f else 1f,
+        targetValue = if (pressed && enabled && mode == AnimationMode.FULL) spec.motion.pressScale else 1f,
         animationSpec = motion.fastSpatial,
         label = "lobbyPressScale"
     )
@@ -52,7 +54,7 @@ fun Modifier.lobbyPressable(
             scaleX = scale
             scaleY = scale
         }
-        .clip(shape)
+        .clip(effectiveShape)
         .clickable(
             interactionSource = interactionSource,
             indication = LocalIndication.current,

@@ -26,8 +26,8 @@ import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.design.lobbyPressable
 
 /**
- * Orion-inspired grouped section container: optional tinted title above a `28.dp`-clipped
- * column with `2.dp` gaps between [LobbyGroupItem] rows.
+ * Grouped section container whose outer corner radius, item gap, surface fill/blur,
+ * and border stroke come strictly from [LocalLobbyThemeSpec].
  */
 @Composable
 fun LobbySection(
@@ -37,7 +37,7 @@ fun LobbySection(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val spec = LocalLobbyThemeSpec.current
-    val sectionShape = RoundedCornerShape(if (spec.isGlass) 22.dp else 28.dp)
+    val sectionShape = RoundedCornerShape(spec.shapes.cardRadiusDp.dp)
     val baseBg = MaterialTheme.colorScheme.surfaceContainer
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!title.isNullOrBlank()) {
@@ -53,16 +53,20 @@ fun LobbySection(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(sectionShape)
-                .let { if (spec.isGlass) it.lobbyGlassSurface(sectionShape, spec, baseBg) else it },
-            verticalArrangement = Arrangement.spacedBy(if (spec.isGlass) 1.dp else 2.dp),
+                .let {
+                    if (spec.isGlass || spec.hasBorderStroke) {
+                        it.lobbyGlassSurface(sectionShape, spec, baseBg)
+                    } else it
+                },
+            verticalArrangement = Arrangement.spacedBy(spec.surfaces.itemSpacingDp.dp),
             content = content
         )
     }
 }
 
 /**
- * Segmented grouped list item using `20.dp` outer / `4.dp` inner corners,
- * morphing both ends to `20.dp` with `secondaryContainer` when [selected].
+ * Segmented grouped list item whose outer/inner corner radii, corner morphing,
+ * elevation, and container fill adapt cleanly to the active theme definition.
  */
 @Composable
 fun LobbyGroupItem(
@@ -79,14 +83,17 @@ fun LobbyGroupItem(
     val spec = LocalLobbyThemeSpec.current
     val isFirst = index == 0
     val isLast = index == count - 1
+    val outer = spec.shapes.groupOuterRadiusDp.dp
+    val inner = spec.shapes.groupInnerRadiusDp.dp
+    val morph = spec.motion.cornerMorphOnSelect
 
     val topRadius by animateDpAsState(
-        targetValue = if (isFirst || selected) 20.dp else 4.dp,
+        targetValue = if (isFirst || (selected && morph)) outer else inner,
         animationSpec = motion.fastSpatialDp,
         label = "groupTopRadius"
     )
     val bottomRadius by animateDpAsState(
-        targetValue = if (isLast || selected) 20.dp else 4.dp,
+        targetValue = if (isLast || (selected && morph)) outer else inner,
         animationSpec = motion.fastSpatialDp,
         label = "groupBottomRadius"
     )
@@ -116,7 +123,8 @@ fun LobbyGroupItem(
     Surface(
         modifier = interactiveModifier,
         shape = shape,
-        color = if (spec.isGlass) {
+        shadowElevation = if (spec.isGlass || spec.hasBorderStroke) 0.dp else spec.shadows.cardElevationDp.dp,
+        color = if (spec.isGlass || spec.hasBorderStroke) {
             if (selected) bg.copy(alpha = 0.72f) else Color.Transparent
         } else {
             bg

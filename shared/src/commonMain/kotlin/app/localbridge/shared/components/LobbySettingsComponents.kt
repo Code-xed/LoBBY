@@ -9,8 +9,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -64,8 +66,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.SectionLabel
 import app.localbridge.shared.design.AnimationMode
-import app.localbridge.shared.design.LocalAnimationMode
+import app.localbridge.shared.design.LobbyChipStyle
+import app.localbridge.shared.design.LobbySliderStyle
 import app.localbridge.shared.design.LobbySwitchStyle
+import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.LocalLobbyMotion
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyGlassSurface
@@ -92,11 +96,18 @@ fun TonalIconChip(
     sizeDp: Int = 44,
     modifier: Modifier = Modifier
 ) {
-    val pair = tonal(accent, isDarkSurface())
+    val pair = tonal(
+        accent = accent,
+        dark = isDarkSurface(),
+        surfaceBase = MaterialTheme.colorScheme.surfaceContainer,
+        onSurfaceBase = MaterialTheme.colorScheme.onSurface
+    )
+    val spec = LocalLobbyThemeSpec.current
+    val cornerFactor = (spec.shapes.smallDp / 14f).coerceIn(0.35f, 1.15f)
     Box(
         modifier = modifier
             .size(sizeDp.dp)
-            .clip(RoundedCornerShape((sizeDp * 0.34f).dp))
+            .clip(RoundedCornerShape((sizeDp * 0.34f * cornerFactor).dp))
             .background(pair.container),
         contentAlignment = Alignment.Center
     ) {
@@ -201,55 +212,100 @@ fun LobbySwitch(
     modifier: Modifier = Modifier
 ) {
     val spec = LocalLobbyThemeSpec.current
-    if (spec.switchStyle == LobbySwitchStyle.MATERIAL) {
-        Switch(
-            checked = checked,
-            enabled = enabled,
-            onCheckedChange = onCheckedChange,
-            modifier = modifier,
-            thumbContent = {
-                Icon(
-                    imageVector = if (checked) PhosphorIcons.Bold.Check else PhosphorIcons.Bold.X,
-                    contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+    val motion = LocalLobbyMotion.current
+    when (spec.components.switchStyle) {
+        LobbySwitchStyle.MATERIAL -> {
+            Switch(
+                checked = checked,
+                enabled = enabled,
+                onCheckedChange = onCheckedChange,
+                modifier = modifier,
+                thumbContent = {
+                    Icon(
+                        imageVector = if (checked) PhosphorIcons.Bold.Check else PhosphorIcons.Bold.X,
+                        contentDescription = null,
+                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                    )
+                }
+            )
+        }
+        LobbySwitchStyle.CUPERTINO -> {
+            val onTrack = MaterialTheme.colorScheme.tertiary
+            val offTrack = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (spec.isDark) 0.28f else 0.24f)
+            val trackColor by animateColorAsState(
+                targetValue = if (checked) onTrack else offTrack,
+                animationSpec = motion.fastEffects,
+                label = "iosSwitchTrack"
+            )
+            val thumbOffset by animateDpAsState(
+                targetValue = if (checked) 20.dp else 0.dp,
+                animationSpec = motion.fastSpatialDp,
+                label = "iosSwitchThumb"
+            )
+            Box(
+                modifier = modifier
+                    .size(width = 51.dp, height = 31.dp)
+                    .clip(CircleShape)
+                    .background(trackColor.copy(alpha = if (enabled) 1f else 0.45f))
+                    .clickable(
+                        enabled = enabled,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onCheckedChange(!checked) }
+                    .padding(2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = thumbOffset)
+                        .size(27.dp)
+                        .clip(CircleShape)
+                        .background(Color.White)
                 )
             }
-        )
-        return
-    }
-
-    val motion = LocalLobbyMotion.current
-    val onTrack = if (spec.isDark) Color(0xFF30D158) else Color(0xFF34C759)
-    val offTrack = if (spec.isDark) Color.White.copy(alpha = 0.22f) else Color(0xFF787880).copy(alpha = 0.24f)
-    val trackColor by animateColorAsState(
-        targetValue = if (checked) onTrack else offTrack,
-        animationSpec = motion.fastEffects.let { tween(180) },
-        label = "iosSwitchTrack"
-    )
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 20.dp else 0.dp,
-        animationSpec = motion.fastSpatialDp,
-        label = "iosSwitchThumb"
-    )
-    Box(
-        modifier = modifier
-            .size(width = 51.dp, height = 31.dp)
-            .clip(CircleShape)
-            .background(trackColor.copy(alpha = if (enabled) 1f else 0.45f))
-            .clickable(
-                enabled = enabled,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onCheckedChange(!checked) }
-            .padding(2.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .offset(x = thumbOffset)
-                .size(27.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-        )
+        }
+        LobbySwitchStyle.FLUENT -> {
+            val trackW = spec.dimensions.switchWidthDp.dp
+            val trackH = spec.dimensions.switchHeightDp.dp
+            val thumbSize = (spec.dimensions.switchHeightDp - 10f).coerceAtLeast(12f).dp
+            val travel = (spec.dimensions.switchWidthDp - spec.dimensions.switchHeightDp).coerceAtLeast(14f).dp
+            val trackBg by animateColorAsState(
+                targetValue = if (checked) MaterialTheme.colorScheme.primary else Color.Transparent,
+                animationSpec = motion.fastEffects,
+                label = "fluentSwitchTrack"
+            )
+            val borderColor by animateColorAsState(
+                targetValue = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                animationSpec = motion.fastEffects,
+                label = "fluentSwitchBorder"
+            )
+            val thumbOffset by animateDpAsState(
+                targetValue = if (checked) travel else 0.dp,
+                animationSpec = motion.fastSpatialDp,
+                label = "fluentSwitchThumb"
+            )
+            Box(
+                modifier = modifier
+                    .size(width = trackW, height = trackH)
+                    .clip(CircleShape)
+                    .background(trackBg.copy(alpha = if (enabled) 1f else 0.45f))
+                    .border(1.25.dp, borderColor.copy(alpha = if (enabled) 1f else 0.45f), CircleShape)
+                    .clickable(
+                        enabled = enabled,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onCheckedChange(!checked) }
+                    .padding(horizontal = 5.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = thumbOffset)
+                        .size(thumbSize)
+                        .clip(CircleShape)
+                        .background(if (checked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                )
+            }
+        }
     }
 }
 
@@ -261,36 +317,64 @@ fun LobbyFilterChip(
     modifier: Modifier = Modifier
 ) {
     val spec = LocalLobbyThemeSpec.current
-    if (!spec.isGlass) {
-        FilterChip(
-            selected = selected,
-            onClick = onClick,
-            label = { Text(label) },
-            modifier = modifier
-        )
-        return
-    }
-    val shape = RoundedCornerShape(14.dp)
-    val baseBg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-    Surface(
-        modifier = modifier
-            .lobbyPressable(shape = shape, onClick = onClick)
-            .lobbyGlassSurface(shape, spec, baseBg, fillAlpha = if (selected) spec.elevatedFillAlpha else spec.cardFillAlpha),
-        shape = shape,
-        color = Color.Transparent,
-        contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+    val shape = RoundedCornerShape(spec.shapes.chipRadiusDp.dp)
+    when (spec.components.chipStyle) {
+        LobbyChipStyle.TONAL_PILL -> {
+            FilterChip(
+                selected = selected,
+                onClick = onClick,
+                shape = shape,
+                label = { Text(label) },
+                modifier = modifier
             )
+        }
+        LobbyChipStyle.FROSTED_GLASS -> {
+            val baseBg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+            Surface(
+                modifier = modifier
+                    .lobbyPressable(shape = shape, onClick = onClick)
+                    .lobbyGlassSurface(shape, spec, baseBg, fillAlpha = if (selected) spec.elevatedFillAlpha else spec.cardFillAlpha),
+                shape = shape,
+                color = Color.Transparent,
+                contentColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+        LobbyChipStyle.FLUENT_OUTLINE -> {
+            val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
+            val stroke = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+            Surface(
+                modifier = modifier.lobbyPressable(shape = shape, onClick = onClick),
+                shape = shape,
+                color = bg,
+                border = BorderStroke(if (selected) 1.5.dp else 1.dp, stroke),
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
@@ -305,8 +389,10 @@ fun SettingsSelectable(
 ) {
     val motion = LocalLobbyMotion.current
     val spec = LocalLobbyThemeSpec.current
+    val baseR = spec.shapes.groupOuterRadiusDp
+    val selectedR = if (spec.motion.cornerMorphOnSelect) (baseR + 8f).coerceAtMost(28f) else baseR
     val radius by animateDpAsState(
-        targetValue = if (spec.isGlass) 16.dp else if (selected) 28.dp else 16.dp,
+        targetValue = if (selected) selectedR.dp else baseR.dp,
         animationSpec = motion.fastSpatialDp,
         label = "selectableRadius"
     )
@@ -320,9 +406,13 @@ fun SettingsSelectable(
         modifier = modifier
             .fillMaxWidth()
             .lobbyPressable(shape = shape, onClick = onClick)
-            .let { if (spec.isGlass) it.lobbyGlassSurface(shape, spec, bg, fillAlpha = if (selected) spec.elevatedFillAlpha else spec.cardFillAlpha) else it },
+            .let {
+                if (spec.isGlass || spec.hasBorderStroke) {
+                    it.lobbyGlassSurface(shape, spec, bg, fillAlpha = if (selected) spec.elevatedFillAlpha else spec.cardFillAlpha)
+                } else it
+            },
         shape = shape,
-        color = if (spec.isGlass) Color.Transparent else bg,
+        color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else bg,
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
     ) {
         Row(
@@ -355,6 +445,47 @@ fun SettingsSelectable(
     }
 }
 
+/** Theme-independent slider reading colors and track style from [LocalLobbyThemeSpec]. */
+@Composable
+fun LobbySlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+    onValueChangeFinished: (() -> Unit)? = null,
+    accentOverride: Color? = null,
+    modifier: Modifier = Modifier
+) {
+    val spec = LocalLobbyThemeSpec.current
+    val activeColor = accentOverride ?: MaterialTheme.colorScheme.primary
+    val colors = when (spec.components.sliderStyle) {
+        LobbySliderStyle.CUPERTINO -> SliderDefaults.colors(
+            thumbColor = Color.White,
+            activeTrackColor = activeColor,
+            inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        )
+        LobbySliderStyle.FLUENT -> SliderDefaults.colors(
+            thumbColor = activeColor,
+            activeTrackColor = activeColor,
+            inactiveTrackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)
+        )
+        LobbySliderStyle.MATERIAL -> SliderDefaults.colors(
+            thumbColor = activeColor,
+            activeTrackColor = activeColor,
+            inactiveTrackColor = activeColor.copy(alpha = 0.24f)
+        )
+    }
+    Slider(
+        value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        steps = steps,
+        onValueChangeFinished = onValueChangeFinished,
+        colors = colors,
+        modifier = modifier
+    )
+}
+
 @Composable
 fun SettingsSlider(
     title: String,
@@ -376,22 +507,12 @@ fun SettingsSlider(
             Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             Text(valueLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
-        val spec = LocalLobbyThemeSpec.current
-        Slider(
+        LobbySlider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
             steps = steps,
-            onValueChangeFinished = onValueChangeFinished,
-            colors = if (spec.isGlass) {
-                SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                )
-            } else {
-                SliderDefaults.colors()
-            }
+            onValueChangeFinished = onValueChangeFinished
         )
     }
 }
@@ -406,15 +527,24 @@ fun SettingsInfoCard(
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val pair = tonal(accent, isDarkSurface())
+    val pair = tonal(
+        accent = accent,
+        dark = isDarkSurface(),
+        surfaceBase = MaterialTheme.colorScheme.surfaceContainer,
+        onSurfaceBase = MaterialTheme.colorScheme.onSurface
+    )
     val spec = LocalLobbyThemeSpec.current
-    val infoShape = RoundedCornerShape(if (spec.isGlass) 18.dp else 20.dp)
+    val infoShape = RoundedCornerShape(spec.shapes.cardRadiusDp.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .let { if (spec.isGlass) it.lobbyGlassSurface(infoShape, spec, pair.container, fillAlpha = spec.elevatedFillAlpha) else it },
+            .let {
+                if (spec.isGlass || spec.hasBorderStroke) {
+                    it.lobbyGlassSurface(infoShape, spec, pair.container, fillAlpha = spec.elevatedFillAlpha)
+                } else it
+            },
         shape = infoShape,
-        color = if (spec.isGlass) Color.Transparent else pair.container,
+        color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else pair.container,
         contentColor = pair.content
     ) {
         Row(
@@ -446,8 +576,10 @@ fun QuickToggleTile(
 ) {
     val mode = LocalAnimationMode.current
     val motion = LocalLobbyMotion.current
+    val spec = LocalLobbyThemeSpec.current
+    val baseTileR = spec.shapes.groupOuterRadiusDp
     val radius by animateDpAsState(
-        targetValue = if (checked) 36.dp else 20.dp,
+        targetValue = if (checked && spec.motion.cornerMorphOnSelect) (baseTileR + 14f).coerceAtMost(36f).dp else baseTileR.dp,
         animationSpec = motion.fastSpatialDp,
         label = "tileRadius"
     )
@@ -470,9 +602,12 @@ fun QuickToggleTile(
     Surface(
         modifier = modifier
             .height(76.dp)
-            .lobbyPressable(shape = shape, onClick = onClick),
+            .lobbyPressable(shape = shape, onClick = onClick)
+            .let {
+                if (spec.isGlass || spec.hasBorderStroke) it.lobbyGlassSurface(shape, spec, bg, fillAlpha = if (checked) 0.90f else spec.cardFillAlpha) else it
+            },
         shape = shape,
-        color = bg
+        color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else bg
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -500,7 +635,12 @@ fun SettingsHubTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val pair = tonal(accent, isDarkSurface())
+    val pair = tonal(
+        accent = accent,
+        dark = isDarkSurface(),
+        surfaceBase = MaterialTheme.colorScheme.surfaceContainer,
+        onSurfaceBase = MaterialTheme.colorScheme.onSurface
+    )
     val mode = LocalAnimationMode.current
     val rotation = if (mode == AnimationMode.FULL) {
         val inf = rememberInfiniteTransition(label = "hubShape")
@@ -512,15 +652,15 @@ fun SettingsHubTile(
         ).value
     } else 0f
 
-    val shape = RoundedCornerShape(24.dp)
     val spec = LocalLobbyThemeSpec.current
+    val shape = RoundedCornerShape(spec.shapes.cardRadiusDp.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .lobbyPressable(shape = shape, onClick = onClick)
-            .let { if (spec.isGlass) it.lobbyGlassSurface(shape, spec, pair.container) else it },
+            .let { if (spec.isGlass || spec.hasBorderStroke) it.lobbyGlassSurface(shape, spec, pair.container) else it },
         shape = shape,
-        color = if (spec.isGlass) Color.Transparent else pair.container,
+        color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else pair.container,
         contentColor = pair.content
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -596,7 +736,13 @@ fun SettingsCategoryPage(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val pair = tonal(accent, isDarkSurface())
+    val pair = tonal(
+        accent = accent,
+        dark = isDarkSurface(),
+        surfaceBase = MaterialTheme.colorScheme.surfaceContainer,
+        onSurfaceBase = MaterialTheme.colorScheme.onSurface
+    )
+    val spec = LocalLobbyThemeSpec.current
     val mode = LocalAnimationMode.current
     val slowSpin = if (mode == AnimationMode.FULL) {
         val inf = rememberInfiniteTransition(label = "catHero")
@@ -616,7 +762,7 @@ fun SettingsCategoryPage(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
+                .clip(RoundedCornerShape(spec.shapes.cardRadiusDp.dp))
                 .background(Brush.verticalGradient(listOf(pair.container.copy(alpha = 0.72f), MaterialTheme.colorScheme.surface)))
                 .padding(horizontal = 16.dp, vertical = 18.dp)
         ) {

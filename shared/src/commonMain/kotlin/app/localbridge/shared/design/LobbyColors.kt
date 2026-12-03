@@ -75,16 +75,22 @@ val ObsidianLightColors: ColorScheme = lightColorScheme(
 )
 
 /**
- * Derives an accessible tonal container and content pair from an arbitrary accent color.
+ * Derives an accessible tonal container and content pair from an arbitrary accent color,
+ * blending with the active surface base when provided.
  */
-fun tonal(accent: Color, dark: Boolean): TonalPair = if (dark) {
+fun tonal(
+    accent: Color,
+    dark: Boolean,
+    surfaceBase: Color = if (dark) Color(0xFF191F2C) else Color.White,
+    onSurfaceBase: Color = if (dark) Color.White else Color(0xFF111520)
+): TonalPair = if (dark) {
     TonalPair(
-        container = lerp(Color(0xFF191F2C), accent, 0.24f),
-        content = lerp(accent, Color.White, 0.68f)
+        container = lerp(surfaceBase, accent, 0.24f),
+        content = lerp(accent, onSurfaceBase, 0.68f)
     )
 } else {
     TonalPair(
-        container = lerp(Color.White, accent, 0.16f),
-        content = lerp(accent, Color(0xFF111520), 0.42f)
+        container = lerp(surfaceBase, accent, 0.16f),
+        content = lerp(accent, onSurfaceBase, 0.42f)
     )
 }

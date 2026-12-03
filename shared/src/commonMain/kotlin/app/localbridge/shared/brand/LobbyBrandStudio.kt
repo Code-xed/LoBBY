@@ -26,11 +26,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import app.localbridge.shared.components.LobbySlider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -840,15 +839,11 @@ private fun RgbChannelSlider(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(42.dp)
         )
-        Slider(
+        LobbySlider(
             value = value.toFloat(),
             onValueChange = { onChange(it.roundToInt().coerceIn(0, 255)) },
             valueRange = 0f..255f,
-            colors = SliderDefaults.colors(
-                thumbColor = accent,
-                activeTrackColor = accent,
-                inactiveTrackColor = accent.copy(alpha = 0.24f)
-            ),
+            accentOverride = accent,
             modifier = Modifier.weight(1f)
         )
         Text(

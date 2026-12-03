@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -47,17 +48,21 @@ fun LobbySheet(
     }
 
     val spec = LocalLobbyThemeSpec.current
-    val sheetBg = if (spec.isGlass) {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = spec.sheetFillAlpha)
+    val sheetBg = if (spec.surfaces.translucentSurfaces) {
+        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = spec.surfaces.sheetFillAlpha)
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
+    val topRadius = spec.shapes.sheetTopRadiusDp.dp
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = topRadius, topEnd = topRadius),
         containerColor = sheetBg,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        scrimColor = Color.Black.copy(alpha = spec.surfaces.scrimAlpha),
+        tonalElevation = spec.shadows.sheetElevationDp.dp,
         sheetMaxWidth = 640.dp,
         modifier = modifier
     ) {

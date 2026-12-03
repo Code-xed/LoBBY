@@ -104,6 +104,47 @@ data class LobbyMotion(
             AnimationMode.REDUCED -> Reduced
             AnimationMode.OFF -> Off
         }
+
+        /** Builds role-based [LobbyMotion] animation specs dynamically from theme motion tokens. */
+        fun forDefinition(definition: LobbyThemeDefinition, mode: AnimationMode): LobbyMotion = when (mode) {
+            AnimationMode.REDUCED -> Reduced
+            AnimationMode.OFF -> Off
+            AnimationMode.FULL -> {
+                val m = definition.motion
+                val damping = m.spatialDamping.coerceIn(0.4f, 1.2f)
+                val fastEff: FiniteAnimationSpec<Float> = if (m.useTweenEffects) {
+                    tween(durationMillis = (m.effectDurationMs * 0.7f).toInt().coerceIn(60, 400))
+                } else {
+                    spring(dampingRatio = 1.0f, stiffness = 3800f)
+                }
+                val defaultEff: FiniteAnimationSpec<Float> = if (m.useTweenEffects) {
+                    tween(durationMillis = m.effectDurationMs.coerceIn(80, 600))
+                } else {
+                    spring(dampingRatio = 1.0f, stiffness = 1600f)
+                }
+                val slowEff: FiniteAnimationSpec<Float> = if (m.useTweenEffects) {
+                    tween(durationMillis = (m.effectDurationMs * 1.45f).toInt().coerceIn(120, 800))
+                } else {
+                    spring(dampingRatio = 1.0f, stiffness = 800f)
+                }
+                val colorEff: FiniteAnimationSpec<Color> = if (m.useTweenEffects) {
+                    tween(durationMillis = m.effectDurationMs.coerceIn(80, 500))
+                } else {
+                    spring(dampingRatio = 1.0f, stiffness = 1600f)
+                }
+                LobbyMotion(
+                    fastSpatial = spring(dampingRatio = damping, stiffness = m.fastSpatialStiffness.coerceIn(200f, 1600f)),
+                    defaultSpatial = spring(dampingRatio = damping, stiffness = m.spatialStiffness.coerceIn(150f, 1200f)),
+                    slowSpatial = spring(dampingRatio = damping, stiffness = m.slowSpatialStiffness.coerceIn(100f, 800f)),
+                    fastSpatialDp = spring(dampingRatio = damping, stiffness = m.fastSpatialStiffness.coerceIn(200f, 1600f)),
+                    defaultSpatialDp = spring(dampingRatio = damping, stiffness = m.spatialStiffness.coerceIn(150f, 1200f)),
+                    fastEffects = fastEff,
+                    defaultEffects = defaultEff,
+                    slowEffects = slowEff,
+                    defaultEffectsColor = colorEff
+                )
+            }
+        }
     }
 }
 

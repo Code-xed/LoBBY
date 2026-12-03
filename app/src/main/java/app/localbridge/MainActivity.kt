@@ -55,7 +55,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import app.localbridge.shared.*
 import app.localbridge.shared.brand.*
+import app.localbridge.shared.components.*
 import app.localbridge.shared.design.*
+import app.localbridge.shared.design.presets.LobbyBuiltInThemes
+import app.localbridge.shared.design.tokens.ThemeTokenImporter
 import app.localbridge.shared.feedback.*
 import app.localbridge.shared.history.*
 import app.localbridge.shared.home.CircuitFlashSettings
@@ -165,6 +168,17 @@ class MainActivity : ComponentActivity() {
                 val saved = prefs.getString("theme_pack", LobbyThemePack.OBSIDIAN.name)
                 mutableStateOf(LobbyThemePack.values().firstOrNull { it.name == saved } ?: LobbyThemePack.OBSIDIAN)
             }
+            var customThemes by remember {
+                mutableStateOf(ThemeTokenImporter.deserializeCustomThemes(prefs.getString("custom_themes", null)))
+            }
+            var activeThemeId by remember {
+                val savedId = prefs.getString("theme_id", null) ?: prefs.getString("theme_pack", null)
+                mutableStateOf(LobbyBuiltInThemes.migrateLegacyId(savedId))
+            }
+            val activeTheme = remember(activeThemeId, customThemes) {
+                LobbyThemeRegistry.resolveDefinition(activeThemeId, customThemes)
+            }
+            var pendingThemeImportText by remember { mutableStateOf<String?>(null) }
             var dynamicColor by remember {
                 mutableStateOf(prefs.getBoolean("dynamic_color", false))
             }
@@ -250,6 +264,7 @@ class MainActivity : ComponentActivity() {
             LobbyExpressiveTheme(
                 themeMode = themeMode,
                 themePack = themePack,
+                themeDefinition = activeTheme,
                 dynamicColor = dynamicColor,
                 animationMode = animationMode,
                 motionOptions = motionOptions,
@@ -574,6 +589,18 @@ class MainActivity : ComponentActivity() {
                             status = "Custom logo applied"
                         } else {
                             status = "Could not load selected image"
+                        }
+                    }
+                }
+                val themeFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) {
+                        val raw = runCatching {
+                            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        }.getOrNull()
+                        if (!raw.isNullOrBlank()) {
+                            pendingThemeImportText = raw
+                        } else {
+                            status = "Could not read theme file"
                         }
                     }
                 }
@@ -1141,6 +1168,7 @@ class MainActivity : ComponentActivity() {
                                 onResetAppearanceAndFeedback = {
                                     themeMode = ThemeMode.DARK
                                     themePack = LobbyThemePack.OBSIDIAN
+                                    activeThemeId = LobbyBuiltInThemes.ID_MATERIAL_3
                                     dynamicColor = false
                                     progressBarStyle = ProgressBarStyle.WORMY_LINE
                                     animationMode = AnimationMode.FULL
@@ -1150,6 +1178,7 @@ class MainActivity : ComponentActivity() {
                                     prefs.edit()
                                         .remove("theme_mode")
                                         .remove("theme_pack")
+                                        .remove("theme_id")
                                         .remove("dynamic_color")
                                         .remove("progress_bar_style")
                                         .remove("animation_mode")
@@ -1247,8 +1276,58 @@ class MainActivity : ComponentActivity() {
                                 themePack = themePack,
                                 onSelectThemePack = { pack ->
                                     themePack = pack
-                                    prefs.edit().putString("theme_pack", pack.name).apply()
+                                    activeThemeId = pack.id
+                                    prefs.edit()
+                                        .putString("theme_pack", pack.name)
+                                        .putString("theme_id", pack.id)
+                                        .apply()
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                },
+                                availableThemes = LobbyThemeRegistry.allThemes(customThemes),
+                                activeThemeId = activeThemeId,
+                                onSelectTheme = { def ->
+                                    activeThemeId = def.id
+                                    themePack = if (def.family == LobbyDesignFamily.APPLE_GLASS) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN
+                                    prefs.edit()
+                                        .putString("theme_id", def.id)
+                                        .putString("theme_pack", themePack.name)
+                                        .apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                },
+                                onImportCustomTheme = { imported ->
+                                    val deduplicated = customThemes.filterNot { it.id == imported.id } + imported
+                                    customThemes = deduplicated
+                                    activeThemeId = imported.id
+                                    prefs.edit()
+                                        .putString("custom_themes", ThemeTokenImporter.serializeCustomThemes(deduplicated))
+                                        .putString("theme_id", imported.id)
+                                        .apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                    status = "Imported theme: ${imported.name}"
+                                },
+                                onDeleteCustomTheme = { removeId ->
+                                    val updatedList = customThemes.filterNot { it.id == removeId }
+                                    customThemes = updatedList
+                                    if (activeThemeId == removeId) {
+                                        activeThemeId = LobbyBuiltInThemes.ID_MATERIAL_3
+                                    }
+                                    prefs.edit()
+                                        .putString("custom_themes", ThemeTokenImporter.serializeCustomThemes(updatedList))
+                                        .putString("theme_id", activeThemeId)
+                                        .apply()
+                                    ConfigBackupStore.saveSnapshot(this@MainActivity)
+                                },
+                                onCopyThemeJson = { jsonText ->
+                                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("LoBBY W3C Design Tokens", jsonText))
+                                    status = "W3C Design Tokens JSON copied"
+                                },
+                                onPickThemeFile = {
+                                    themeFilePicker.launch(arrayOf("application/json", "text/*", "*/*"))
+                                },
+                                pendingThemeImportText = pendingThemeImportText,
+                                onConsumePendingThemeImportText = {
+                                    pendingThemeImportText = null
                                 },
                                 brandConfig = brandConfig,
                                 onUpdateBrandConfig = { updated ->
@@ -1355,10 +1434,8 @@ class MainActivity : ComponentActivity() {
 
                     if (folderDialog) {
                         val entries = remember(browserFolder) { browserFolder.listFiles()?.filter { it.isDirectory && it.canRead() }?.sortedBy { it.name.lowercase() } ?: emptyList() }
-                        AlertDialog(
+                        LobbyDialog(
                             onDismissRequest = { folderDialog = false },
-                            shape = RoundedCornerShape(28.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             title = { Text(if (folderDialogTarget == "webdav") "Choose WebDAV serve folder" else "Choose shared folder") },
                             text = {
                                 Column(Modifier.heightIn(max = 420.dp)) {
@@ -1391,14 +1468,12 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     if (pairingCode != null) {
-                        AlertDialog(
+                        LobbyDialog(
                             onDismissRequest = {
                                 if (!pairingSucceeded) pairingOperation?.cancel()
                                 pairingCode = null
                                 pairingSucceeded = false
                             },
-                            shape = RoundedCornerShape(28.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             title = { Text(if (pairingSucceeded) "Device paired ✓" else "Verify device pairing") },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1480,17 +1555,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     renamePeer?.let { peer ->
-                        AlertDialog(
+                        LobbyDialog(
                             onDismissRequest = { renamePeer = null },
-                            shape = RoundedCornerShape(28.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             title = { Text("Rename trusted device") },
                             text = {
-                                OutlinedTextField(
+                                LobbyTextField(
                                     value = renameDeviceName,
                                     onValueChange = { renameDeviceName = it.take(48) },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
                                     label = { Text("Device name") }
                                 )
                             },
@@ -1600,10 +1672,8 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     if (showExitConfirmDialog) {
-                        AlertDialog(
+                        LobbyDialog(
                             onDismissRequest = { showExitConfirmDialog = false },
-                            shape = RoundedCornerShape(28.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             title = { Text("Exit LoBBY?") },
                             text = {
                                 Text(
@@ -1624,13 +1694,11 @@ class MainActivity : ComponentActivity() {
                     }
                     if (storagePermissionDialog) {
                         val isApi30Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-                        AlertDialog(
+                        LobbyDialog(
                             onDismissRequest = {
                                 prefs.edit().putBoolean("storage_onboarding_shown", true).apply()
                                 storagePermissionDialog = false
                             },
-                            shape = RoundedCornerShape(28.dp),
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             title = { Text(if (isApi30Plus) "Storage access needed" else "Choose shared folder") },
                             text = {
                                 Text(

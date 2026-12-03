@@ -80,6 +80,7 @@ import app.localbridge.shared.components.LobbySwitch
 import app.localbridge.shared.components.SettingsInfoCard
 import app.localbridge.shared.components.deviceSigilPrimaryColor
 import app.localbridge.shared.brand.LobbyBrandConfig
+import app.localbridge.shared.brand.LobbyDitheredLogo
 import app.localbridge.shared.brand.LobbyStaticLogoMark
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyGlassSurface
@@ -185,10 +186,19 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                LobbyStaticLogoMark(
-                    config = brandConfig,
-                    modifier = Modifier.height(30.dp)
-                )
+                if (brandConfig.dither.enabled) {
+                    LobbyDitheredLogo(
+                        config = brandConfig,
+                        gridSizeOverride = 36,
+                        interactive = true,
+                        modifier = Modifier.height(30.dp)
+                    )
+                } else {
+                    LobbyStaticLogoMark(
+                        config = brandConfig,
+                        modifier = Modifier.height(30.dp)
+                    )
+                }
                 Text(
                     "LoBBY",
                     fontSize = 32.sp,

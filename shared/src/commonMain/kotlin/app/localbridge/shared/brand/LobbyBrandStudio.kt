@@ -62,6 +62,7 @@ import com.adamglin.phosphoricons.fill.Play
 import kotlin.math.roundToInt
 
 private enum class BrandAssetPreview(val label: String) {
+    DITHERED("Dithered"),
     ANIMATED_ICON("Anim Icon"),
     STATIC_ICON("Static Icon"),
     ANIMATED_SPLASH("Anim Splash"),
@@ -123,8 +124,9 @@ fun LobbyBrandStudioContent(
     onLaunchFullscreenSplash: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var previewMode by remember { mutableStateOf(BrandAssetPreview.ANIMATED_ICON) }
+    var previewMode by remember { mutableStateOf(BrandAssetPreview.DITHERED) }
     var playTrigger by remember { mutableIntStateOf(0) }
+    var rippleTrigger by remember { mutableIntStateOf(0) }
     var scrubEnabled by remember { mutableStateOf(false) }
     var scrubTimeSec by remember { mutableFloatStateOf(1.25f) }
     var transparentBgPreview by remember { mutableStateOf(true) }
@@ -179,17 +181,27 @@ fun LobbyBrandStudioContent(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (transparentBgPreview && (previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.STATIC_ICON)) {
+                        if (transparentBgPreview && (previewMode == BrandAssetPreview.DITHERED || previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.STATIC_ICON)) {
                             CheckerboardBackdrop(Modifier.fillMaxSize())
                         }
 
                         val manualT = if (scrubEnabled) scrubTimeSec else null
                         when (previewMode) {
+                            BrandAssetPreview.DITHERED -> {
+                                LobbyDitheredLogo(
+                                    config = config,
+                                    interactive = true,
+                                    externalRippleTrigger = rippleTrigger,
+                                    modifier = Modifier.height(216.dp)
+                                )
+                            }
                             BrandAssetPreview.ANIMATED_ICON -> {
                                 LobbyAnimatedLogoMark(
                                     config = config,
                                     playTrigger = playTrigger,
                                     manualTimeSec = manualT,
+                                    interactive = true,
+                                    externalRippleTrigger = rippleTrigger,
                                     modifier = Modifier.height(210.dp)
                                 )
                             }
@@ -225,7 +237,7 @@ fun LobbyBrandStudioContent(
                             }
                         }
 
-                        if (previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.ANIMATED_SPLASH) {
+                        if (previewMode == BrandAssetPreview.DITHERED || previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.ANIMATED_SPLASH) {
                             Surface(
                                 shape = CircleShape,
                                 color = Color.Black.copy(alpha = 0.48f),
@@ -235,11 +247,13 @@ fun LobbyBrandStudioContent(
                                     .padding(10.dp)
                             ) {
                                 Text(
-                                    text = if (scrubEnabled) {
-                                        val s = (scrubTimeSec * 100f).roundToInt() / 100f
-                                        "${s}s · ${phaseDescription(scrubTimeSec)}"
-                                    } else {
-                                        "Live · ${((config.speedScale * 100).roundToInt() / 100f)}x"
+                                    text = when {
+                                        previewMode == BrandAssetPreview.DITHERED -> "Drag or tap logo to ripple · grid ${config.dither.gridSize}"
+                                        scrubEnabled -> {
+                                            val s = (scrubTimeSec * 100f).roundToInt() / 100f
+                                            "${s}s · ${phaseDescription(scrubTimeSec)}"
+                                        }
+                                        else -> "Live · ${((config.speedScale * 100).roundToInt() / 100f)}x"
                                     },
                                     fontFamily = JetBrainsMonoFamily(),
                                     fontSize = 10.sp,
@@ -250,19 +264,31 @@ fun LobbyBrandStudioContent(
                     }
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                scrubEnabled = false
-                                playTrigger++
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = CircleShape
-                        ) {
-                            Icon(PhosphorIcons.Fill.Play, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Replay")
+                        if (previewMode == BrandAssetPreview.DITHERED) {
+                            OutlinedButton(
+                                onClick = { rippleTrigger++ },
+                                modifier = Modifier.weight(1f),
+                                shape = CircleShape
+                            ) {
+                                Icon(PhosphorIcons.Fill.Play, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Ripple")
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {
+                                    scrubEnabled = false
+                                    playTrigger++
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = CircleShape
+                            ) {
+                                Icon(PhosphorIcons.Fill.Play, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Replay")
+                            }
                         }
-                        if (previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.STATIC_ICON) {
+                        if (previewMode == BrandAssetPreview.DITHERED || previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.STATIC_ICON) {
                             OutlinedButton(
                                 onClick = { transparentBgPreview = !transparentBgPreview },
                                 modifier = Modifier.weight(1f),
@@ -508,6 +534,90 @@ fun LobbyBrandStudioContent(
                     checked = config.staticMonochrome,
                     onCheckedChange = { onUpdateConfig(config.copy(staticMonochrome = it)) }
                 )
+            }
+        }
+
+        LobbySection(title = "Dithered particle engine", accent = Color(0xFF25C7B2)) {
+            LobbyGroupItem(index = 0, count = 4) {
+                SettingsToggle(
+                    title = "Enable dithered logo",
+                    subtitle = "Render interactive error-diffusion particles across header, About & splash",
+                    checked = config.dither.enabled,
+                    onCheckedChange = { onUpdateConfig(config.copy(dither = config.dither.copy(enabled = it))) }
+                )
+            }
+            LobbyGroupItem(index = 1, count = 4) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SettingsSlider(
+                        title = "Grid resolution",
+                        valueLabel = "${config.dither.gridSize}",
+                        value = config.dither.gridSize.toFloat(),
+                        valueRange = 28f..160f,
+                        onValueChange = { onUpdateConfig(config.copy(dither = config.dither.copy(gridSize = it.roundToInt()))) }
+                    )
+                    SettingsSlider(
+                        title = "Dot scale",
+                        valueLabel = "${((config.dither.dotScale * 100f).roundToInt() / 100f)}x",
+                        value = config.dither.dotScale,
+                        valueRange = 0.5f..1.8f,
+                        onValueChange = { onUpdateConfig(config.copy(dither = config.dither.copy(dotScale = it))) }
+                    )
+                    SettingsSlider(
+                        title = "Threshold",
+                        valueLabel = "${config.dither.threshold.roundToInt()}",
+                        value = config.dither.threshold,
+                        valueRange = 40f..240f,
+                        onValueChange = { onUpdateConfig(config.copy(dither = config.dither.copy(threshold = it))) }
+                    )
+                }
+            }
+            LobbyGroupItem(index = 2, count = 4) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SettingsSlider(
+                        title = "Pre-dither blur",
+                        valueLabel = "${((config.dither.blur * 10f).roundToInt() / 10f)}",
+                        value = config.dither.blur,
+                        valueRange = 0f..8f,
+                        onValueChange = { onUpdateConfig(config.copy(dither = config.dither.copy(blur = it))) }
+                    )
+                    SettingsSlider(
+                        title = "Contrast",
+                        valueLabel = "${config.dither.contrast.roundToInt()}",
+                        value = config.dither.contrast,
+                        valueRange = -80f..100f,
+                        onValueChange = { onUpdateConfig(config.copy(dither = config.dither.copy(contrast = it))) }
+                    )
+                    SettingsSlider(
+                        title = "Gamma",
+                        valueLabel = "${((config.dither.gamma * 100f).roundToInt() / 100f)}",
+                        value = config.dither.gamma,
+                        valueRange = 0.4f..2.2f,
+                        onValueChange = { onUpdateConfig(config.copy(dither = config.dither.copy(gamma = it))) }
+                    )
+                    SettingsSlider(
+                        title = "Diffusion strength",
+                        valueLabel = "${((config.dither.diffusionStrength * 100f).roundToInt() / 100f)}",
+                        value = config.dither.diffusionStrength,
+                        valueRange = 0f..1.5f,
+                        onValueChange = { onUpdateConfig(config.copy(dither = config.dither.copy(diffusionStrength = it))) }
+                    )
+                }
+            }
+            LobbyGroupItem(index = 3, count = 4) {
+                Column {
+                    SettingsToggle(
+                        title = "Invert mask",
+                        subtitle = "Flip filled dots into negative-space stipple",
+                        checked = config.dither.invert,
+                        onCheckedChange = { onUpdateConfig(config.copy(dither = config.dither.copy(invert = it))) }
+                    )
+                    SettingsToggle(
+                        title = "Serpentine error scan",
+                        subtitle = "Alternate scanline direction for smoother stipple distribution",
+                        checked = config.dither.serpentine,
+                        onCheckedChange = { onUpdateConfig(config.copy(dither = config.dither.copy(serpentine = it))) }
+                    )
+                }
             }
         }
 

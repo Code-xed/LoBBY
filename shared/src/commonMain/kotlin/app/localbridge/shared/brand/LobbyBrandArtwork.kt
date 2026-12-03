@@ -33,7 +33,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -68,6 +71,21 @@ enum class LobbyBrandPreset(val title: String) {
 }
 
 @Immutable
+data class LobbyDitherConfig(
+    val enabled: Boolean = true,
+    val gridSize: Int = 88,
+    val dotScale: Float = 1.05f,
+    val invert: Boolean = false,
+    val cornerRadius: Float = 0.2f,
+    val threshold: Float = 155f,
+    val contrast: Float = 12f,
+    val gamma: Float = 1.0f,
+    val blur: Float = 2.5f,
+    val diffusionStrength: Float = 1.0f,
+    val serpentine: Boolean = true
+)
+
+@Immutable
 data class LobbyBrandConfig(
     val backgroundHex: String = "#0B1119",
     val gradientStartHex: String = "#A3E8B8",
@@ -86,7 +104,8 @@ data class LobbyBrandConfig(
     val showSignals: Boolean = true,
     val showWordmark: Boolean = true,
     val showPulseOutline: Boolean = true,
-    val staticMonochrome: Boolean = false
+    val staticMonochrome: Boolean = false,
+    val dither: LobbyDitherConfig = LobbyDitherConfig()
 ) {
     fun applyPreset(preset: LobbyBrandPreset): LobbyBrandConfig = when (preset) {
         LobbyBrandPreset.OFFICIAL_MINT -> copy(
@@ -153,7 +172,18 @@ data class LobbyBrandConfig(
         showSignals.toString(),
         showWordmark.toString(),
         showPulseOutline.toString(),
-        staticMonochrome.toString()
+        staticMonochrome.toString(),
+        dither.enabled.toString(),
+        dither.gridSize.toString(),
+        dither.dotScale.toString(),
+        dither.invert.toString(),
+        dither.cornerRadius.toString(),
+        dither.threshold.toString(),
+        dither.contrast.toString(),
+        dither.gamma.toString(),
+        dither.blur.toString(),
+        dither.diffusionStrength.toString(),
+        dither.serpentine.toString()
     ).joinToString("|")
 
     companion object {
@@ -180,7 +210,20 @@ data class LobbyBrandConfig(
                 showSignals = p.getOrNull(14)?.toBooleanStrictOrNull() ?: def.showSignals,
                 showWordmark = p.getOrNull(15)?.toBooleanStrictOrNull() ?: def.showWordmark,
                 showPulseOutline = p.getOrNull(16)?.toBooleanStrictOrNull() ?: def.showPulseOutline,
-                staticMonochrome = p.getOrNull(17)?.toBooleanStrictOrNull() ?: def.staticMonochrome
+                staticMonochrome = p.getOrNull(17)?.toBooleanStrictOrNull() ?: def.staticMonochrome,
+                dither = LobbyDitherConfig(
+                    enabled = p.getOrNull(18)?.toBooleanStrictOrNull() ?: def.dither.enabled,
+                    gridSize = p.getOrNull(19)?.toIntOrNull()?.coerceIn(24, 180) ?: def.dither.gridSize,
+                    dotScale = p.getOrNull(20)?.toFloatOrNull()?.coerceIn(0.4f, 2.0f) ?: def.dither.dotScale,
+                    invert = p.getOrNull(21)?.toBooleanStrictOrNull() ?: def.dither.invert,
+                    cornerRadius = p.getOrNull(22)?.toFloatOrNull()?.coerceIn(0f, 0.5f) ?: def.dither.cornerRadius,
+                    threshold = p.getOrNull(23)?.toFloatOrNull()?.coerceIn(20f, 240f) ?: def.dither.threshold,
+                    contrast = p.getOrNull(24)?.toFloatOrNull()?.coerceIn(-100f, 100f) ?: def.dither.contrast,
+                    gamma = p.getOrNull(25)?.toFloatOrNull()?.coerceIn(0.3f, 2.5f) ?: def.dither.gamma,
+                    blur = p.getOrNull(26)?.toFloatOrNull()?.coerceIn(0f, 10f) ?: def.dither.blur,
+                    diffusionStrength = p.getOrNull(27)?.toFloatOrNull()?.coerceIn(0f, 1.5f) ?: def.dither.diffusionStrength,
+                    serpentine = p.getOrNull(28)?.toBooleanStrictOrNull() ?: def.dither.serpentine
+                )
             )
         }
     }
@@ -206,7 +249,7 @@ fun colorToHexRgb(color: Color): String {
 /**
  * Exact quadratic Bezier silhouette from `lobby-icon.svg` (271 x 395 viewBox).
  */
-private fun buildLobbyMarkPath(scale: Float, offsetX: Float, offsetY: Float): Path {
+internal fun buildLobbyMarkPath(scale: Float, offsetX: Float, offsetY: Float): Path {
     fun x(vx: Float) = offsetX + vx * scale
     fun y(vy: Float) = offsetY + vy * scale
     fun Path.q(cx: Float, cy: Float, ex: Float, ey: Float) =
@@ -382,9 +425,14 @@ fun LobbyAnimatedLogoMark(
     config: LobbyBrandConfig = LobbyBrandConfig(),
     playTrigger: Int = 0,
     manualTimeSec: Float? = null,
+    useDither: Boolean = config.dither.enabled,
+    interactive: Boolean = false,
+    externalRippleTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val animTime = remember { Animatable(0f) }
+    var lockRippleCount by remember { mutableIntStateOf(0) }
+    var lockedFiredForTrigger by remember { mutableStateOf(false) }
     val pulseInf = rememberInfiniteTransition(label = "brandPulse")
     val pulsePhase by pulseInf.animateFloat(
         initialValue = 0f,
@@ -400,6 +448,7 @@ fun LobbyAnimatedLogoMark(
         if (manualTimeSec != null) return@LaunchedEffect
         val durationMs = (LOBBY_BRAND_TIMELINE_SECONDS * 1000f / config.speedScale.coerceAtLeast(0.25f)).roundToInt()
         do {
+            lockedFiredForTrigger = false
             animTime.snapTo(0f)
             animTime.animateTo(
                 targetValue = LOBBY_BRAND_TIMELINE_SECONDS,
@@ -410,22 +459,46 @@ fun LobbyAnimatedLogoMark(
     }
 
     val timeSec = manualTimeSec ?: animTime.value
+    val revealFraction = ((timeSec - 0.602f) / (2.15f - 0.602f)).coerceIn(0f, 1f)
 
-    Canvas(modifier = modifier.aspectRatio(340f / 420f)) {
-        val scale = minOf(size.width / 340f, size.height / 420f)
-        val ox = (size.width - 271f * scale) / 2f
-        val oy = (size.height - 395f * scale) / 2f
+    LaunchedEffect(timeSec, manualTimeSec, useDither) {
+        if (useDither && manualTimeSec == null && !lockedFiredForTrigger && timeSec >= 0.72f) {
+            lockedFiredForTrigger = true
+            lockRippleCount++
+        }
+    }
 
-        drawLobbyAnimatedMarkFrame(
-            config = config,
-            scale = scale,
-            ox = ox,
-            oy = oy,
-            timeSec = timeSec,
-            livePulseAlpha = if (manualTimeSec == null && timeSec >= 2.2f) {
-                ((sin(pulsePhase - PI.toFloat() / 2f) + 1f) * 0.5f) * 0.24f
-            } else null
-        )
+    BoxWithConstraints(
+        modifier = modifier.aspectRatio(340f / 420f),
+        contentAlignment = Alignment.Center
+    ) {
+        if (useDither) {
+            LobbyDitheredLogo(
+                config = config,
+                interactive = interactive,
+                revealFraction = revealFraction,
+                externalRippleTrigger = lockRippleCount + externalRippleTrigger,
+                modifier = Modifier.width(maxWidth * (271f / 340f))
+            )
+        }
+
+        Canvas(Modifier.fillMaxSize()) {
+            val scale = minOf(size.width / 340f, size.height / 420f)
+            val ox = (size.width - 271f * scale) / 2f
+            val oy = (size.height - 395f * scale) / 2f
+
+            drawLobbyAnimatedMarkFrame(
+                config = config,
+                scale = scale,
+                ox = ox,
+                oy = oy,
+                timeSec = timeSec,
+                drawSolidFill = !useDither,
+                livePulseAlpha = if (manualTimeSec == null && timeSec >= 2.2f) {
+                    ((sin(pulsePhase - PI.toFloat() / 2f) + 1f) * 0.5f) * 0.24f
+                } else null
+            )
+        }
     }
 }
 
@@ -435,6 +508,7 @@ private fun DrawScope.drawLobbyAnimatedMarkFrame(
     ox: Float,
     oy: Float,
     timeSec: Float,
+    drawSolidFill: Boolean = true,
     livePulseAlpha: Float? = null
 ) {
     val upperColor = parseBrandColor(config.upperSignalHex, Color(0xFF25C7B2))
@@ -486,7 +560,7 @@ private fun DrawScope.drawLobbyAnimatedMarkFrame(
     // 4) Top-to-bottom reveal of approved silhouette (0.602s -> 2.15s)
     val revealFraction = ((timeSec - 0.602f) / (2.15f - 0.602f)).coerceIn(0f, 1f)
     val markPath = buildLobbyMarkPath(scale, ox, oy)
-    if (revealFraction > 0f) {
+    if (drawSolidFill && revealFraction > 0f) {
         val clipTop = oy
         val clipBottom = oy + 395f * scale * revealFraction
         clipRect(
@@ -662,10 +736,18 @@ fun LobbySplashComposition(
         ) {
             val markWidth = (271f * 0.58f * unitScale).dp
             if (staticOnly) {
-                LobbyStaticLogoMark(
-                    config = config,
-                    modifier = Modifier.width(markWidth)
-                )
+                if (config.dither.enabled) {
+                    LobbyDitheredLogo(
+                        config = config,
+                        interactive = false,
+                        modifier = Modifier.width(markWidth)
+                    )
+                } else {
+                    LobbyStaticLogoMark(
+                        config = config,
+                        modifier = Modifier.width(markWidth)
+                    )
+                }
             } else {
                 // Compensate for the 340/271 horizontal signal canvas ratio so the core silhouette matches 0.58 scale
                 val animatedWidth = (340f * 0.58f * unitScale).dp

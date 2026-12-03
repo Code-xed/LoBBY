@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.brand.LobbyAnimatedLogoMark
 import app.localbridge.shared.brand.LobbyBrandConfig
+import app.localbridge.shared.brand.LobbyDitheredLogo
 import app.localbridge.shared.brand.parseBrandColor
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyPrimaryButton
@@ -222,19 +223,33 @@ fun SharedInfoPage(
             } else {
                 LobbySection(title = "Brand identity", accent = Color(0xFF25C7B2)) {
                     LobbyGroupItem(index = 0, count = 1) {
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(14.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(parseBrandColor(brandConfig.backgroundHex, Color(0xFF0B1119)))
                                 .padding(vertical = 22.dp),
-                            contentAlignment = Alignment.Center
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            LobbyAnimatedLogoMark(
-                                config = brandConfig,
-                                modifier = Modifier.size(110.dp)
-                            )
+                            if (brandConfig.dither.enabled) {
+                                LobbyDitheredLogo(
+                                    config = brandConfig,
+                                    interactive = true,
+                                    modifier = Modifier.size(136.dp)
+                                )
+                                Text(
+                                    text = "Touch or drag across the dithered logo to scatter particles",
+                                    fontSize = 11.sp,
+                                    color = parseBrandColor(brandConfig.taglineHex, Color(0xFF8B9AA8))
+                                )
+                            } else {
+                                LobbyAnimatedLogoMark(
+                                    config = brandConfig,
+                                    modifier = Modifier.size(110.dp)
+                                )
+                            }
                         }
                     }
                 }

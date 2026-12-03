@@ -44,10 +44,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,7 +58,7 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-const val LOBBY_BRAND_TIMELINE_SECONDS = 2.80f
+const val LOBBY_BRAND_TIMELINE_SECONDS = 1.65f
 
 enum class LobbyBrandPreset(val title: String) {
     OFFICIAL_MINT("Official Mint"),
@@ -101,7 +98,7 @@ data class LobbyBrandConfig(
     val speedScale: Float = 1.0f,
     val loopAnimation: Boolean = false,
     val showSplashOnLaunch: Boolean = true,
-    val showSignals: Boolean = true,
+    val showSignals: Boolean = false,
     val showWordmark: Boolean = true,
     val showPulseOutline: Boolean = true,
     val staticMonochrome: Boolean = false,
@@ -363,24 +360,6 @@ internal fun buildLobbyMarkPath(scale: Float, offsetX: Float, offsetY: Float): P
     }
 }
 
-private fun buildUpperSignalPath(scale: Float, offsetX: Float, offsetY: Float): Path {
-    fun x(vx: Float) = offsetX + vx * scale
-    fun y(vy: Float) = offsetY + vy * scale
-    return Path().apply {
-        moveTo(x(-24f), y(84f))
-        cubicTo(x(-1f), y(84f), x(9f), y(61f), x(34f), y(43f))
-    }
-}
-
-private fun buildLowerSignalPath(scale: Float, offsetX: Float, offsetY: Float): Path {
-    fun x(vx: Float) = offsetX + vx * scale
-    fun y(vy: Float) = offsetY + vy * scale
-    return Path().apply {
-        moveTo(x(295f), y(315f))
-        cubicTo(x(270f), y(315f), x(255f), y(341f), x(230f), y(357f))
-    }
-}
-
 private fun brandMarkBrush(config: LobbyBrandConfig, scale: Float, offsetX: Float, offsetY: Float): Brush {
     val c0 = parseBrandColor(config.gradientStartHex, Color(0xFFA3E8B8))
     val c1 = parseBrandColor(config.gradientMidHex, Color(0xFF25C7B2))
@@ -417,8 +396,8 @@ fun LobbyStaticLogoMark(
 }
 
 /**
- * Native Compose realization of `lobby-animated-icon.svg`.
- * Supports live auto-playback, looping, speed scaling, and manual frame-by-frame scrubbing.
+ * Native Compose animation of the clean approved LoBBY SVG silhouette (`lobby-icon.svg`),
+ * animating scale, top-to-bottom reveal (or dithered particles), and subtle outline pulse.
  */
 @Composable
 fun LobbyAnimatedLogoMark(
@@ -438,7 +417,7 @@ fun LobbyAnimatedLogoMark(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween((2800f / config.speedScale.coerceAtLeast(0.25f)).roundToInt(), easing = LinearEasing),
+            animation = tween((2600f / config.speedScale.coerceAtLeast(0.25f)).roundToInt(), easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "pulsePhase"
@@ -459,17 +438,24 @@ fun LobbyAnimatedLogoMark(
     }
 
     val timeSec = manualTimeSec ?: animTime.value
-    val revealFraction = ((timeSec - 0.602f) / (2.15f - 0.602f)).coerceIn(0f, 1f)
+    val rawReveal = (timeSec / 0.90f).coerceIn(0f, 1f)
+    val revealFraction = FastOutSlowInEasing.transform(rawReveal)
+    val settleScale = 0.93f + 0.07f * FastOutSlowInEasing.transform((timeSec / 0.75f).coerceIn(0f, 1f))
 
     LaunchedEffect(timeSec, manualTimeSec, useDither) {
-        if (useDither && manualTimeSec == null && !lockedFiredForTrigger && timeSec >= 0.72f) {
+        if (useDither && manualTimeSec == null && !lockedFiredForTrigger && timeSec >= 0.45f) {
             lockedFiredForTrigger = true
             lockRippleCount++
         }
     }
 
-    BoxWithConstraints(
-        modifier = modifier.aspectRatio(340f / 420f),
+    Box(
+        modifier = modifier
+            .aspectRatio(271f / 395f)
+            .graphicsLayer {
+                scaleX = settleScale
+                scaleY = settleScale
+            },
         contentAlignment = Alignment.Center
     ) {
         if (useDither) {
@@ -478,196 +464,53 @@ fun LobbyAnimatedLogoMark(
                 interactive = interactive,
                 revealFraction = revealFraction,
                 externalRippleTrigger = lockRippleCount + externalRippleTrigger,
-                modifier = Modifier.width(maxWidth * (271f / 340f))
+                modifier = Modifier.fillMaxSize()
             )
         }
 
         Canvas(Modifier.fillMaxSize()) {
-            val scale = minOf(size.width / 340f, size.height / 420f)
+            val scale = minOf(size.width / 271f, size.height / 395f)
             val ox = (size.width - 271f * scale) / 2f
             val oy = (size.height - 395f * scale) / 2f
+            val markPath = buildLobbyMarkPath(scale, ox, oy)
+            val pulseColor = parseBrandColor(config.pulseOutlineHex, Color(0xFFC5F2D2))
 
-            drawLobbyAnimatedMarkFrame(
-                config = config,
-                scale = scale,
-                ox = ox,
-                oy = oy,
-                timeSec = timeSec,
-                drawSolidFill = !useDither,
-                livePulseAlpha = if (manualTimeSec == null && timeSec >= 2.2f) {
+            if (!useDither && revealFraction > 0f) {
+                clipRect(
+                    left = ox - 4f * scale,
+                    top = oy,
+                    right = ox + 275f * scale,
+                    bottom = oy + 395f * scale * revealFraction
+                ) {
+                    if (config.staticMonochrome) {
+                        drawPath(path = markPath, color = parseBrandColor(config.wordmarkHex, Color.White))
+                    } else {
+                        drawPath(path = markPath, brush = brandMarkBrush(config, scale, ox, oy))
+                    }
+                }
+            }
+
+            if (config.showPulseOutline && timeSec >= 0.95f) {
+                val alpha = if (manualTimeSec == null) {
                     ((sin(pulsePhase - PI.toFloat() / 2f) + 1f) * 0.5f) * 0.24f
-                } else null
-            )
-        }
-    }
-}
-
-private fun DrawScope.drawLobbyAnimatedMarkFrame(
-    config: LobbyBrandConfig,
-    scale: Float,
-    ox: Float,
-    oy: Float,
-    timeSec: Float,
-    drawSolidFill: Boolean = true,
-    livePulseAlpha: Float? = null
-) {
-    val upperColor = parseBrandColor(config.upperSignalHex, Color(0xFF25C7B2))
-    val lowerColor = parseBrandColor(config.lowerSignalHex, Color(0xFF48D69B))
-    val pulseColor = parseBrandColor(config.pulseOutlineHex, Color(0xFFC5F2D2))
-
-    if (config.showSignals) {
-        // 1) Upper signal: 0.0s..1.05s draw (keyTimes 0;.32;1), opacity 0;1;0 over 1.6s (keyTimes 0;.28;1)
-        drawSignalStroke(
-            path = buildUpperSignalPath(scale, ox, oy),
-            color = upperColor,
-            scale = scale,
-            glowIntensity = config.glowIntensity,
-            localT = timeSec,
-            drawDuration = 1.05f * 0.32f,
-            fadePeakTime = 1.6f * 0.28f,
-            totalDuration = 1.6f
-        )
-
-        // 2) Lower signal: begin 0.12s
-        drawSignalStroke(
-            path = buildLowerSignalPath(scale, ox, oy),
-            color = lowerColor,
-            scale = scale,
-            glowIntensity = config.glowIntensity,
-            localT = timeSec - 0.12f,
-            drawDuration = 1.05f * 0.32f,
-            fadePeakTime = 1.6f * 0.28f,
-            totalDuration = 1.6f
-        )
-
-        // 3) Endpoint lock circles at (34, 43) and (230, 357)
-        drawTerminalDot(
-            center = Offset(ox + 34f * scale, oy + 43f * scale),
-            color = upperColor,
-            scale = scale,
-            glowIntensity = config.glowIntensity,
-            localT = timeSec - 0.45f
-        )
-        drawTerminalDot(
-            center = Offset(ox + 230f * scale, oy + 357f * scale),
-            color = lowerColor,
-            scale = scale,
-            glowIntensity = config.glowIntensity,
-            localT = timeSec - 0.57f
-        )
-    }
-
-    // 4) Top-to-bottom reveal of approved silhouette (0.602s -> 2.15s)
-    val revealFraction = ((timeSec - 0.602f) / (2.15f - 0.602f)).coerceIn(0f, 1f)
-    val markPath = buildLobbyMarkPath(scale, ox, oy)
-    if (drawSolidFill && revealFraction > 0f) {
-        val clipTop = oy
-        val clipBottom = oy + 395f * scale * revealFraction
-        clipRect(
-            left = ox - 12f * scale,
-            top = clipTop,
-            right = ox + 283f * scale,
-            bottom = clipBottom
-        ) {
-            if (config.staticMonochrome) {
-                drawPath(path = markPath, color = parseBrandColor(config.wordmarkHex, Color.White))
-            } else {
-                drawPath(path = markPath, brush = brandMarkBrush(config, scale, ox, oy))
+                } else {
+                    val local = ((timeSec - 0.95f) / (LOBBY_BRAND_TIMELINE_SECONDS - 0.95f)).coerceIn(0f, 1f)
+                    sin(local * PI.toFloat()) * 0.24f
+                }
+                if (alpha > 0.004f) {
+                    drawPath(
+                        path = markPath,
+                        color = pulseColor.copy(alpha = alpha),
+                        style = Stroke(width = (2.2f * scale).coerceAtLeast(1.2f), join = StrokeJoin.Round)
+                    )
+                }
             }
         }
     }
-
-    // 5) Finishing outline pulse (2.2s+)
-    if (config.showPulseOutline && timeSec >= 2.2f) {
-        val alpha = livePulseAlpha ?: run {
-            val local = ((timeSec - 2.2f) / 0.6f).coerceIn(0f, 1f)
-            sin(local * PI.toFloat()) * 0.24f
-        }
-        if (alpha > 0.004f) {
-            drawPath(
-                path = markPath,
-                color = pulseColor.copy(alpha = alpha),
-                style = Stroke(width = (2f * scale).coerceAtLeast(1.2f), join = StrokeJoin.Round)
-            )
-        }
-    }
-}
-
-private fun DrawScope.drawSignalStroke(
-    path: Path,
-    color: Color,
-    scale: Float,
-    glowIntensity: Float,
-    localT: Float,
-    drawDuration: Float,
-    fadePeakTime: Float,
-    totalDuration: Float
-) {
-    if (localT <= 0f || localT >= totalDuration) return
-    val drawFrac = (localT / drawDuration).coerceIn(0f, 1f)
-    val alpha = if (localT < fadePeakTime) {
-        (localT / fadePeakTime).coerceIn(0f, 1f)
-    } else {
-        (1f - (localT - fadePeakTime) / (totalDuration - fadePeakTime)).coerceIn(0f, 1f)
-    }
-    if (alpha <= 0.01f || drawFrac <= 0.01f) return
-
-    val measure = PathMeasure()
-    measure.setPath(path, false)
-    val segment = Path()
-    measure.getSegment(0f, measure.length * drawFrac, segment, true)
-
-    val coreWidth = (7f * scale).coerceAtLeast(1.5f)
-    if (glowIntensity > 0.05f) {
-        drawPath(
-            path = segment,
-            color = color.copy(alpha = alpha * 0.24f * glowIntensity.coerceAtMost(1.5f)),
-            style = Stroke(width = coreWidth * (2.2f + glowIntensity * 0.8f), cap = StrokeCap.Round)
-        )
-        drawPath(
-            path = segment,
-            color = color.copy(alpha = alpha * 0.42f * glowIntensity.coerceAtMost(1.4f)),
-            style = Stroke(width = coreWidth * 1.45f, cap = StrokeCap.Round)
-        )
-    }
-    drawPath(
-        path = segment,
-        color = color.copy(alpha = alpha),
-        style = Stroke(width = coreWidth, cap = StrokeCap.Round)
-    )
-}
-
-private fun DrawScope.drawTerminalDot(
-    center: Offset,
-    color: Color,
-    scale: Float,
-    glowIntensity: Float,
-    localT: Float
-) {
-    if (localT <= 0f || localT >= 1.25f) return
-    val rUnit = when {
-        localT < 0.32f -> 2f + (5f * (localT / 0.32f))
-        localT < 0.65f -> 7f - (3f * ((localT - 0.32f) / 0.33f))
-        else -> 4f
-    }
-    val alpha = when {
-        localT < 0.35f -> (localT / 0.35f)
-        else -> (1f - (localT - 0.35f) / 0.90f).coerceIn(0f, 1f)
-    }
-    if (alpha <= 0.01f) return
-    val radius = rUnit * scale
-    if (glowIntensity > 0.05f) {
-        drawCircle(
-            color = color.copy(alpha = alpha * 0.32f * glowIntensity.coerceAtMost(1.5f)),
-            radius = radius * (2.0f + glowIntensity * 0.6f),
-            center = center
-        )
-    }
-    drawCircle(color = color.copy(alpha = alpha), radius = radius, center = center)
 }
 
 /**
- * Full `432x900` splash composition matching `lobby-splash.svg` and `lobby-animated-splash.svg`.
+ * Full `432x900` splash composition matching `lobby-splash.svg`, cleanly animated without forming lines.
  */
 @Composable
 fun LobbySplashComposition(
@@ -702,8 +545,9 @@ fun LobbySplashComposition(
     val wordmarkColor = parseBrandColor(config.wordmarkHex, Color(0xFFF1F5F9))
     val taglineColor = parseBrandColor(config.taglineHex, Color(0xFF8B9AA8))
 
-    val wordmarkAlpha = if (staticOnly) 1f else ((effectiveTime - 1.45f) / 0.85f).coerceIn(0f, 1f)
-    val taglineAlpha = if (staticOnly) 1f else ((effectiveTime - 1.65f) / 0.80f).coerceIn(0f, 1f)
+    val wordmarkAlpha = if (staticOnly) 1f else ((effectiveTime - 0.45f) / 0.60f).coerceIn(0f, 1f)
+    val taglineAlpha = if (staticOnly) 1f else ((effectiveTime - 0.62f) / 0.58f).coerceIn(0f, 1f)
+    val ambientBoost = if (staticOnly) 1f else (0.4f + 0.6f * (effectiveTime / 0.9f).coerceIn(0f, 1f))
 
     BoxWithConstraints(
         modifier = modifier.background(bgColor),
@@ -717,7 +561,7 @@ fun LobbySplashComposition(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            ambientColor.copy(alpha = config.ambientOpacity.coerceIn(0f, 0.8f)),
+                            ambientColor.copy(alpha = (config.ambientOpacity * ambientBoost).coerceIn(0f, 0.8f)),
                             Color.Transparent
                         ),
                         center = ambientCenter,
@@ -749,13 +593,11 @@ fun LobbySplashComposition(
                     )
                 }
             } else {
-                // Compensate for the 340/271 horizontal signal canvas ratio so the core silhouette matches 0.58 scale
-                val animatedWidth = (340f * 0.58f * unitScale).dp
                 LobbyAnimatedLogoMark(
                     config = config,
                     playTrigger = playTrigger,
                     manualTimeSec = manualTimeSec,
-                    modifier = Modifier.width(animatedWidth)
+                    modifier = Modifier.width(markWidth)
                 )
             }
 

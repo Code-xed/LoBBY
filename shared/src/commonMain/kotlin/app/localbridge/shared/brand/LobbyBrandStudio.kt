@@ -74,8 +74,6 @@ private enum class BrandColorSlot(val label: String) {
     GRAD_START("Grad Top"),
     GRAD_MID("Grad Mid"),
     GRAD_END("Grad Bottom"),
-    UPPER_SIGNAL("Upper Signal"),
-    LOWER_SIGNAL("Lower Signal"),
     PULSE_OUTLINE("Pulse Edge"),
     WORDMARK("Wordmark"),
     TAGLINE("Tagline")
@@ -86,8 +84,6 @@ private fun LobbyBrandConfig.hexFor(slot: BrandColorSlot): String = when (slot) 
     BrandColorSlot.GRAD_START -> gradientStartHex
     BrandColorSlot.GRAD_MID -> gradientMidHex
     BrandColorSlot.GRAD_END -> gradientEndHex
-    BrandColorSlot.UPPER_SIGNAL -> upperSignalHex
-    BrandColorSlot.LOWER_SIGNAL -> lowerSignalHex
     BrandColorSlot.PULSE_OUTLINE -> pulseOutlineHex
     BrandColorSlot.WORDMARK -> wordmarkHex
     BrandColorSlot.TAGLINE -> taglineHex
@@ -98,18 +94,15 @@ private fun LobbyBrandConfig.withHex(slot: BrandColorSlot, hex: String): LobbyBr
     BrandColorSlot.GRAD_START -> copy(gradientStartHex = hex)
     BrandColorSlot.GRAD_MID -> copy(gradientMidHex = hex)
     BrandColorSlot.GRAD_END -> copy(gradientEndHex = hex)
-    BrandColorSlot.UPPER_SIGNAL -> copy(upperSignalHex = hex)
-    BrandColorSlot.LOWER_SIGNAL -> copy(lowerSignalHex = hex)
     BrandColorSlot.PULSE_OUTLINE -> copy(pulseOutlineHex = hex)
     BrandColorSlot.WORDMARK -> copy(wordmarkHex = hex)
     BrandColorSlot.TAGLINE -> copy(taglineHex = hex)
 }
 
 private fun phaseDescription(t: Float): String = when {
-    t < 0.3f -> "Signals entering endpoints"
-    t < 0.6f -> "Endpoint lock pulses"
-    t < 1.45f -> "Top-to-bottom silhouette reveal"
-    t < 2.15f -> "Wordmark & tagline fade-in"
+    t < 0.45f -> "Silhouette reveal starting"
+    t < 0.90f -> "Full silhouette settle"
+    t < 1.25f -> "Wordmark & tagline fade-in"
     else -> "Locked · subtle outline pulse"
 }
 
@@ -405,6 +398,9 @@ fun LobbyBrandStudioContent(
                                     }
                                 }
                             }
+                            repeat(3 - rowSlots.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -486,16 +482,16 @@ fun LobbyBrandStudioContent(
         }
 
         // 3. Layer & Behavior Controls
-        LobbySection(title = "Layers, glow & launch behavior", accent = Color(0xFF5B7CFA)) {
-            LobbyGroupItem(index = 0, count = 6) {
+        LobbySection(title = "Layers & launch behavior", accent = Color(0xFF5B7CFA)) {
+            LobbyGroupItem(index = 0, count = 5) {
                 SettingsToggle(
                     title = "Animated splash on launch",
-                    subtitle = "Play the LoBBY signal-lock splash when opening the app",
+                    subtitle = "Play the clean LoBBY splash reveal when opening the app",
                     checked = config.showSplashOnLaunch,
                     onCheckedChange = { onUpdateConfig(config.copy(showSplashOnLaunch = it)) }
                 )
             }
-            LobbyGroupItem(index = 1, count = 6) {
+            LobbyGroupItem(index = 1, count = 5) {
                 SettingsToggle(
                     title = "Loop preview animation",
                     subtitle = "Continuously replay the icon & splash preview sequence",
@@ -503,15 +499,7 @@ fun LobbyBrandStudioContent(
                     onCheckedChange = { onUpdateConfig(config.copy(loopAnimation = it)) }
                 )
             }
-            LobbyGroupItem(index = 2, count = 6) {
-                SettingsToggle(
-                    title = "Incoming device signals",
-                    subtitle = "Render the two curved terminal streams arriving into the icon",
-                    checked = config.showSignals,
-                    onCheckedChange = { onUpdateConfig(config.copy(showSignals = it)) }
-                )
-            }
-            LobbyGroupItem(index = 3, count = 6) {
+            LobbyGroupItem(index = 2, count = 5) {
                 SettingsToggle(
                     title = "Finishing outline pulse",
                     subtitle = "Subtle perimeter shimmer after silhouette reveal finishes",
@@ -519,7 +507,7 @@ fun LobbyBrandStudioContent(
                     onCheckedChange = { onUpdateConfig(config.copy(showPulseOutline = it)) }
                 )
             }
-            LobbyGroupItem(index = 4, count = 6) {
+            LobbyGroupItem(index = 3, count = 5) {
                 SettingsToggle(
                     title = "Wordmark & tagline",
                     subtitle = "Show independent LoBBY + LOCAL FILE SHARING labels on splash",
@@ -527,7 +515,7 @@ fun LobbyBrandStudioContent(
                     onCheckedChange = { onUpdateConfig(config.copy(showWordmark = it)) }
                 )
             }
-            LobbyGroupItem(index = 5, count = 6) {
+            LobbyGroupItem(index = 4, count = 5) {
                 SettingsToggle(
                     title = "Monochrome icon fill",
                     subtitle = "Switch between 3-stop gradient and solid currentColor silhouette",
@@ -622,7 +610,7 @@ fun LobbyBrandStudioContent(
         }
 
         LobbySection(title = "Glow tuning & reset", accent = Color(0xFF8C9EFF)) {
-            LobbyGroupItem(index = 0, count = 3) {
+            LobbyGroupItem(index = 0, count = 2) {
                 SettingsSlider(
                     title = "Splash ambient glow",
                     valueLabel = "${(config.ambientOpacity * 100f).roundToInt()}%",
@@ -631,16 +619,7 @@ fun LobbyBrandStudioContent(
                     onValueChange = { onUpdateConfig(config.copy(ambientOpacity = it)) }
                 )
             }
-            LobbyGroupItem(index = 1, count = 3) {
-                SettingsSlider(
-                    title = "Signal glow intensity",
-                    valueLabel = "${((config.glowIntensity * 100f).roundToInt() / 100f)}x",
-                    value = config.glowIntensity,
-                    valueRange = 0f..2f,
-                    onValueChange = { onUpdateConfig(config.copy(glowIntensity = it)) }
-                )
-            }
-            LobbyGroupItem(index = 2, count = 3) {
+            LobbyGroupItem(index = 1, count = 2) {
                 Box(Modifier.padding(14.dp)) {
                     OutlinedButton(
                         onClick = { onUpdateConfig(LobbyBrandConfig()) },

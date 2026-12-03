@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,15 +41,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -65,6 +70,32 @@ enum class LobbyBrandPreset(val title: String) {
     OBSIDIAN_ELECTRIC("Obsidian Blue"),
     IOS_COBALT("iOS Cobalt"),
     MONOCHROME_FROST("Monochrome")
+}
+
+/**
+ * In-app & splash emblem style used across Home header, About showcase, and launch splash.
+ */
+enum class LobbyLogoStyle(val title: String, val subtitle: String) {
+    DITHERED("Dithered", "Interactive particle stipple"),
+    CLASSIC_SVG("Classic SVG", "Clean 3-stop vector gradient"),
+    MONOCHROME("Monochrome", "Minimal flat vector silhouette"),
+    CUSTOM_IMAGE("Custom image", "Your own PNG/JPG logo badge")
+}
+
+/**
+ * Switchable Android launcher icon alias targeting `MainActivity`.
+ */
+enum class LobbyLauncherIcon(
+    val aliasClass: String,
+    val title: String,
+    val bgHex: String,
+    val fgStartHex: String,
+    val fgEndHex: String
+) {
+    MINT("app.localbridge.LauncherMint", "Mint", "#0B1119", "#A3E8B8", "#48D69B"),
+    OBSIDIAN("app.localbridge.LauncherObsidian", "Obsidian", "#0B0D12", "#93C5FD", "#22D3EE"),
+    COBALT("app.localbridge.LauncherCobalt", "Cobalt", "#050914", "#9AD2FF", "#64D2FF"),
+    MONO("app.localbridge.LauncherMono", "Mono", "#0A0B0E", "#FFFFFF", "#A7B4CE")
 }
 
 @Immutable
@@ -102,8 +133,32 @@ data class LobbyBrandConfig(
     val showWordmark: Boolean = true,
     val showPulseOutline: Boolean = true,
     val staticMonochrome: Boolean = false,
-    val dither: LobbyDitherConfig = LobbyDitherConfig()
+    val dither: LobbyDitherConfig = LobbyDitherConfig(),
+    val logoStyle: LobbyLogoStyle = LobbyLogoStyle.DITHERED,
+    val launcherIcon: LobbyLauncherIcon = LobbyLauncherIcon.MINT
 ) {
+    /**
+     * Switches the active in-app/splash logo style while keeping legacy dither/monochrome flags synchronized.
+     */
+    fun withLogoStyle(style: LobbyLogoStyle): LobbyBrandConfig = when (style) {
+        LobbyLogoStyle.DITHERED -> copy(
+            logoStyle = style,
+            dither = dither.copy(enabled = true),
+            staticMonochrome = false
+        )
+        LobbyLogoStyle.CLASSIC_SVG -> copy(
+            logoStyle = style,
+            dither = dither.copy(enabled = false),
+            staticMonochrome = false
+        )
+        LobbyLogoStyle.MONOCHROME -> copy(
+            logoStyle = style,
+            dither = dither.copy(enabled = false),
+            staticMonochrome = true
+        )
+        LobbyLogoStyle.CUSTOM_IMAGE -> copy(logoStyle = style)
+    }
+
     fun applyPreset(preset: LobbyBrandPreset): LobbyBrandConfig = when (preset) {
         LobbyBrandPreset.OFFICIAL_MINT -> copy(
             backgroundHex = "#0B1119",
@@ -180,7 +235,9 @@ data class LobbyBrandConfig(
         dither.gamma.toString(),
         dither.blur.toString(),
         dither.diffusionStrength.toString(),
-        dither.serpentine.toString()
+        dither.serpentine.toString(),
+        logoStyle.name,
+        launcherIcon.name
     ).joinToString("|")
 
     companion object {
@@ -189,6 +246,16 @@ data class LobbyBrandConfig(
             val p = raw.split("|")
             if (p.size < 9) return LobbyBrandConfig()
             val def = LobbyBrandConfig()
+            val parsedStaticMono = p.getOrNull(17)?.toBooleanStrictOrNull() ?: def.staticMonochrome
+            val parsedDitherEnabled = p.getOrNull(18)?.toBooleanStrictOrNull() ?: def.dither.enabled
+            val parsedLogoStyle = LobbyLogoStyle.values().firstOrNull { it.name == p.getOrNull(29) }
+                ?: when {
+                    parsedStaticMono -> LobbyLogoStyle.MONOCHROME
+                    parsedDitherEnabled -> LobbyLogoStyle.DITHERED
+                    else -> LobbyLogoStyle.CLASSIC_SVG
+                }
+            val parsedLauncherIcon = LobbyLauncherIcon.values().firstOrNull { it.name == p.getOrNull(30) }
+                ?: def.launcherIcon
             return LobbyBrandConfig(
                 backgroundHex = p.getOrNull(0)?.takeIf { it.startsWith("#") } ?: def.backgroundHex,
                 gradientStartHex = p.getOrNull(1)?.takeIf { it.startsWith("#") } ?: def.gradientStartHex,
@@ -207,9 +274,9 @@ data class LobbyBrandConfig(
                 showSignals = p.getOrNull(14)?.toBooleanStrictOrNull() ?: def.showSignals,
                 showWordmark = p.getOrNull(15)?.toBooleanStrictOrNull() ?: def.showWordmark,
                 showPulseOutline = p.getOrNull(16)?.toBooleanStrictOrNull() ?: def.showPulseOutline,
-                staticMonochrome = p.getOrNull(17)?.toBooleanStrictOrNull() ?: def.staticMonochrome,
+                staticMonochrome = parsedStaticMono,
                 dither = LobbyDitherConfig(
-                    enabled = p.getOrNull(18)?.toBooleanStrictOrNull() ?: def.dither.enabled,
+                    enabled = parsedDitherEnabled,
                     gridSize = p.getOrNull(19)?.toIntOrNull()?.coerceIn(24, 180) ?: def.dither.gridSize,
                     dotScale = p.getOrNull(20)?.toFloatOrNull()?.coerceIn(0.4f, 2.0f) ?: def.dither.dotScale,
                     invert = p.getOrNull(21)?.toBooleanStrictOrNull() ?: def.dither.invert,
@@ -220,7 +287,9 @@ data class LobbyBrandConfig(
                     blur = p.getOrNull(26)?.toFloatOrNull()?.coerceIn(0f, 10f) ?: def.dither.blur,
                     diffusionStrength = p.getOrNull(27)?.toFloatOrNull()?.coerceIn(0f, 1.5f) ?: def.dither.diffusionStrength,
                     serpentine = p.getOrNull(28)?.toBooleanStrictOrNull() ?: def.dither.serpentine
-                )
+                ),
+                logoStyle = parsedLogoStyle,
+                launcherIcon = parsedLauncherIcon
             )
         }
     }
@@ -396,12 +465,60 @@ fun LobbyStaticLogoMark(
 }
 
 /**
+ * Unified brand emblem renderer supporting all [LobbyLogoStyle] variants (`DITHERED`,
+ * `CLASSIC_SVG`, `MONOCHROME`, and `CUSTOM_IMAGE` with graceful fallback to vector mark).
+ */
+@Composable
+fun LobbyActiveLogoMark(
+    config: LobbyBrandConfig = LobbyBrandConfig(),
+    customLogoBitmap: ImageBitmap? = null,
+    interactive: Boolean = true,
+    gridSizeOverride: Int? = null,
+    externalRippleTrigger: Int = 0,
+    customCornerRadiusDp: Int = 10,
+    modifier: Modifier = Modifier
+) {
+    when {
+        config.logoStyle == LobbyLogoStyle.CUSTOM_IMAGE && customLogoBitmap != null -> {
+            Image(
+                bitmap = customLogoBitmap,
+                contentDescription = "LoBBY logo",
+                contentScale = ContentScale.Crop,
+                modifier = modifier
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(customCornerRadiusDp.dp))
+            )
+        }
+        config.logoStyle == LobbyLogoStyle.DITHERED ||
+            (config.logoStyle != LobbyLogoStyle.CLASSIC_SVG &&
+                config.logoStyle != LobbyLogoStyle.MONOCHROME &&
+                config.dither.enabled) -> {
+            LobbyDitheredLogo(
+                config = config,
+                interactive = interactive,
+                gridSizeOverride = gridSizeOverride,
+                externalRippleTrigger = externalRippleTrigger,
+                modifier = modifier
+            )
+        }
+        else -> {
+            val mono = config.logoStyle == LobbyLogoStyle.MONOCHROME || config.staticMonochrome
+            LobbyStaticLogoMark(
+                config = config.copy(staticMonochrome = mono),
+                modifier = modifier
+            )
+        }
+    }
+}
+
+/**
  * Native Compose animation of the clean approved LoBBY SVG silhouette (`lobby-icon.svg`),
  * animating scale, top-to-bottom reveal (or dithered particles), and subtle outline pulse.
  */
 @Composable
 fun LobbyAnimatedLogoMark(
     config: LobbyBrandConfig = LobbyBrandConfig(),
+    customLogoBitmap: ImageBitmap? = null,
     playTrigger: Int = 0,
     manualTimeSec: Float? = null,
     useDither: Boolean = config.dither.enabled,
@@ -409,6 +526,14 @@ fun LobbyAnimatedLogoMark(
     externalRippleTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
+    val isCustomImage = config.logoStyle == LobbyLogoStyle.CUSTOM_IMAGE && customLogoBitmap != null
+    val effectiveUseDither = !isCustomImage && (
+        config.logoStyle == LobbyLogoStyle.DITHERED ||
+            (config.logoStyle != LobbyLogoStyle.CLASSIC_SVG &&
+                config.logoStyle != LobbyLogoStyle.MONOCHROME &&
+                useDither)
+        )
+    val effectiveMono = config.logoStyle == LobbyLogoStyle.MONOCHROME || config.staticMonochrome
     val animTime = remember { Animatable(0f) }
     var lockRippleCount by remember { mutableIntStateOf(0) }
     var lockedFiredForTrigger by remember { mutableStateOf(false) }
@@ -442,8 +567,8 @@ fun LobbyAnimatedLogoMark(
     val revealFraction = FastOutSlowInEasing.transform(rawReveal)
     val settleScale = 0.93f + 0.07f * FastOutSlowInEasing.transform((timeSec / 0.75f).coerceIn(0f, 1f))
 
-    LaunchedEffect(timeSec, manualTimeSec, useDither) {
-        if (useDither && manualTimeSec == null && !lockedFiredForTrigger && timeSec >= 0.45f) {
+    LaunchedEffect(timeSec, manualTimeSec, effectiveUseDither) {
+        if (effectiveUseDither && manualTimeSec == null && !lockedFiredForTrigger && timeSec >= 0.45f) {
             lockedFiredForTrigger = true
             lockRippleCount++
         }
@@ -451,58 +576,70 @@ fun LobbyAnimatedLogoMark(
 
     Box(
         modifier = modifier
-            .aspectRatio(271f / 395f)
+            .aspectRatio(if (isCustomImage) 1f else 271f / 395f)
             .graphicsLayer {
                 scaleX = settleScale
                 scaleY = settleScale
             },
         contentAlignment = Alignment.Center
     ) {
-        if (useDither) {
-            LobbyDitheredLogo(
-                config = config,
-                interactive = interactive,
-                revealFraction = revealFraction,
-                externalRippleTrigger = lockRippleCount + externalRippleTrigger,
-                modifier = Modifier.fillMaxSize()
+        if (isCustomImage && customLogoBitmap != null) {
+            Image(
+                bitmap = customLogoBitmap,
+                contentDescription = "LoBBY logo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = revealFraction }
+                    .clip(RoundedCornerShape(28.dp))
             )
-        }
-
-        Canvas(Modifier.fillMaxSize()) {
-            val scale = minOf(size.width / 271f, size.height / 395f)
-            val ox = (size.width - 271f * scale) / 2f
-            val oy = (size.height - 395f * scale) / 2f
-            val markPath = buildLobbyMarkPath(scale, ox, oy)
-            val pulseColor = parseBrandColor(config.pulseOutlineHex, Color(0xFFC5F2D2))
-
-            if (!useDither && revealFraction > 0f) {
-                clipRect(
-                    left = ox - 4f * scale,
-                    top = oy,
-                    right = ox + 275f * scale,
-                    bottom = oy + 395f * scale * revealFraction
-                ) {
-                    if (config.staticMonochrome) {
-                        drawPath(path = markPath, color = parseBrandColor(config.wordmarkHex, Color.White))
-                    } else {
-                        drawPath(path = markPath, brush = brandMarkBrush(config, scale, ox, oy))
-                    }
-                }
+        } else {
+            if (effectiveUseDither) {
+                LobbyDitheredLogo(
+                    config = config,
+                    interactive = interactive,
+                    revealFraction = revealFraction,
+                    externalRippleTrigger = lockRippleCount + externalRippleTrigger,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
-            if (config.showPulseOutline && timeSec >= 0.95f) {
-                val alpha = if (manualTimeSec == null) {
-                    ((sin(pulsePhase - PI.toFloat() / 2f) + 1f) * 0.5f) * 0.24f
-                } else {
-                    val local = ((timeSec - 0.95f) / (LOBBY_BRAND_TIMELINE_SECONDS - 0.95f)).coerceIn(0f, 1f)
-                    sin(local * PI.toFloat()) * 0.24f
+            Canvas(Modifier.fillMaxSize()) {
+                val scale = minOf(size.width / 271f, size.height / 395f)
+                val ox = (size.width - 271f * scale) / 2f
+                val oy = (size.height - 395f * scale) / 2f
+                val markPath = buildLobbyMarkPath(scale, ox, oy)
+                val pulseColor = parseBrandColor(config.pulseOutlineHex, Color(0xFFC5F2D2))
+
+                if (!effectiveUseDither && revealFraction > 0f) {
+                    clipRect(
+                        left = ox - 4f * scale,
+                        top = oy,
+                        right = ox + 275f * scale,
+                        bottom = oy + 395f * scale * revealFraction
+                    ) {
+                        if (effectiveMono) {
+                            drawPath(path = markPath, color = parseBrandColor(config.wordmarkHex, Color.White))
+                        } else {
+                            drawPath(path = markPath, brush = brandMarkBrush(config, scale, ox, oy))
+                        }
+                    }
                 }
-                if (alpha > 0.004f) {
-                    drawPath(
-                        path = markPath,
-                        color = pulseColor.copy(alpha = alpha),
-                        style = Stroke(width = (2.2f * scale).coerceAtLeast(1.2f), join = StrokeJoin.Round)
-                    )
+
+                if (config.showPulseOutline && timeSec >= 0.95f) {
+                    val alpha = if (manualTimeSec == null) {
+                        ((sin(pulsePhase - PI.toFloat() / 2f) + 1f) * 0.5f) * 0.24f
+                    } else {
+                        val local = ((timeSec - 0.95f) / (LOBBY_BRAND_TIMELINE_SECONDS - 0.95f)).coerceIn(0f, 1f)
+                        sin(local * PI.toFloat()) * 0.24f
+                    }
+                    if (alpha > 0.004f) {
+                        drawPath(
+                            path = markPath,
+                            color = pulseColor.copy(alpha = alpha),
+                            style = Stroke(width = (2.2f * scale).coerceAtLeast(1.2f), join = StrokeJoin.Round)
+                        )
+                    }
                 }
             }
         }
@@ -515,6 +652,7 @@ fun LobbyAnimatedLogoMark(
 @Composable
 fun LobbySplashComposition(
     config: LobbyBrandConfig = LobbyBrandConfig(),
+    customLogoBitmap: ImageBitmap? = null,
     playTrigger: Int = 0,
     manualTimeSec: Float? = null,
     staticOnly: Boolean = false,
@@ -580,21 +718,17 @@ fun LobbySplashComposition(
         ) {
             val markWidth = (271f * 0.58f * unitScale).dp
             if (staticOnly) {
-                if (config.dither.enabled) {
-                    LobbyDitheredLogo(
-                        config = config,
-                        interactive = false,
-                        modifier = Modifier.width(markWidth)
-                    )
-                } else {
-                    LobbyStaticLogoMark(
-                        config = config,
-                        modifier = Modifier.width(markWidth)
-                    )
-                }
+                LobbyActiveLogoMark(
+                    config = config,
+                    customLogoBitmap = customLogoBitmap,
+                    interactive = false,
+                    customCornerRadiusDp = 26,
+                    modifier = Modifier.width(markWidth)
+                )
             } else {
                 LobbyAnimatedLogoMark(
                     config = config,
+                    customLogoBitmap = customLogoBitmap,
                     playTrigger = playTrigger,
                     manualTimeSec = manualTimeSec,
                     modifier = Modifier.width(markWidth)
@@ -639,6 +773,7 @@ fun LobbySplashOverlay(
     config: LobbyBrandConfig,
     playTrigger: Int,
     onFinished: () -> Unit,
+    customLogoBitmap: ImageBitmap? = null,
     modifier: Modifier = Modifier
 ) {
     LaunchedEffect(visible, playTrigger, config.speedScale) {
@@ -665,6 +800,7 @@ fun LobbySplashOverlay(
         ) {
             LobbySplashComposition(
                 config = config.copy(loopAnimation = false),
+                customLogoBitmap = customLogoBitmap,
                 playTrigger = playTrigger,
                 modifier = Modifier.fillMaxSize()
             )

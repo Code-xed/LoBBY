@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -62,9 +63,8 @@ import app.localbridge.shared.components.LobbySheet
 import app.localbridge.shared.components.LobbySwitch
 import app.localbridge.shared.components.SettingsInfoCard
 import app.localbridge.shared.components.deviceSigilPrimaryColor
+import app.localbridge.shared.brand.LobbyActiveLogoMark
 import app.localbridge.shared.brand.LobbyBrandConfig
-import app.localbridge.shared.brand.LobbyDitheredLogo
-import app.localbridge.shared.brand.LobbyStaticLogoMark
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.components.LocalSheetClose
@@ -129,6 +129,7 @@ fun HomeScreen(
     onToggleWebdav: (Boolean) -> Unit = {},
     onUseWebdavFallback: () -> Unit = {},
     brandConfig: LobbyBrandConfig = LobbyBrandConfig(),
+    customLogoBitmap: ImageBitmap? = null,
     pairingInProgress: Boolean = false,
     onPairDevice: (DiscoveredDevice) -> Unit = {}
 ) {
@@ -171,19 +172,14 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            if (brandConfig.dither.enabled) {
-                LobbyDitheredLogo(
-                    config = brandConfig,
-                    gridSizeOverride = 36,
-                    interactive = true,
-                    modifier = Modifier.height(31.dp)
-                )
-            } else {
-                LobbyStaticLogoMark(
-                    config = brandConfig,
-                    modifier = Modifier.height(31.dp)
-                )
-            }
+            LobbyActiveLogoMark(
+                config = brandConfig,
+                customLogoBitmap = customLogoBitmap,
+                gridSizeOverride = 36,
+                interactive = true,
+                customCornerRadiusDp = 9,
+                modifier = Modifier.height(31.dp)
+            )
             Text(
                 "oBBY",
                 fontSize = 32.sp,

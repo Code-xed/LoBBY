@@ -2,6 +2,7 @@ package app.localbridge.shared.brand
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,7 +65,7 @@ import com.adamglin.phosphoricons.fill.Play
 import kotlin.math.roundToInt
 
 private enum class BrandAssetPreview(val label: String) {
-    DITHERED("Dithered"),
+    ACTIVE_MARK("Active"),
     ANIMATED_ICON("Anim Icon"),
     STATIC_ICON("Static Icon"),
     ANIMATED_SPLASH("Anim Splash"),
@@ -115,9 +118,13 @@ fun LobbyBrandStudioContent(
     config: LobbyBrandConfig,
     onUpdateConfig: (LobbyBrandConfig) -> Unit,
     onLaunchFullscreenSplash: () -> Unit,
+    customLogoBitmap: ImageBitmap? = null,
+    onPickCustomLogo: () -> Unit = {},
+    onClearCustomLogo: () -> Unit = {},
+    onSelectLauncherIcon: (LobbyLauncherIcon) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var previewMode by remember { mutableStateOf(BrandAssetPreview.DITHERED) }
+    var previewMode by remember { mutableStateOf(BrandAssetPreview.ACTIVE_MARK) }
     var playTrigger by remember { mutableIntStateOf(0) }
     var rippleTrigger by remember { mutableIntStateOf(0) }
     var scrubEnabled by remember { mutableStateOf(false) }
@@ -131,6 +138,16 @@ fun LobbyBrandStudioContent(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // 0. Custom Logo & Home Screen Icon Switcher
+        LobbyLogoAndIconSwitcherSection(
+            config = config,
+            customLogoBitmap = customLogoBitmap,
+            onUpdateConfig = onUpdateConfig,
+            onPickCustomLogo = onPickCustomLogo,
+            onClearCustomLogo = onClearCustomLogo,
+            onSelectLauncherIcon = onSelectLauncherIcon
+        )
+
         // 1. Live Asset Stage
         LobbySection(title = "Asset preview stage", accent = Color(0xFF25C7B2)) {
             LobbyGroupItem(index = 0, count = 2) {
@@ -161,11 +178,7 @@ fun LobbyBrandStudioContent(
                             .height(290.dp)
                             .clip(stageShape)
                             .let {
-                                if (transparentBgPreview && (previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.STATIC_ICON)) {
-                                    it.background(stageBg)
-                                } else {
-                                    it.background(stageBg)
-                                }
+                                it.background(stageBg)
                             }
                             .border(
                                 width = 1.dp,
@@ -174,23 +187,26 @@ fun LobbyBrandStudioContent(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (transparentBgPreview && (previewMode == BrandAssetPreview.DITHERED || previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.STATIC_ICON)) {
+                        if (transparentBgPreview && (previewMode == BrandAssetPreview.ACTIVE_MARK || previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.STATIC_ICON)) {
                             CheckerboardBackdrop(Modifier.fillMaxSize())
                         }
 
                         val manualT = if (scrubEnabled) scrubTimeSec else null
                         when (previewMode) {
-                            BrandAssetPreview.DITHERED -> {
-                                LobbyDitheredLogo(
+                            BrandAssetPreview.ACTIVE_MARK -> {
+                                LobbyActiveLogoMark(
                                     config = config,
+                                    customLogoBitmap = customLogoBitmap,
                                     interactive = true,
                                     externalRippleTrigger = rippleTrigger,
-                                    modifier = Modifier.height(216.dp)
+                                    customCornerRadiusDp = 28,
+                                    modifier = Modifier.height(210.dp)
                                 )
                             }
                             BrandAssetPreview.ANIMATED_ICON -> {
                                 LobbyAnimatedLogoMark(
                                     config = config,
+                                    customLogoBitmap = customLogoBitmap,
                                     playTrigger = playTrigger,
                                     manualTimeSec = manualT,
                                     interactive = true,
@@ -207,6 +223,7 @@ fun LobbyBrandStudioContent(
                             BrandAssetPreview.ANIMATED_SPLASH -> {
                                 LobbySplashComposition(
                                     config = config,
+                                    customLogoBitmap = customLogoBitmap,
                                     playTrigger = playTrigger,
                                     manualTimeSec = manualT,
                                     staticOnly = false,
@@ -220,6 +237,7 @@ fun LobbyBrandStudioContent(
                             BrandAssetPreview.STATIC_SPLASH -> {
                                 LobbySplashComposition(
                                     config = config,
+                                    customLogoBitmap = customLogoBitmap,
                                     staticOnly = true,
                                     modifier = Modifier
                                         .height(266.dp)
@@ -230,7 +248,7 @@ fun LobbyBrandStudioContent(
                             }
                         }
 
-                        if (previewMode == BrandAssetPreview.DITHERED || previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.ANIMATED_SPLASH) {
+                        if (previewMode == BrandAssetPreview.ACTIVE_MARK || previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.ANIMATED_SPLASH) {
                             Surface(
                                 shape = CircleShape,
                                 color = Color.Black.copy(alpha = 0.48f),
@@ -241,7 +259,10 @@ fun LobbyBrandStudioContent(
                             ) {
                                 Text(
                                     text = when {
-                                        previewMode == BrandAssetPreview.DITHERED -> "Drag or tap logo to ripple · grid ${config.dither.gridSize}"
+                                        previewMode == BrandAssetPreview.ACTIVE_MARK && config.logoStyle == LobbyLogoStyle.DITHERED ->
+                                            "Drag or tap logo to ripple · grid ${config.dither.gridSize}"
+                                        previewMode == BrandAssetPreview.ACTIVE_MARK ->
+                                            "${config.logoStyle.title} active"
                                         scrubEnabled -> {
                                             val s = (scrubTimeSec * 100f).roundToInt() / 100f
                                             "${s}s · ${phaseDescription(scrubTimeSec)}"
@@ -257,7 +278,7 @@ fun LobbyBrandStudioContent(
                     }
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (previewMode == BrandAssetPreview.DITHERED) {
+                        if (previewMode == BrandAssetPreview.ACTIVE_MARK && config.logoStyle == LobbyLogoStyle.DITHERED) {
                             OutlinedButton(
                                 onClick = { rippleTrigger++ },
                                 modifier = Modifier.weight(1f),
@@ -281,7 +302,7 @@ fun LobbyBrandStudioContent(
                                 Text("Replay")
                             }
                         }
-                        if (previewMode == BrandAssetPreview.DITHERED || previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.STATIC_ICON) {
+                        if (previewMode == BrandAssetPreview.ACTIVE_MARK || previewMode == BrandAssetPreview.ANIMATED_ICON || previewMode == BrandAssetPreview.STATIC_ICON) {
                             OutlinedButton(
                                 onClick = { transparentBgPreview = !transparentBgPreview },
                                 modifier = Modifier.weight(1f),
@@ -519,8 +540,16 @@ fun LobbyBrandStudioContent(
                 SettingsToggle(
                     title = "Monochrome icon fill",
                     subtitle = "Switch between 3-stop gradient and solid currentColor silhouette",
-                    checked = config.staticMonochrome,
-                    onCheckedChange = { onUpdateConfig(config.copy(staticMonochrome = it)) }
+                    checked = config.logoStyle == LobbyLogoStyle.MONOCHROME || config.staticMonochrome,
+                    onCheckedChange = {
+                        onUpdateConfig(
+                            config.withLogoStyle(
+                                if (it) LobbyLogoStyle.MONOCHROME
+                                else if (config.dither.enabled) LobbyLogoStyle.DITHERED
+                                else LobbyLogoStyle.CLASSIC_SVG
+                            )
+                        )
+                    }
                 )
             }
         }
@@ -530,8 +559,16 @@ fun LobbyBrandStudioContent(
                 SettingsToggle(
                     title = "Enable dithered logo",
                     subtitle = "Render interactive error-diffusion particles across header, About & splash",
-                    checked = config.dither.enabled,
-                    onCheckedChange = { onUpdateConfig(config.copy(dither = config.dither.copy(enabled = it))) }
+                    checked = config.logoStyle == LobbyLogoStyle.DITHERED,
+                    onCheckedChange = {
+                        onUpdateConfig(
+                            config.withLogoStyle(
+                                if (it) LobbyLogoStyle.DITHERED
+                                else if (config.staticMonochrome) LobbyLogoStyle.MONOCHROME
+                                else LobbyLogoStyle.CLASSIC_SVG
+                            )
+                        )
+                    }
                 )
             }
             LobbyGroupItem(index = 1, count = 4) {
@@ -622,7 +659,11 @@ fun LobbyBrandStudioContent(
             LobbyGroupItem(index = 1, count = 2) {
                 Box(Modifier.padding(14.dp)) {
                     OutlinedButton(
-                        onClick = { onUpdateConfig(LobbyBrandConfig()) },
+                        onClick = {
+                            onClearCustomLogo()
+                            onSelectLauncherIcon(LobbyLauncherIcon.MINT)
+                            onUpdateConfig(LobbyBrandConfig())
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         shape = CircleShape,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
@@ -630,6 +671,151 @@ fun LobbyBrandStudioContent(
                         Text("Reset all brand assets to defaults")
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Shared section allowing instant switching between built-in logo renderers, user-picked
+ * custom images, and Android adaptive launcher icons.
+ */
+@Composable
+fun LobbyLogoAndIconSwitcherSection(
+    config: LobbyBrandConfig,
+    customLogoBitmap: ImageBitmap?,
+    onUpdateConfig: (LobbyBrandConfig) -> Unit,
+    onPickCustomLogo: () -> Unit,
+    onClearCustomLogo: () -> Unit,
+    onSelectLauncherIcon: (LobbyLauncherIcon) -> Unit
+) {
+    LobbySection(title = "Logo & app icon switcher", accent = Color(0xFF25C7B2)) {
+        LobbyGroupItem(index = 0, count = 2) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "In-app & splash logo",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                LobbyLogoStyle.values().toList().chunked(2).forEach { rowStyles ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowStyles.forEach { style ->
+                            LobbyFilterChip(
+                                selected = config.logoStyle == style,
+                                onClick = {
+                                    onUpdateConfig(config.withLogoStyle(style))
+                                    if (style == LobbyLogoStyle.CUSTOM_IMAGE && customLogoBitmap == null) {
+                                        onPickCustomLogo()
+                                    }
+                                },
+                                label = style.title,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (customLogoBitmap != null) {
+                        Image(
+                            bitmap = customLogoBitmap,
+                            contentDescription = "Custom logo preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onPickCustomLogo,
+                        modifier = Modifier.weight(1f),
+                        shape = CircleShape
+                    ) {
+                        Text(if (customLogoBitmap != null) "Replace custom image" else "Choose custom image")
+                    }
+                    if (customLogoBitmap != null) {
+                        TextButton(onClick = onClearCustomLogo) {
+                            Text("Remove", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+                Text(
+                    text = config.logoStyle.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        LobbyGroupItem(index = 1, count = 2) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Home screen app icon",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LobbyLauncherIcon.values().forEach { iconVariant ->
+                        val selected = config.launcherIcon == iconVariant
+                        val tileShape = RoundedCornerShape(16.dp)
+                        val bg = parseBrandColor(iconVariant.bgHex, Color(0xFF0B1119))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(tileShape)
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.14f),
+                                    shape = tileShape
+                                )
+                                .clickable {
+                                    onUpdateConfig(config.copy(launcherIcon = iconVariant))
+                                    onSelectLauncherIcon(iconVariant)
+                                }
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(bg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                LobbyStaticLogoMark(
+                                    config = LobbyBrandConfig(
+                                        gradientStartHex = iconVariant.fgStartHex,
+                                        gradientMidHex = iconVariant.fgEndHex,
+                                        gradientEndHex = iconVariant.fgEndHex
+                                    ),
+                                    modifier = Modifier.height(22.dp)
+                                )
+                            }
+                            Text(
+                                text = iconVariant.title,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "Switches the launcher icon on your home screen. Some Android launchers take a few seconds to refresh.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

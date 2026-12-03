@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +67,8 @@ import app.localbridge.shared.WebdavInterfaceInfo
 import app.localbridge.shared.WifiCapabilityInfo
 import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.brand.LobbyBrandStudioContent
+import app.localbridge.shared.brand.LobbyLauncherIcon
+import app.localbridge.shared.brand.LobbyLogoAndIconSwitcherSection
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyPrimaryButton
@@ -207,6 +210,10 @@ fun SettingsScreen(
     onSelectThemePack: (LobbyThemePack) -> Unit = {},
     brandConfig: LobbyBrandConfig = LobbyBrandConfig(),
     onUpdateBrandConfig: (LobbyBrandConfig) -> Unit = {},
+    customLogoBitmap: ImageBitmap? = null,
+    onPickCustomLogo: () -> Unit = {},
+    onClearCustomLogo: () -> Unit = {},
+    onSelectLauncherIcon: (LobbyLauncherIcon) -> Unit = {},
     onLaunchSplashPreview: () -> Unit = {},
     onOpenUrl: (String) -> Unit = {},
     loopbackRunning: Boolean = false,
@@ -542,11 +549,20 @@ fun SettingsScreen(
                     }
                 }
 
+                LobbyLogoAndIconSwitcherSection(
+                    config = brandConfig,
+                    customLogoBitmap = customLogoBitmap,
+                    onUpdateConfig = onUpdateBrandConfig,
+                    onPickCustomLogo = onPickCustomLogo,
+                    onClearCustomLogo = onClearCustomLogo,
+                    onSelectLauncherIcon = onSelectLauncherIcon
+                )
+
                 LobbySection(title = "Brand & asset debugger", accent = Color(0xFF25C7B2)) {
                     LobbyGroupItem(index = 0, count = 1) {
                         SettingsRow(
                             title = "Open Brand & Asset Studio",
-                            subtitle = "Fiddle with animated/static logo, splash screen & custom colors",
+                            subtitle = "Customize colors, dither engine, custom logo & fullscreen splash",
                             icon = PhosphorIcons.Bold.Image,
                             accent = Color(0xFF25C7B2),
                             onClick = { onSelectCategory("brand_studio") }
@@ -559,7 +575,7 @@ fun SettingsScreen(
         "brand_studio" -> {
             SettingsCategoryPage(
                 title = "Brand & asset studio",
-                subtitle = "Inspect logo & splash animations, scrub frames, and tune every brand color live.",
+                subtitle = "Switch custom logos & home screen icons, inspect animations, and tune every brand color live.",
                 eyebrow = "DEBUGGER",
                 icon = PhosphorIcons.Bold.Image,
                 accent = Color(0xFF25C7B2),
@@ -569,7 +585,11 @@ fun SettingsScreen(
                 LobbyBrandStudioContent(
                     config = brandConfig,
                     onUpdateConfig = onUpdateBrandConfig,
-                    onLaunchFullscreenSplash = onLaunchSplashPreview
+                    onLaunchFullscreenSplash = onLaunchSplashPreview,
+                    customLogoBitmap = customLogoBitmap,
+                    onPickCustomLogo = onPickCustomLogo,
+                    onClearCustomLogo = onClearCustomLogo,
+                    onSelectLauncherIcon = onSelectLauncherIcon
                 )
             }
         }
@@ -1383,6 +1403,7 @@ fun SettingsScreen(
             ) {
                 AboutProjectAndSupportSections(
                     brandConfig = brandConfig,
+                    customLogoBitmap = customLogoBitmap,
                     onOpenUrl = onOpenUrl
                 )
 

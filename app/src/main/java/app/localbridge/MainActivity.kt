@@ -8,8 +8,10 @@ import android.os.Bundle
 import android.os.Build
 import android.os.Environment
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -44,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -101,6 +104,11 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                splashScreenView.remove()
+            }
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ConfigBackupStore.restoreIfNeeded(this)
         val prefs = getSharedPreferences("localbridge", MODE_PRIVATE)
@@ -166,6 +174,9 @@ class MainActivity : ComponentActivity() {
             }
             var brandConfig by remember {
                 mutableStateOf(LobbyBrandConfig.deserialize(prefs.getString("brand_config", null)))
+            }
+            var customLogoBitmap by remember {
+                mutableStateOf(loadCustomLogoBitmap())
             }
             var showSplashOverlay by remember {
                 mutableStateOf(brandConfig.showSplashOnLaunch && readSharedItems(intent).isEmpty())
@@ -546,6 +557,20 @@ class MainActivity : ComponentActivity() {
                         benchmarkFile = describeSharedItem(uri)
                     }
                 }
+                val customLogoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                    if (uri != null) {
+                        val saved = saveCustomLogoFromUri(uri)
+                        if (saved != null) {
+                            customLogoBitmap = saved
+                            val updated = brandConfig.withLogoStyle(LobbyLogoStyle.CUSTOM_IMAGE)
+                            brandConfig = updated
+                            prefs.edit().putString("brand_config", updated.serialize()).apply()
+                            status = "Custom logo applied"
+                        } else {
+                            status = "Could not load selected image"
+                        }
+                    }
+                }
 
                 var dismissedIncomingIds by remember { mutableStateOf(setOf<String>()) }
                 val scrollPositions = remember { mutableMapOf<String, androidx.compose.foundation.ScrollState>() }
@@ -716,6 +741,7 @@ class MainActivity : ComponentActivity() {
                                     qrDialog = true
                                 },
                                 brandConfig = brandConfig,
+                                customLogoBitmap = customLogoBitmap,
                                 pairingInProgress = pairingInProgress,
                                 onPairDevice = beginDevicePairing
                             )
@@ -1215,6 +1241,22 @@ class MainActivity : ComponentActivity() {
                                     brandConfig = updated
                                     prefs.edit().putString("brand_config", updated.serialize()).apply()
                                 },
+                                customLogoBitmap = customLogoBitmap,
+                                onPickCustomLogo = {
+                                    customLogoPicker.launch(arrayOf("image/*"))
+                                },
+                                onClearCustomLogo = {
+                                    clearCustomLogo()
+                                    customLogoBitmap = null
+                                    if (brandConfig.logoStyle == LobbyLogoStyle.CUSTOM_IMAGE) {
+                                        val reverted = brandConfig.withLogoStyle(LobbyLogoStyle.DITHERED)
+                                        brandConfig = reverted
+                                        prefs.edit().putString("brand_config", reverted.serialize()).apply()
+                                    }
+                                },
+                                onSelectLauncherIcon = { icon ->
+                                    applyLauncherIcon(icon)
+                                },
                                 onLaunchSplashPreview = {
                                     splashPlayTrigger++
                                     showSplashOverlay = true
@@ -1281,6 +1323,7 @@ class MainActivity : ComponentActivity() {
                                 loopbackCopied = true
                             },
                             brandConfig = brandConfig,
+                            customLogoBitmap = customLogoBitmap,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1626,7 +1669,8 @@ class MainActivity : ComponentActivity() {
                         visible = showSplashOverlay,
                         config = brandConfig,
                         playTrigger = splashPlayTrigger,
-                        onFinished = { showSplashOverlay = false }
+                        onFinished = { showSplashOverlay = false },
+                        customLogoBitmap = customLogoBitmap
                     )
                 }
                 }
@@ -1754,6 +1798,79 @@ class MainActivity : ComponentActivity() {
                 ?: candidates.firstOrNull()?.second
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun customLogoFile(): File = File(filesDir, "custom_lobby_logo.png")
+
+    private fun loadCustomLogoBitmap(): ImageBitmap? = try {
+        val f = customLogoFile()
+        if (f.exists()) BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() else null
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun saveCustomLogoFromUri(uri: Uri): ImageBitmap? = try {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        }
+        val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+        var sample = 1
+        while (maxDim / sample > 1024) {
+            sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return null
+
+        val targetMax = 512
+        val longest = maxOf(decoded.width, decoded.height)
+        val finalBitmap = if (longest > targetMax && longest > 0) {
+            val ratio = targetMax.toFloat() / longest.toFloat()
+            val w = (decoded.width * ratio).toInt().coerceAtLeast(1)
+            val h = (decoded.height * ratio).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(decoded, w, h, true).also {
+                if (it !== decoded) decoded.recycle()
+            }
+        } else {
+            decoded
+        }
+        customLogoFile().outputStream().use { out ->
+            finalBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        finalBitmap.asImageBitmap()
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun clearCustomLogo() {
+        try {
+            val f = customLogoFile()
+            if (f.exists()) f.delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun applyLauncherIcon(target: LobbyLauncherIcon) {
+        try {
+            val pm = packageManager
+            pm.setComponentEnabledSetting(
+                ComponentName(this, target.aliasClass),
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            LobbyLauncherIcon.values().forEach { candidate ->
+                if (candidate != target) {
+                    pm.setComponentEnabledSetting(
+                        ComponentName(this, candidate.aliasClass),
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                }
+            }
+        } catch (_: Exception) {
         }
     }
 }

@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.LoBBY" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@drawable/lobby_launch_window_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowSplashScreenBackground">#0B1119</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/lobby_transparent_splash_icon</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
+    </style>
+</resources>

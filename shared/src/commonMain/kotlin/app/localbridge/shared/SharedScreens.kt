@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -39,9 +40,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.localbridge.shared.brand.LobbyActiveLogoMark
 import app.localbridge.shared.brand.LobbyAnimatedLogoMark
 import app.localbridge.shared.brand.LobbyBrandConfig
-import app.localbridge.shared.brand.LobbyDitheredLogo
+import app.localbridge.shared.brand.LobbyLogoStyle
 import app.localbridge.shared.brand.parseBrandColor
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyPrimaryButton
@@ -126,6 +128,7 @@ fun SharedInfoPage(
     onRunLoopback: () -> Unit,
     onCopyLoopbackLogs: () -> Unit,
     brandConfig: LobbyBrandConfig = LobbyBrandConfig(),
+    customLogoBitmap: ImageBitmap? = null,
     modifier: Modifier = Modifier
 ) {
     val feedback = LocalFeedback.current
@@ -158,7 +161,11 @@ fun SharedInfoPage(
             if (isHelp) {
                 HelpFaqSections()
             } else {
-                AboutProjectAndSupportSections(brandConfig = brandConfig, onOpenUrl = onOpenUrl)
+                AboutProjectAndSupportSections(
+                    brandConfig = brandConfig,
+                    customLogoBitmap = customLogoBitmap,
+                    onOpenUrl = onOpenUrl
+                )
                 AboutLicensesSections(onOpenUrl = onOpenUrl)
                 AboutAcknowledgementsSection(onOpenUrl = onOpenUrl)
             }
@@ -293,6 +300,7 @@ fun LoopbackSelfTestSection(
 @Composable
 fun AboutProjectAndSupportSections(
     brandConfig: LobbyBrandConfig,
+    customLogoBitmap: ImageBitmap? = null,
     onOpenUrl: (String) -> Unit
 ) {
     val feedback = LocalFeedback.current
@@ -309,10 +317,12 @@ fun AboutProjectAndSupportSections(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (brandConfig.dither.enabled) {
-                    LobbyDitheredLogo(
+                if (brandConfig.logoStyle == LobbyLogoStyle.DITHERED) {
+                    LobbyActiveLogoMark(
                         config = brandConfig,
+                        customLogoBitmap = customLogoBitmap,
                         interactive = true,
+                        customCornerRadiusDp = 24,
                         modifier = Modifier.size(136.dp)
                     )
                     Text(
@@ -323,7 +333,13 @@ fun AboutProjectAndSupportSections(
                 } else {
                     LobbyAnimatedLogoMark(
                         config = brandConfig,
+                        customLogoBitmap = customLogoBitmap,
                         modifier = Modifier.size(110.dp)
+                    )
+                    Text(
+                        text = "Active logo style: ${brandConfig.logoStyle.title}",
+                        fontSize = 11.sp,
+                        color = parseBrandColor(brandConfig.taglineHex, Color(0xFF8B9AA8))
                     )
                 }
             }

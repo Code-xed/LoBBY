@@ -4,7 +4,4 @@
             <solid android:color="#0B1119" />
         </shape>
     </item>
-    <item
-        android:drawable="@drawable/ic_lobby_mark"
-        android:gravity="center" />
 </layer-list>

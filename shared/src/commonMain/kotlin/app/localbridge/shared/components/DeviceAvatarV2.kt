@@ -42,9 +42,10 @@ import app.localbridge.shared.design.LocalLobbyMotion
 import app.localbridge.shared.design.rememberLobbyClock
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.bold.Check
-import com.adamglin.phosphoricons.bold.ShieldCheck
 import com.adamglin.phosphoricons.bold.X
+import com.adamglin.phosphoricons.fill.ShieldCheck
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -291,7 +292,7 @@ fun DeviceAvatarV2(
                         .background(surfaceColor, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(PhosphorIcons.Bold.ShieldCheck, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(14.dp))
+                    Icon(PhosphorIcons.Fill.ShieldCheck, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(14.dp))
                 }
             }
             resolving -> {

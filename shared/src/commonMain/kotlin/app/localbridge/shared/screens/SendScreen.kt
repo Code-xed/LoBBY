@@ -49,7 +49,6 @@ import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.FilePreviewStack
 import app.localbridge.shared.components.LobbyGroupItem
-import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.SettingsRow
@@ -186,14 +185,23 @@ fun SendScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                     )
                 }
-                LobbyPrimaryButton(
-                    text = "Turn on",
-                    compact = true,
-                    onClick = {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.lobbyPressable(shape = CircleShape) {
                         feedback.playHaptic(HapticEvent.MEDIUM)
                         onToggleServer()
                     }
-                )
+                ) {
+                    Text(
+                        text = "Turn on",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
             }
         }
     }
@@ -514,7 +522,7 @@ fun SendScreen(
                             Text(transferError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             val retryTarget = selectedDevice
                             if (!sending && retryTarget != null && selectedFiles.isNotEmpty() && (phase == SendPhase.FAILED || phase == SendPhase.DECLINED)) {
-                                LobbyOutlinedButton(
+                                OutlinedButton(
                                     onClick = {
                                         feedback.selection()
                                         dropletController?.launch(
@@ -525,6 +533,7 @@ fun SendScreen(
                                         )
                                         onStartTransfer(retryTarget)
                                     },
+                                    shape = CircleShape,
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text("Retry transfer") }
                             }
@@ -542,21 +551,22 @@ fun SendScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                LobbyOutlinedButton(
+                                OutlinedButton(
                                     onClick = {
                                         feedback.selection()
                                         if (transferPaused) onResumeTransfer() else onPauseTransfer()
                                     },
+                                    shape = CircleShape,
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(if (transferPaused) "Resume" else "Pause")
                                 }
-                                LobbyOutlinedButton(
+                                OutlinedButton(
                                     onClick = {
                                         feedback.playHaptic(HapticEvent.WARNING)
                                         onCancelTransfer()
                                     },
-                                    destructive = true,
+                                    shape = CircleShape,
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text("Cancel")
@@ -674,10 +684,11 @@ fun SendScreen(
             }
 
             if (selectedPeer != null && !selectedPeerTrusted) {
-                LobbyOutlinedButton(
+                OutlinedButton(
                     enabled = !pairingInProgress && !sending,
                     onClick = { feedback.selection(); onPairDevice(selectedPeer) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape
                 ) { Text(if (pairingInProgress) "Pairing…" else "Pair this device (optional)") }
             }
 
@@ -707,13 +718,13 @@ fun SendScreen(
             )
 
             if (sending) {
-                LobbyOutlinedButton(
+                OutlinedButton(
                     onClick = {
                         dropletController?.cancel()
                         onCancelTransfer()
                     },
-                    destructive = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape
                 ) { Text("Cancel transfer") }
             }
 
@@ -721,12 +732,13 @@ fun SendScreen(
                 Text(transferStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
 
-            LobbyOutlinedButton(
+            OutlinedButton(
                 onClick = {
                     feedback.selection()
                     onUseWebdavFallback()
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                shape = CircleShape
             ) {
                 Text("Having problems transferring? Use WebDAV mode instead", fontSize = 12.sp)
             }
@@ -798,19 +810,21 @@ fun SendScreen(
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         if (entry.status == "completed" && entry.uri.isNotBlank()) {
-                                            LobbyPrimaryButton(
-                                                text = "Open",
-                                                compact = true,
-                                                onClick = { feedback.selection(); onOpenHistoryEntry(entry, false) }
-                                            )
-                                            LobbyOutlinedButton(
+                                            Button(
+                                                onClick = { feedback.selection(); onOpenHistoryEntry(entry, false) },
+                                                shape = CircleShape,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                            ) { Text("Open", fontSize = 11.sp) }
+                                            OutlinedButton(
                                                 onClick = { feedback.selection(); onOpenHistoryEntry(entry, true) },
+                                                shape = CircleShape,
                                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                             ) { Text("Share", fontSize = 11.sp) }
                                         }
-                                        LobbyOutlinedButton(
+                                        OutlinedButton(
                                             onClick = { feedback.playHaptic(HapticEvent.WARNING); onDeleteHistoryEntry(entry) },
-                                            destructive = true,
+                                            shape = CircleShape,
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                         ) { Text("Delete", fontSize = 11.sp) }
                                     }

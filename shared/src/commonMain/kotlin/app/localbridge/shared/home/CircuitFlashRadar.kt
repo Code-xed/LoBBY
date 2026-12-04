@@ -188,25 +188,13 @@ fun CircuitFlashRadar(
     val trackingPath = remember { Path() }
 
     val themeSpec = LocalLobbyThemeSpec.current
-    val radarShape = RoundedCornerShape(themeSpec.shapes.cardRadiusDp.dp)
+    val containerBg = if (themeSpec.isGlass) surfaceBg.copy(alpha = themeSpec.cardFillAlpha) else surfaceBg
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .height(410.dp)
-            .clip(radarShape)
-            .let {
-                if (themeSpec.isGlass) {
-                    it.lobbyGlassSurface(
-                        shape = radarShape,
-                        spec = themeSpec,
-                        baseColor = surfaceBg,
-                        fillAlpha = themeSpec.cardFillAlpha
-                    )
-                } else it
-            },
-        shape = radarShape,
-        color = if (themeSpec.isGlass) Color.Transparent else surfaceBg,
+            .height(410.dp),
+        shape = RectangleShape,
+        color = containerBg,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Box(Modifier.fillMaxSize()) {

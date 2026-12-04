@@ -3,7 +3,6 @@ package app.localbridge.shared.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -38,12 +37,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,8 +66,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Action button driven entirely by [LocalLobbyThemeSpec] with dense frosted glass glaze,
- * top specular bevel highlight, height, elevation, and border tokens.
+ * Full-width primary action button driven entirely by [LocalLobbyThemeSpec]
+ * shape, height, elevation, border, and surface tokens.
  */
 @Composable
 fun LobbyPrimaryButton(
@@ -79,25 +76,16 @@ fun LobbyPrimaryButton(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     loading: Boolean = false,
-    enabled: Boolean = true,
-    compact: Boolean = false,
-    fullWidth: Boolean = !compact
+    enabled: Boolean = true
 ) {
     val spec = LocalLobbyThemeSpec.current
     val btnShape = RoundedCornerShape(spec.shapes.buttonRadiusDp.dp)
-    val primary = MaterialTheme.colorScheme.primary
-    val topFrost = lerp(primary, Color.White, if (spec.isDark) 0.14f else 0.18f)
-    val bottomDepth = lerp(primary, Color.Black, if (spec.isDark) 0.14f else 0.08f)
-    val rimTop = Color.White.copy(alpha = if (spec.isDark) 0.36f else 0.55f)
-    val rimBottom = Color.White.copy(alpha = 0.08f)
-    val targetHeight = if (compact) spec.dimensions.compactButtonHeightDp.dp else spec.dimensions.primaryButtonHeightDp.dp
-
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
         shape = btnShape,
         elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = if (spec.isGlass) 0.dp else spec.shadows.buttonElevationDp.dp,
+            defaultElevation = spec.shadows.buttonElevationDp.dp,
             pressedElevation = 0.dp
         ),
         colors = if (spec.isGlass) {
@@ -110,49 +98,35 @@ fun LobbyPrimaryButton(
         } else {
             ButtonDefaults.buttonColors()
         },
-        contentPadding = PaddingValues(horizontal = if (compact) 14.dp else 20.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp),
         modifier = modifier
-            .let { if (fullWidth) it.fillMaxWidth() else it }
-            .height(targetHeight)
+            .fillMaxWidth()
+            .height(spec.dimensions.primaryButtonHeightDp.dp)
             .let {
                 if (spec.isGlass) {
-                    val alpha = if (enabled && !loading) 0.94f else 0.46f
-                    it
-                        .background(
-                            brush = Brush.verticalGradient(
-                                0.0f to topFrost.copy(alpha = alpha),
-                                0.52f to primary.copy(alpha = alpha),
-                                1.0f to bottomDepth.copy(alpha = alpha)
-                            ),
-                            shape = btnShape
-                        )
-                        .border(
-                            width = 0.9.dp,
-                            brush = Brush.verticalGradient(listOf(rimTop, rimBottom)),
-                            shape = btnShape
-                        )
+                    it.lobbyGlassSurface(
+                        shape = btnShape,
+                        spec = spec,
+                        baseColor = MaterialTheme.colorScheme.primary,
+                        fillAlpha = 0.88f
+                    )
                 } else it
             }
     ) {
         if (loading) {
-            LobbyLoadingBlob(size = 20.dp, color = MaterialTheme.colorScheme.onPrimary)
-            Spacer(Modifier.width(8.dp))
+            LobbyLoadingBlob(size = 22.dp, color = MaterialTheme.colorScheme.onPrimary)
+            Spacer(Modifier.width(10.dp))
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(if (compact) 17.dp else 20.dp))
-            Spacer(Modifier.width(8.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
         }
-        Text(
-            text = text,
-            style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
+        Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
     }
 }
 
 /**
- * Theme-independent secondary frosted glass button whose corner geometry, dense frosted backing,
- * specular border, and height adapt cleanly to Material Frosted, Apple Glass, Fluent UI, or custom themes.
+ * Theme-independent outlined secondary button whose corner geometry, border, height,
+ * and surface container adapt cleanly to Material 3, Apple Glass, Fluent UI, or custom themes.
  */
 @Composable
 fun LobbyOutlinedButton(
@@ -173,31 +147,17 @@ fun LobbyOutlinedButton(
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
     }
-    val frostBase = if (destructive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
         shape = shape,
-        border = if (spec.isGlass && !destructive) null else BorderStroke(1.dp, borderColor),
+        border = BorderStroke(1.dp, borderColor),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (spec.isGlass) Color.Transparent else frostBase.copy(alpha = 0.55f),
+            containerColor = if (spec.isGlass) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.42f) else Color.Transparent,
             contentColor = fg
         ),
         contentPadding = contentPadding,
-        modifier = modifier
-            .defaultMinSize(minHeight = spec.dimensions.compactButtonHeightDp.dp)
-            .let {
-                if (spec.isGlass) {
-                    it.lobbyGlassSurface(
-                        shape = shape,
-                        spec = spec,
-                        baseColor = frostBase,
-                        fillAlpha = 0.84f,
-                        strokeWidthDp = if (destructive) 0f else 0.9f,
-                        frostedTintStrength = if (destructive) 0f else 0.06f
-                    )
-                } else it
-            },
+        modifier = modifier.defaultMinSize(minHeight = spec.dimensions.compactButtonHeightDp.dp),
         content = content
     )
 }

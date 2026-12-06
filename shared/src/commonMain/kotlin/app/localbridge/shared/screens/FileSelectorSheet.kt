@@ -108,6 +108,9 @@ fun FileSelectorSheet(
     loading: Boolean,
     confirming: Boolean,
     hasStorageAccess: Boolean,
+    savedSafRoots: List<FileSelectorBreadcrumb> = emptyList(),
+    activeSafRootId: String? = null,
+    onOpenSafRoot: (FileSelectorBreadcrumb) -> Unit = {},
     showAllFilesChip: Boolean = false,
     canSelectCurrentFolder: Boolean = false,
     isCurrentFolderSelected: Boolean = false,
@@ -203,6 +206,49 @@ fun FileSelectorSheet(
                 },
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
+
+            if (savedSafRoots.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    savedSafRoots.forEach { safRoot ->
+                        val isActive = safRoot.id == activeSafRootId
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.lobbyPressable(shape = RoundedCornerShape(999.dp)) {
+                                feedback.selection()
+                                onOpenSafRoot(safRoot)
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = PhosphorIcons.Bold.FolderOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = safRoot.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             if (breadcrumbs.isNotEmpty() || showAllFilesChip) {
                 Spacer(Modifier.height(10.dp))

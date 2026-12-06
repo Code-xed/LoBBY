@@ -116,7 +116,7 @@ fun HomeScreen(
     localDeviceName: String = "This device",
     selectedDevice: DiscoveredDevice? = null,
     formatTimestamp: (Long) -> String = { "" },
-    radarStyle: RadarStyle = RadarStyle.POND_RADAR,
+    radarStyle: RadarStyle = RadarStyle.CIRCUIT_FLASH,
     circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings(),
     localWifiCapability: WifiCapabilityInfo? = null,
     autoAdaptWifiLink: Boolean = true,

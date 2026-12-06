@@ -1,12 +1,15 @@
 package app.localbridge
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Environment
 import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
 import app.localbridge.shared.screens.FileSelectorBreadcrumb
 import app.localbridge.shared.screens.FileSelectorNode
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.ArrayDeque
 import java.util.concurrent.ConcurrentHashMap
@@ -54,12 +57,156 @@ internal data class DirectoryListing(
     val breadcrumbs: List<FileSelectorBreadcrumb>
 )
 
+internal data class SafRootShortcut(
+    val uri: Uri,
+    val label: String,
+    val doc: DocumentFile
+)
+
 internal object FileSelectorRepository {
+    private const val PREF_SAF_ROOTS = "saf_selector_roots"
+    private const val INDEX_FILE_NAME = "file_selector_index.json"
+    private const val MAX_CACHED_DIRS = 60
+
     private val listingCache = ConcurrentHashMap<String, DirectoryListing>()
+    @Volatile
+    private var diskWarmed = false
 
     fun defaultLocalLocation(): BrowseLocation.LocalFile {
         val root = Environment.getExternalStorageDirectory()
         return BrowseLocation.LocalFile(dir = root, root = root)
+    }
+
+    fun loadPersistedSafRoots(context: Context, prefs: SharedPreferences): List<SafRootShortcut> {
+        val raw = prefs.getStringSet(PREF_SAF_ROOTS, emptySet()).orEmpty()
+        if (raw.isEmpty()) return emptyList()
+        val valid = mutableListOf<SafRootShortcut>()
+        val keptUris = mutableSetOf<String>()
+        for (uriString in raw) {
+            val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: continue
+            val doc = runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull()
+            if (doc != null && doc.exists() && doc.isDirectory) {
+                val label = doc.name?.takeIf { it.isNotBlank() } ?: "SAF Folder"
+                valid.add(SafRootShortcut(uri = uri, label = label, doc = doc))
+                keptUris.add(uriString)
+            }
+        }
+        if (keptUris.size != raw.size) {
+            prefs.edit().putStringSet(PREF_SAF_ROOTS, keptUris).apply()
+        }
+        return valid.sortedBy { it.label.lowercase() }
+    }
+
+    fun savePersistedSafRoot(prefs: SharedPreferences, uri: Uri) {
+        val current = prefs.getStringSet(PREF_SAF_ROOTS, emptySet()).orEmpty().toMutableSet()
+        if (current.add(uri.toString())) {
+            prefs.edit().putStringSet(PREF_SAF_ROOTS, current).apply()
+        }
+    }
+
+    fun warmCacheFromDisk(context: Context) {
+        if (diskWarmed) return
+        diskWarmed = true
+        val indexFile = File(context.filesDir, INDEX_FILE_NAME)
+        if (!indexFile.exists()) return
+        try {
+            val rootJson = JSONObject(indexFile.readText())
+            val keys = rootJson.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val dirJson = rootJson.optJSONObject(key) ?: continue
+                val nodesArr = dirJson.optJSONArray("nodes") ?: continue
+                val crumbsArr = dirJson.optJSONArray("breadcrumbs") ?: JSONArray()
+                val nodes = ArrayList<FileSelectorNode>(nodesArr.length())
+                val entriesById = LinkedHashMap<String, SelectedSelectorEntry>(nodesArr.length())
+                val isSaf = key.startsWith("saf:")
+                for (i in 0 until nodesArr.length()) {
+                    val obj = nodesArr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    val name = obj.optString("name")
+                    if (id.isBlank() || name.isBlank()) continue
+                    val isFolder = obj.optBoolean("isFolder", false)
+                    val sizeBytes = obj.optLong("sizeBytes", -1L)
+                    val itemCount = obj.optInt("itemCount", 0)
+                    val typeLabel = obj.optString("typeLabel", "")
+                    val mimeType = obj.optString("mimeType", "application/octet-stream")
+                    val lastModified = obj.optLong("lastModified", 0L)
+                    nodes.add(
+                        FileSelectorNode(
+                            id = id,
+                            name = name,
+                            isFolder = isFolder,
+                            sizeBytes = sizeBytes,
+                            itemCount = itemCount,
+                            typeLabel = typeLabel,
+                            mimeType = mimeType,
+                            lastModified = lastModified
+                        )
+                    )
+                    entriesById[id] = if (isSaf) {
+                        SelectedSelectorEntry.Saf(
+                            uri = Uri.parse(id),
+                            name = name,
+                            isFolder = isFolder,
+                            mimeType = mimeType,
+                            sizeBytes = sizeBytes
+                        )
+                    } else {
+                        SelectedSelectorEntry.Local(File(id))
+                    }
+                }
+                val breadcrumbs = ArrayList<FileSelectorBreadcrumb>(crumbsArr.length())
+                for (i in 0 until crumbsArr.length()) {
+                    val obj = crumbsArr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    val label = obj.optString("label")
+                    if (id.isNotBlank() && label.isNotBlank()) {
+                        breadcrumbs.add(FileSelectorBreadcrumb(id = id, label = label))
+                    }
+                }
+                listingCache.putIfAbsent(key, DirectoryListing(nodes, entriesById, breadcrumbs))
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveCacheToDisk(context: Context) {
+        try {
+            val rootJson = JSONObject()
+            val entries = listingCache.entries.take(MAX_CACHED_DIRS)
+            for ((key, listing) in entries) {
+                val nodesArr = JSONArray()
+                for (node in listing.nodes) {
+                    nodesArr.put(
+                        JSONObject()
+                            .put("id", node.id)
+                            .put("name", node.name)
+                            .put("isFolder", node.isFolder)
+                            .put("sizeBytes", node.sizeBytes)
+                            .put("itemCount", node.itemCount)
+                            .put("typeLabel", node.typeLabel)
+                            .put("mimeType", node.mimeType)
+                            .put("lastModified", node.lastModified)
+                    )
+                }
+                val crumbsArr = JSONArray()
+                for (crumb in listing.breadcrumbs) {
+                    crumbsArr.put(
+                        JSONObject()
+                            .put("id", crumb.id)
+                            .put("label", crumb.label)
+                    )
+                }
+                rootJson.put(
+                    key,
+                    JSONObject()
+                        .put("nodes", nodesArr)
+                        .put("breadcrumbs", crumbsArr)
+                )
+            }
+            File(context.filesDir, INDEX_FILE_NAME).writeText(rootJson.toString())
+        } catch (_: Exception) {
+        }
     }
 
     fun cacheKey(location: BrowseLocation): String {
@@ -83,6 +230,7 @@ internal object FileSelectorRepository {
             is BrowseLocation.SafTree -> listSafDirectory(location)
         }
         listingCache[key] = listing
+        saveCacheToDisk(context)
         return listing
     }
 

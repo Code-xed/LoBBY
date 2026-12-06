@@ -177,9 +177,9 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(AnimationMode.values().firstOrNull { it.name == saved } ?: AnimationMode.FULL)
             }
             var radarStyle by remember {
-                val saved = prefs.getString("radar_style", RadarStyle.POND_RADAR.name)
+                val saved = prefs.getString("radar_style", RadarStyle.CIRCUIT_FLASH.name)
                 mutableStateOf(
-                    RadarStyle.values().firstOrNull { it.name == saved } ?: RadarStyle.POND_RADAR
+                    RadarStyle.values().firstOrNull { it.name == saved } ?: RadarStyle.CIRCUIT_FLASH
                 )
             }
             var circuitFlashSettings by remember {
@@ -549,9 +549,18 @@ class MainActivity : ComponentActivity() {
                 var selectorLocation by remember { mutableStateOf<BrowseLocation>(FileSelectorRepository.defaultLocalLocation()) }
                 var selectorListing by remember { mutableStateOf(DirectoryListing(emptyList(), emptyMap(), emptyList())) }
                 var selectorSelectedEntries by remember { mutableStateOf<Map<String, SelectedSelectorEntry>>(emptyMap()) }
+                var savedSafRoots by remember { mutableStateOf<List<SafRootShortcut>>(emptyList()) }
                 var selectorLoading by remember { mutableStateOf(false) }
                 var selectorConfirming by remember { mutableStateOf(false) }
                 val selectorScope = rememberCoroutineScope()
+
+                LaunchedEffect(Unit) {
+                    val loadedRoots = withContext(Dispatchers.IO) {
+                        FileSelectorRepository.warmCacheFromDisk(this@MainActivity)
+                        FileSelectorRepository.loadPersistedSafRoots(this@MainActivity, prefs)
+                    }
+                    savedSafRoots = loadedRoots
+                }
 
                 val hasLocalBrowseAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     allFilesGranted
@@ -597,9 +606,15 @@ class MainActivity : ComponentActivity() {
                 val sendFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                     if (uri != null) {
                         try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+                        FileSelectorRepository.savePersistedSafRoot(prefs, uri)
                         val doc = DocumentFile.fromTreeUri(this@MainActivity, uri)
                         if (doc != null) {
                             val label = doc.name?.takeIf { it.isNotBlank() } ?: "Selected folder"
+                            selectorScope.launch {
+                                savedSafRoots = withContext(Dispatchers.IO) {
+                                    FileSelectorRepository.loadPersistedSafRoots(this@MainActivity, prefs)
+                                }
+                            }
                             selectorLocation = BrowseLocation.SafTree(
                                 rootUri = uri,
                                 currentDoc = doc,
@@ -1842,6 +1857,18 @@ class MainActivity : ComponentActivity() {
                             loading = selectorLoading,
                             confirming = selectorConfirming,
                             hasStorageAccess = sheetHasAccess,
+                            savedSafRoots = savedSafRoots.map { FileSelectorBreadcrumb(it.uri.toString(), it.label) },
+                            activeSafRootId = (currentLoc as? BrowseLocation.SafTree)?.rootUri?.toString(),
+                            onOpenSafRoot = { crumb ->
+                                val shortcut = savedSafRoots.firstOrNull { it.uri.toString() == crumb.id }
+                                if (shortcut != null) {
+                                    selectorLocation = BrowseLocation.SafTree(
+                                        rootUri = shortcut.uri,
+                                        currentDoc = shortcut.doc,
+                                        trail = listOf(BrowseLocation.SafCrumb(shortcut.uri, shortcut.label, shortcut.doc))
+                                    )
+                                }
+                            },
                             showAllFilesChip = isSafLocation,
                             canSelectCurrentFolder = currentFolderEntry != null,
                             isCurrentFolderSelected = currentFolderEntry != null && currentFolderEntry.id in selectorSelectedEntries,

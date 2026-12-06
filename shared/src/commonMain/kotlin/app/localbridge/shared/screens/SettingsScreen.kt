@@ -209,7 +209,7 @@ fun SettingsScreen(
     hasCustomWebdavServeFolder: Boolean = false,
     onChooseWebdavServeFolder: () -> Unit = {},
     onResetWebdavServeFolder: () -> Unit = {},
-    radarStyle: RadarStyle = RadarStyle.POND_RADAR,
+    radarStyle: RadarStyle = RadarStyle.CIRCUIT_FLASH,
     onSelectRadarStyle: (RadarStyle) -> Unit = {},
     circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings(),
     onUpdateCircuitFlashSettings: (CircuitFlashSettings) -> Unit = {},

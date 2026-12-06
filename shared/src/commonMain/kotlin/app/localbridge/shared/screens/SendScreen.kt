@@ -19,17 +19,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +53,7 @@ import app.localbridge.shared.TransferProgress
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.FilePreviewStack
+import app.localbridge.shared.components.LobbyFluidSheet
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
@@ -923,7 +919,6 @@ private fun friendlyFileKind(mimeType: String, name: String): String = when {
     else -> "File"
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueuedFilesPreviewSheet(
     selectedFiles: List<QueuedSendFileUi>,
@@ -934,37 +929,30 @@ private fun QueuedFilesPreviewSheet(
     onDismissRequest: () -> Unit
 ) {
     val feedback = LocalFeedback.current
-    val spec = LocalLobbyThemeSpec.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val sheetBg = if (spec.surfaces.translucentSurfaces) {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = spec.surfaces.sheetFillAlpha)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
 
-    ModalBottomSheet(
+    LobbyFluidSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = spec.shapes.sheetTopRadiusDp.dp, topEnd = spec.shapes.sheetTopRadiusDp.dp),
-        containerColor = sheetBg,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        scrimColor = Color.Black.copy(alpha = spec.surfaces.scrimAlpha),
-        tonalElevation = spec.shadows.sheetElevationDp.dp
-    ) {
+        fractionHeight = 0.82f,
+        dismissThresholdFraction = 0.90f,
+        headerContent = {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                SheetHeader(
+                    title = "${selectedFiles.size} files queued",
+                    subtitle = "Total ${formatFileSize(totalBytes)}",
+                    icon = PhosphorIcons.Bold.FolderOpen,
+                    accent = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    ) { closeSheet ->
         Column(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .fillMaxHeight(0.82f)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            SheetHeader(
-                title = "${selectedFiles.size} files queued",
-                subtitle = "Total ${formatFileSize(totalBytes)}",
-                icon = PhosphorIcons.Bold.FolderOpen,
-                accent = MaterialTheme.colorScheme.primary
-            )
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1030,7 +1018,8 @@ private fun QueuedFilesPreviewSheet(
             if (!sending && selectedFiles.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     LobbyOutlinedButton(
                         onClick = {
@@ -1038,15 +1027,15 @@ private fun QueuedFilesPreviewSheet(
                             onClearFiles()
                         },
                         destructive = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).height(42.dp)
                     ) {
-                        Text("Clear all")
+                        Text("Clear all", fontWeight = FontWeight.SemiBold)
                     }
                     LobbyPrimaryButton(
                         text = "Close",
                         compact = true,
                         modifier = Modifier.weight(1f),
-                        onClick = onDismissRequest
+                        onClick = closeSheet
                     )
                 }
             }

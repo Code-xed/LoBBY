@@ -272,15 +272,14 @@ fun FileSelectorSheet(
                                         }
                                     }
                                 },
-                                onDragStopped = { velocity ->
+                                onDragStopped = {
                                     if (isClosing) return@draggable
-                                    // Flicking up always snaps back open regardless of drag depth.
-                                    val shouldDismiss = when {
-                                        velocity < -250f -> false
-                                        velocity > 900f -> true
-                                        else -> offsetY.value > sheetHeightPx * 0.48f
+                                    // Strongly biased to stay open: only dismiss when dragged down >= 90%.
+                                    if (offsetY.value >= sheetHeightPx * 0.90f) {
+                                        closeSheet()
+                                    } else {
+                                        snapBackOpen()
                                     }
-                                    if (shouldDismiss) closeSheet() else snapBackOpen()
                                 }
                             )
                     ) {

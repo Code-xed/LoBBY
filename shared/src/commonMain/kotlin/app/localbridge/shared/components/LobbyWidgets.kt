@@ -178,26 +178,13 @@ fun LobbyOutlinedButton(
         onClick = onClick,
         enabled = enabled,
         shape = shape,
-        border = if (spec.isGlass && !destructive) null else BorderStroke(1.dp, borderColor),
+        border = BorderStroke(1.dp, borderColor),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (spec.isGlass) Color.Transparent else frostBase.copy(alpha = 0.55f),
+            containerColor = if (spec.isGlass) frostBase.copy(alpha = 0.72f) else frostBase.copy(alpha = 0.55f),
             contentColor = fg
         ),
         contentPadding = contentPadding,
-        modifier = modifier
-            .defaultMinSize(minHeight = spec.dimensions.compactButtonHeightDp.dp)
-            .let {
-                if (spec.isGlass) {
-                    it.lobbyGlassSurface(
-                        shape = shape,
-                        spec = spec,
-                        baseColor = frostBase,
-                        fillAlpha = 0.84f,
-                        strokeWidthDp = if (destructive) 0f else 0.9f,
-                        frostedTintStrength = if (destructive) 0f else 0.06f
-                    )
-                } else it
-            },
+        modifier = modifier.defaultMinSize(minHeight = spec.dimensions.compactButtonHeightDp.dp),
         content = content
     )
 }

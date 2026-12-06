@@ -146,6 +146,7 @@ fun FileSelectorSheet(
     onOpenFolder: (FileSelectorNode) -> Unit,
     onToggleSelect: (FileSelectorNode) -> Unit,
     onSelectAllVisible: (List<FileSelectorNode>) -> Unit,
+    onInvertVisibleSelection: (List<FileSelectorNode>) -> Unit = {},
     onClearAll: () -> Unit,
     onAddFolder: () -> Unit,
     onOpenSystemPicker: () -> Unit,
@@ -247,6 +248,10 @@ fun FileSelectorSheet(
                 onToggleSelectAll = {
                     feedback.selection()
                     onSelectAllVisible(visibleItems)
+                },
+                onInvertSelection = {
+                    feedback.selection()
+                    onInvertVisibleSelection(visibleItems)
                 }
             )
         }
@@ -621,8 +626,11 @@ private fun SelectorTopBar(
     allVisibleSelected: Boolean,
     hasVisibleItems: Boolean,
     onClose: () -> Unit,
-    onToggleSelectAll: () -> Unit
+    onToggleSelectAll: () -> Unit,
+    onInvertSelection: () -> Unit
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -653,15 +661,86 @@ private fun SelectorTopBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        TextButton(
-            onClick = onToggleSelectAll,
-            enabled = hasVisibleItems
-        ) {
-            Text(
-                text = if (allVisibleSelected) "Deselect All" else "Select All",
-                fontWeight = FontWeight.SemiBold,
-                color = if (hasVisibleItems) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-            )
+        Box {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (allVisibleSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        contentColor = if (allVisibleSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .lobbyPressable(
+                                shape = CircleShape,
+                                enabled = hasVisibleItems,
+                                onClick = onToggleSelectAll
+                            )
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = PhosphorIcons.Bold.Check,
+                                contentDescription = if (allVisibleSelected) "Deselect all" else "Select all",
+                                tint = if (!hasVisibleItems) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                } else if (allVisibleSelected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .lobbyPressable(
+                                shape = CircleShape,
+                                enabled = hasVisibleItems,
+                                onClick = { menuExpanded = true }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = PhosphorIcons.Bold.CaretDown,
+                            contentDescription = "Selection options",
+                            tint = if (hasVisibleItems) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+            }
+
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(if (allVisibleSelected) "Deselect all" else "Select all")
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onToggleSelectAll()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Invert selection") },
+                    onClick = {
+                        menuExpanded = false
+                        onInvertSelection()
+                    }
+                )
+            }
         }
     }
 }

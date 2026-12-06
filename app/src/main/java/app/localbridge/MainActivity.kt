@@ -1977,6 +1977,19 @@ class MainActivity : ComponentActivity() {
                                     selectorSelectedEntries + additions
                                 }
                             },
+                            onInvertVisibleSelection = { visibleNodes ->
+                                val next = selectorSelectedEntries.toMutableMap()
+                                visibleNodes.forEach { node ->
+                                    if (node.id in next) {
+                                        next.remove(node.id)
+                                    } else {
+                                        selectorListing.entriesById[node.id]?.let { entry ->
+                                            next[node.id] = entry
+                                        }
+                                    }
+                                }
+                                selectorSelectedEntries = next
+                            },
                             onClearAll = { selectorSelectedEntries = emptyMap() },
                             onAddFolder = { sendFolderPicker.launch(null) },
                             onOpenSystemPicker = { sendFilePicker.launch(arrayOf("*/*")) },

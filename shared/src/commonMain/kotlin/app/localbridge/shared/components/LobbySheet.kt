@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -199,6 +201,9 @@ fun LobbyFluidSheet(
     val dragProgress = (offsetY.value / sheetHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
     val dynamicScrimAlpha = spec.surfaces.scrimAlpha * (1f - dragProgress)
     val scrimInteraction = remember { MutableInteractionSource() }
+    // Capture host window's navigation bar inset because Dialog windows can report 0dp on edge-to-edge API 35.
+    val hostNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val safeBottomPadding = if (hostNavBottom > 12.dp) hostNavBottom + 6.dp else 18.dp
 
     Dialog(
         onDismissRequest = {
@@ -246,7 +251,7 @@ fun LobbyFluidSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .navigationBarsPadding()
+                            .padding(bottom = safeBottomPadding)
                     ) {
                         Column(
                             modifier = Modifier

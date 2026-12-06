@@ -161,6 +161,11 @@ fun FileSelectorSheet(
     var filesExpanded by remember { mutableStateOf(true) }
     var confirmCloseHint by remember { mutableStateOf(false) }
 
+    // Keep reactive copies inside FileSelectorSheet so Dialog sub-composition updates immediately on tap.
+    var currentViewStyle by remember(viewStyle) { mutableStateOf(viewStyle) }
+    var currentSortBy by remember(sortBy) { mutableStateOf(sortBy) }
+    var currentSortAscending by remember(sortAscending) { mutableStateOf(sortAscending) }
+
     LaunchedEffect(confirmCloseHint) {
         if (confirmCloseHint) {
             delay(2200)
@@ -170,13 +175,13 @@ fun FileSelectorSheet(
 
     val currentFolderKey = breadcrumbs.lastOrNull()?.id ?: (activeSafRootId ?: "root")
     val savedScroll = scrollMemory[currentFolderKey] ?: (0 to 0)
-    val listState = key(currentFolderKey) {
+    val keyedListState = key(currentFolderKey) {
         rememberLazyListState(
             initialFirstVisibleItemIndex = savedScroll.first,
             initialFirstVisibleItemScrollOffset = savedScroll.second
         )
     }
-    val gridState = key(currentFolderKey) {
+    val keyedGridState = key(currentFolderKey) {
         rememberLazyGridState(
             initialFirstVisibleItemIndex = savedScroll.first,
             initialFirstVisibleItemScrollOffset = savedScroll.second
@@ -187,12 +192,12 @@ fun FileSelectorSheet(
         confirmCloseHint = false
     }
 
-    LaunchedEffect(currentFolderKey, listState, gridState, viewStyle) {
+    LaunchedEffect(currentFolderKey, keyedListState, keyedGridState, currentViewStyle) {
         snapshotFlow {
-            if (viewStyle == FileViewStyle.GRID) {
-                gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+            if (currentViewStyle == FileViewStyle.GRID) {
+                keyedGridState.firstVisibleItemIndex to keyedGridState.firstVisibleItemScrollOffset
             } else {
-                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                keyedListState.firstVisibleItemIndex to keyedListState.firstVisibleItemScrollOffset
             }
         }.collect { pos ->
             scrollMemory[currentFolderKey] = pos
@@ -203,11 +208,11 @@ fun FileSelectorSheet(
         val q = searchQuery.trim()
         if (q.isEmpty()) nodes else nodes.filter { it.name.contains(q, ignoreCase = true) }
     }
-    val allFolders = remember(filteredBySearch, sortBy, sortAscending) {
-        sortSelectorNodes(filteredBySearch.filter { it.isFolder }, sortBy, sortAscending)
+    val allFolders = remember(filteredBySearch, currentSortBy, currentSortAscending) {
+        sortSelectorNodes(filteredBySearch.filter { it.isFolder }, currentSortBy, currentSortAscending)
     }
-    val allFiles = remember(filteredBySearch, sortBy, sortAscending) {
-        sortSelectorNodes(filteredBySearch.filter { !it.isFolder }, sortBy, sortAscending)
+    val allFiles = remember(filteredBySearch, currentSortBy, currentSortAscending) {
+        sortSelectorNodes(filteredBySearch.filter { !it.isFolder }, currentSortBy, currentSortAscending)
     }
     val visibleItems = remember(activeFilter, allFolders, allFiles) {
         when (activeFilter) {
@@ -220,7 +225,7 @@ fun FileSelectorSheet(
 
     LobbyFluidSheet(
         onDismissRequest = onDismissRequest,
-        fractionHeight = 0.88f,
+        fractionHeight = 0.85f,
         dismissThresholdFraction = 0.90f,
         onBackPress = { closeSheet ->
             if (breadcrumbs.size > 1) {
@@ -340,19 +345,22 @@ fun FileSelectorSheet(
             totalCount = filteredBySearch.size,
             filesCount = allFiles.size,
             foldersCount = allFolders.size,
-            viewStyle = viewStyle,
-            sortBy = sortBy,
-            sortAscending = sortAscending,
+            viewStyle = currentViewStyle,
+            sortBy = currentSortBy,
+            sortAscending = currentSortAscending,
             onSelectFilter = {
                 feedback.selection()
                 activeFilter = it
             },
-            onSelectViewStyle = {
+            onSelectViewStyle = { style ->
                 feedback.selection()
-                onSelectViewStyle(it)
+                currentViewStyle = style
+                onSelectViewStyle(style)
             },
             onChangeSort = { newSort, asc ->
                 feedback.selection()
+                currentSortBy = newSort
+                currentSortAscending = asc
                 onChangeSort(newSort, asc)
             },
             modifier = Modifier.padding(horizontal = 14.dp)
@@ -404,9 +412,9 @@ fun FileSelectorSheet(
                                 .padding(horizontal = 20.dp, vertical = 28.dp)
                         )
                     }
-                    viewStyle == FileViewStyle.GRID -> {
+                    currentViewStyle == FileViewStyle.GRID -> {
                         LazyVerticalGrid(
-                            state = gridState,
+                            state = keyedGridState,
                             columns = GridCells.Adaptive(minSize = 108.dp),
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
@@ -487,10 +495,10 @@ fun FileSelectorSheet(
                     }
                     else -> {
                         LazyColumn(
-                            state = listState,
+                            state = keyedListState,
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(if (viewStyle == FileViewStyle.LIST) 2.dp else 4.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (currentViewStyle == FileViewStyle.LIST) 2.dp else 4.dp)
                         ) {
                             if (activeFilter != FileSelectorFilter.FILES && allFolders.isNotEmpty()) {
                                 item(key = "header-folders") {
@@ -508,7 +516,7 @@ fun FileSelectorSheet(
                                         SelectorItemRow(
                                             node = folder,
                                             selected = folder.id in selectedIds,
-                                            compactList = viewStyle == FileViewStyle.LIST,
+                                            compactList = currentViewStyle == FileViewStyle.LIST,
                                             thumbnailLoader = thumbnailLoader,
                                             onRowClick = {
                                                 feedback.selection()
@@ -546,7 +554,7 @@ fun FileSelectorSheet(
                                         SelectorItemRow(
                                             node = file,
                                             selected = file.id in selectedIds,
-                                            compactList = viewStyle == FileViewStyle.LIST,
+                                            compactList = currentViewStyle == FileViewStyle.LIST,
                                             thumbnailLoader = thumbnailLoader,
                                             onRowClick = {
                                                 feedback.selection()

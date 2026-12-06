@@ -108,6 +108,11 @@ fun FileSelectorSheet(
     loading: Boolean,
     confirming: Boolean,
     hasStorageAccess: Boolean,
+    showAllFilesChip: Boolean = false,
+    canSelectCurrentFolder: Boolean = false,
+    isCurrentFolderSelected: Boolean = false,
+    onResetToAllFiles: () -> Unit = {},
+    onSelectCurrentFolder: () -> Unit = {},
     onNavigateBreadcrumb: (FileSelectorBreadcrumb) -> Unit,
     onNavigateUp: () -> Unit,
     onOpenFolder: (FileSelectorNode) -> Unit,
@@ -199,10 +204,21 @@ fun FileSelectorSheet(
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
 
-            if (breadcrumbs.isNotEmpty()) {
+            if (breadcrumbs.isNotEmpty() || showAllFilesChip) {
                 Spacer(Modifier.height(10.dp))
                 SelectorBreadcrumbs(
                     breadcrumbs = breadcrumbs,
+                    showAllFilesChip = showAllFilesChip,
+                    canSelectCurrentFolder = canSelectCurrentFolder,
+                    isCurrentFolderSelected = isCurrentFolderSelected,
+                    onResetToAllFiles = {
+                        feedback.selection()
+                        onResetToAllFiles()
+                    },
+                    onSelectCurrentFolder = {
+                        feedback.playHaptic(HapticEvent.MEDIUM)
+                        onSelectCurrentFolder()
+                    },
                     onNavigateUp = {
                         feedback.selection()
                         onNavigateUp()
@@ -568,6 +584,11 @@ private fun SearchGlyph(color: Color, modifier: Modifier = Modifier) {
 @Composable
 private fun SelectorBreadcrumbs(
     breadcrumbs: List<FileSelectorBreadcrumb>,
+    showAllFilesChip: Boolean,
+    canSelectCurrentFolder: Boolean,
+    isCurrentFolderSelected: Boolean,
+    onResetToAllFiles: () -> Unit,
+    onSelectCurrentFolder: () -> Unit,
     onNavigateUp: () -> Unit,
     onNavigateBreadcrumb: (FileSelectorBreadcrumb) -> Unit,
     modifier: Modifier = Modifier
@@ -602,6 +623,33 @@ private fun SelectorBreadcrumbs(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            if (showAllFilesChip) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.lobbyPressable(
+                        shape = RoundedCornerShape(999.dp),
+                        onClick = onResetToAllFiles
+                    )
+                ) {
+                    Text(
+                        text = "All Files",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+                if (breadcrumbs.isNotEmpty()) {
+                    Icon(
+                        imageVector = PhosphorIcons.Bold.CaretRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
             breadcrumbs.forEachIndexed { index, crumb ->
                 val isCurrent = index == breadcrumbs.lastIndex
                 Surface(
@@ -636,6 +684,34 @@ private fun SelectorBreadcrumbs(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+        }
+        if (canSelectCurrentFolder) {
+            Surface(
+                shape = CircleShape,
+                color = if (isCurrentFolderSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
+                contentColor = if (isCurrentFolderSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.lobbyPressable(shape = CircleShape, onClick = onSelectCurrentFolder)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (isCurrentFolderSelected) {
+                        Icon(
+                            imageVector = PhosphorIcons.Bold.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                    Text(
+                        text = if (isCurrentFolderSelected) "Folder Selected" else "Select Folder",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             }
@@ -950,7 +1026,7 @@ private fun SelectorBottomBar(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = "Add Folder",
+                text = "SAF Folder",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,

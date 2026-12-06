@@ -1813,9 +1813,26 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     if (showFileSelectorSheet) {
-                        val sheetHasAccess = when (selectorLocation) {
+                        val currentLoc = selectorLocation
+                        val sheetHasAccess = when (currentLoc) {
                             is BrowseLocation.LocalFile -> hasLocalBrowseAccess
                             is BrowseLocation.SafTree -> true
+                        }
+                        val isSafLocation = currentLoc is BrowseLocation.SafTree
+                        val currentFolderEntry: SelectedSelectorEntry? = when (currentLoc) {
+                            is BrowseLocation.LocalFile -> {
+                                if (currentLoc.dir.absolutePath != currentLoc.root.absolutePath) {
+                                    SelectedSelectorEntry.Local(currentLoc.dir)
+                                } else null
+                            }
+                            is BrowseLocation.SafTree -> SelectedSelectorEntry.Saf(
+                                uri = currentLoc.currentDoc.uri,
+                                name = currentLoc.trail.lastOrNull()?.label ?: "SAF Folder",
+                                isFolder = true,
+                                mimeType = "inode/directory",
+                                sizeBytes = -1L,
+                                doc = currentLoc.currentDoc
+                            )
                         }
                         FileSelectorSheet(
                             nodes = selectorListing.nodes,
@@ -1825,6 +1842,20 @@ class MainActivity : ComponentActivity() {
                             loading = selectorLoading,
                             confirming = selectorConfirming,
                             hasStorageAccess = sheetHasAccess,
+                            showAllFilesChip = isSafLocation,
+                            canSelectCurrentFolder = currentFolderEntry != null,
+                            isCurrentFolderSelected = currentFolderEntry != null && currentFolderEntry.id in selectorSelectedEntries,
+                            onResetToAllFiles = {
+                                selectorLocation = FileSelectorRepository.defaultLocalLocation()
+                            },
+                            onSelectCurrentFolder = {
+                                val entry = currentFolderEntry ?: return@FileSelectorSheet
+                                selectorSelectedEntries = if (entry.id in selectorSelectedEntries) {
+                                    selectorSelectedEntries - entry.id
+                                } else {
+                                    selectorSelectedEntries + (entry.id to entry)
+                                }
+                            },
                             onNavigateBreadcrumb = { crumb ->
                                 FileSelectorRepository.openBreadcrumb(selectorLocation, crumb.id)?.let {
                                     selectorLocation = it

@@ -550,6 +550,12 @@ class MainActivity : ComponentActivity() {
                 var selectorListing by remember { mutableStateOf(DirectoryListing(emptyList(), emptyMap(), emptyList())) }
                 var selectorSelectedEntries by remember { mutableStateOf<Map<String, SelectedSelectorEntry>>(emptyMap()) }
                 var savedSafRoots by remember { mutableStateOf<List<SafRootShortcut>>(emptyList()) }
+                var selectorViewStyle by remember {
+                    val savedStyle = prefs.getString("file_selector_view_style", FileViewStyle.DETAIL.name)
+                    mutableStateOf(
+                        FileViewStyle.values().firstOrNull { it.name == savedStyle } ?: FileViewStyle.DETAIL
+                    )
+                }
                 var selectorLoading by remember { mutableStateOf(false) }
                 var selectorConfirming by remember { mutableStateOf(false) }
                 val selectorScope = rememberCoroutineScope()
@@ -1857,6 +1863,16 @@ class MainActivity : ComponentActivity() {
                             loading = selectorLoading,
                             confirming = selectorConfirming,
                             hasStorageAccess = sheetHasAccess,
+                            viewStyle = selectorViewStyle,
+                            onSelectViewStyle = { style ->
+                                selectorViewStyle = style
+                                prefs.edit().putString("file_selector_view_style", style.name).apply()
+                            },
+                            thumbnailLoader = { node ->
+                                withContext(Dispatchers.IO) {
+                                    FileSelectorRepository.loadThumbnail(this@MainActivity, node)
+                                }
+                            },
                             savedSafRoots = savedSafRoots.map { FileSelectorBreadcrumb(it.uri.toString(), it.label) },
                             activeSafRootId = (currentLoc as? BrowseLocation.SafTree)?.rootUri?.toString(),
                             onOpenSafRoot = { crumb ->

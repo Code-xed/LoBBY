@@ -41,6 +41,13 @@ enum class FileSelectorFilter {
     FOLDERS
 }
 
+/** Display density/layout mode for the unified file and folder selector. */
+enum class FileViewStyle(val label: String) {
+    LIST("List"),
+    DETAIL("Detail"),
+    GRID("Grid")
+}
+
 /** Platform-neutral entry shown in the unified file and folder selector. */
 data class FileSelectorNode(
     val id: String,

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +37,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -50,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -58,11 +65,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -117,6 +126,9 @@ fun FileSelectorSheet(
     loading: Boolean,
     confirming: Boolean,
     hasStorageAccess: Boolean,
+    viewStyle: FileViewStyle = FileViewStyle.DETAIL,
+    onSelectViewStyle: (FileViewStyle) -> Unit = {},
+    thumbnailLoader: suspend (FileSelectorNode) -> ImageBitmap? = { null },
     savedSafRoots: List<FileSelectorBreadcrumb> = emptyList(),
     activeSafRootId: String? = null,
     onOpenSafRoot: (FileSelectorBreadcrumb) -> Unit = {},
@@ -324,8 +336,12 @@ fun FileSelectorSheet(
                         val isActive = safRoot.id == activeSafRootId
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = if (isActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (isActive) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = if (isActive) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isActive) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            ),
                             modifier = Modifier.lobbyPressable(shape = RoundedCornerShape(999.dp)) {
                                 feedback.selection()
                                 onOpenSafRoot(safRoot)
@@ -337,12 +353,13 @@ fun FileSelectorSheet(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Icon(
-                                    imageVector = PhosphorIcons.Bold.FolderOpen,
+                                    imageVector = PhosphorIcons.Bold.HardDrives,
                                     contentDescription = null,
+                                    tint = if (isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Text(
-                                    text = safRoot.label,
+                                    text = "SAF · ${safRoot.label}",
                                     fontSize = 11.sp,
                                     fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                                     maxLines = 1
@@ -387,9 +404,14 @@ fun FileSelectorSheet(
                 totalCount = filteredBySearch.size,
                 filesCount = allFiles.size,
                 foldersCount = allFolders.size,
+                viewStyle = viewStyle,
                 onSelectFilter = {
                     feedback.selection()
                     activeFilter = it
+                },
+                onSelectViewStyle = {
+                    feedback.selection()
+                    onSelectViewStyle(it)
                 },
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -440,11 +462,91 @@ fun FileSelectorSheet(
                                 .padding(horizontal = 20.dp, vertical = 28.dp)
                         )
                     }
+                    viewStyle == FileViewStyle.GRID -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 108.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (activeFilter != FileSelectorFilter.FILES && allFolders.isNotEmpty()) {
+                                item(key = "header-folders", span = { GridItemSpan(maxLineSpan) }) {
+                                    SelectorSectionHeader(
+                                        title = "Folders",
+                                        expanded = foldersExpanded,
+                                        onToggle = {
+                                            feedback.selection()
+                                            foldersExpanded = !foldersExpanded
+                                        }
+                                    )
+                                }
+                                if (foldersExpanded) {
+                                    gridItems(allFolders, key = { "folder-${it.id}" }) { folder ->
+                                        SelectorGridCard(
+                                            node = folder,
+                                            selected = folder.id in selectedIds,
+                                            thumbnailLoader = thumbnailLoader,
+                                            onCardClick = {
+                                                feedback.selection()
+                                                onOpenFolder(folder)
+                                            },
+                                            onCardLongClick = {
+                                                feedback.playHaptic(HapticEvent.MEDIUM)
+                                                onToggleSelect(folder)
+                                            },
+                                            onToggleCheckbox = {
+                                                feedback.selection()
+                                                onToggleSelect(folder)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (activeFilter != FileSelectorFilter.FOLDERS && allFiles.isNotEmpty()) {
+                                item(key = "header-files", span = { GridItemSpan(maxLineSpan) }) {
+                                    SelectorSectionHeader(
+                                        title = "Files",
+                                        expanded = filesExpanded,
+                                        onToggle = {
+                                            feedback.selection()
+                                            filesExpanded = !filesExpanded
+                                        },
+                                        modifier = Modifier.padding(
+                                            top = if (activeFilter == FileSelectorFilter.ALL && allFolders.isNotEmpty()) 8.dp else 0.dp
+                                        )
+                                    )
+                                }
+                                if (filesExpanded) {
+                                    gridItems(allFiles, key = { "file-${it.id}" }) { file ->
+                                        SelectorGridCard(
+                                            node = file,
+                                            selected = file.id in selectedIds,
+                                            thumbnailLoader = thumbnailLoader,
+                                            onCardClick = {
+                                                feedback.selection()
+                                                onToggleSelect(file)
+                                            },
+                                            onCardLongClick = {
+                                                feedback.playHaptic(HapticEvent.MEDIUM)
+                                                onToggleSelect(file)
+                                            },
+                                            onToggleCheckbox = {
+                                                feedback.selection()
+                                                onToggleSelect(file)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     else -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (viewStyle == FileViewStyle.LIST) 2.dp else 4.dp)
                         ) {
                             if (activeFilter != FileSelectorFilter.FILES && allFolders.isNotEmpty()) {
                                 item(key = "header-folders") {
@@ -462,6 +564,8 @@ fun FileSelectorSheet(
                                         SelectorItemRow(
                                             node = folder,
                                             selected = folder.id in selectedIds,
+                                            compactList = viewStyle == FileViewStyle.LIST,
+                                            thumbnailLoader = thumbnailLoader,
                                             onRowClick = {
                                                 feedback.selection()
                                                 onOpenFolder(folder)
@@ -498,6 +602,8 @@ fun FileSelectorSheet(
                                         SelectorItemRow(
                                             node = file,
                                             selected = file.id in selectedIds,
+                                            compactList = viewStyle == FileViewStyle.LIST,
+                                            thumbnailLoader = thumbnailLoader,
                                             onRowClick = {
                                                 feedback.selection()
                                                 onToggleSelect(file)
@@ -860,35 +966,150 @@ private fun SelectorFilterTabs(
     totalCount: Int,
     filesCount: Int,
     foldersCount: Int,
+    viewStyle: FileViewStyle,
     onSelectFilter: (FileSelectorFilter) -> Unit,
+    onSelectViewStyle: (FileViewStyle) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        FilterPillTab(
-            label = "All ($totalCount)",
-            icon = PhosphorIcons.Bold.File,
-            selected = activeFilter == FileSelectorFilter.ALL,
-            onClick = { onSelectFilter(FileSelectorFilter.ALL) },
-            modifier = Modifier.weight(1f)
-        )
-        FilterPillTab(
-            label = "Files ($filesCount)",
-            icon = PhosphorIcons.Bold.BookOpen,
-            selected = activeFilter == FileSelectorFilter.FILES,
-            onClick = { onSelectFilter(FileSelectorFilter.FILES) },
-            modifier = Modifier.weight(1f)
-        )
-        FilterPillTab(
-            label = "Folders ($foldersCount)",
-            icon = PhosphorIcons.Bold.FolderOpen,
-            selected = activeFilter == FileSelectorFilter.FOLDERS,
-            onClick = { onSelectFilter(FileSelectorFilter.FOLDERS) },
-            modifier = Modifier.weight(1f)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterPillTab(
+                label = "All ($totalCount)",
+                icon = PhosphorIcons.Bold.File,
+                selected = activeFilter == FileSelectorFilter.ALL,
+                onClick = { onSelectFilter(FileSelectorFilter.ALL) },
+                modifier = Modifier.weight(1f)
+            )
+            FilterPillTab(
+                label = "Files ($filesCount)",
+                icon = PhosphorIcons.Bold.BookOpen,
+                selected = activeFilter == FileSelectorFilter.FILES,
+                onClick = { onSelectFilter(FileSelectorFilter.FILES) },
+                modifier = Modifier.weight(1f)
+            )
+            FilterPillTab(
+                label = "Folders ($foldersCount)",
+                icon = PhosphorIcons.Bold.FolderOpen,
+                selected = activeFilter == FileSelectorFilter.FOLDERS,
+                onClick = { onSelectFilter(FileSelectorFilter.FOLDERS) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FileViewStyle.values().forEach { style ->
+                        val active = style == viewStyle
+                        Surface(
+                            shape = CircleShape,
+                            color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.lobbyPressable(shape = CircleShape) {
+                                onSelectViewStyle(style)
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                ViewStyleGlyph(
+                                    style = style,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = style.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewStyleGlyph(style: FileViewStyle, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.6.dp.toPx()
+        when (style) {
+            FileViewStyle.LIST -> {
+                val ys = listOf(0.24f, 0.50f, 0.76f)
+                ys.forEach { y ->
+                    drawLine(
+                        color = color,
+                        start = Offset(size.width * 0.12f, size.height * y),
+                        end = Offset(size.width * 0.88f, size.height * y),
+                        strokeWidth = stroke,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            FileViewStyle.DETAIL -> {
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(size.width * 0.1f, size.height * 0.18f),
+                    size = androidx.compose.ui.geometry.Size(size.width * 0.28f, size.height * 0.64f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
+                )
+                drawLine(
+                    color = color,
+                    start = Offset(size.width * 0.48f, size.height * 0.34f),
+                    end = Offset(size.width * 0.90f, size.height * 0.34f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = color,
+                    start = Offset(size.width * 0.48f, size.height * 0.66f),
+                    end = Offset(size.width * 0.78f, size.height * 0.66f),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round
+                )
+            }
+            FileViewStyle.GRID -> {
+                val s = size.minDimension * 0.34f
+                val r = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx())
+                val coords = listOf(
+                    Offset(size.width * 0.12f, size.height * 0.12f),
+                    Offset(size.width * 0.54f, size.height * 0.12f),
+                    Offset(size.width * 0.12f, size.height * 0.54f),
+                    Offset(size.width * 0.54f, size.height * 0.54f)
+                )
+                coords.forEach { topLeft ->
+                    drawRoundRect(
+                        color = color,
+                        topLeft = topLeft,
+                        size = androidx.compose.ui.geometry.Size(s, s),
+                        cornerRadius = r
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -987,27 +1208,17 @@ private fun SelectorSectionHeader(
 private fun SelectorItemRow(
     node: FileSelectorNode,
     selected: Boolean,
+    compactList: Boolean,
+    thumbnailLoader: suspend (FileSelectorNode) -> ImageBitmap?,
     onRowClick: () -> Unit,
     onRowLongClick: () -> Unit,
     onToggleCheckbox: () -> Unit
 ) {
-    val rowShape = RoundedCornerShape(16.dp)
+    val rowShape = RoundedCornerShape(if (compactList) 12.dp else 16.dp)
     val rowBg = if (selected) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
     } else {
         Color.Transparent
-    }
-    val icon = remember(node.isFolder, node.mimeType, node.name) {
-        nodeIconFor(node)
-    }
-    val iconContainerBg = when {
-        selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-        node.isFolder -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val iconTint = when {
-        selected || node.isFolder -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val subtitleText = remember(node) {
         if (node.isFolder) {
@@ -1019,6 +1230,9 @@ private fun SelectorItemRow(
             "$sizeText • $label"
         }
     }
+    val compactMeta = remember(node) {
+        if (node.isFolder) "${node.itemCount}" else if (node.sizeBytes >= 0L) formatFileSize(node.sizeBytes) else ""
+    }
 
     Row(
         modifier = Modifier
@@ -1029,50 +1243,269 @@ private fun SelectorItemRow(
                 onClick = onRowClick,
                 onLongClick = onRowLongClick
             )
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = if (compactList) 6.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compactList) 10.dp else 12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(iconContainerBg),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(21.dp)
-            )
-        }
+        NodePreviewBadge(
+            node = node,
+            selected = selected,
+            sizeDp = if (compactList) 36 else 46,
+            cornerDp = if (compactList) 10 else 13,
+            thumbnailLoader = thumbnailLoader
+        )
 
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
+        if (compactList) {
             Text(
                 text = node.name,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            Text(
-                text = subtitleText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (compactMeta.isNotBlank()) {
+                Text(
+                    text = compactMeta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = node.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitleText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         SelectorCheckbox(
             checked = selected,
             onClick = onToggleCheckbox
         )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SelectorGridCard(
+    node: FileSelectorNode,
+    selected: Boolean,
+    thumbnailLoader: suspend (FileSelectorNode) -> ImageBitmap?,
+    onCardClick: () -> Unit,
+    onCardLongClick: () -> Unit,
+    onToggleCheckbox: () -> Unit
+) {
+    val cardShape = RoundedCornerShape(16.dp)
+    val cardBg = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    }
+    val meta = remember(node) {
+        if (node.isFolder) {
+            "${node.itemCount} ${if (node.itemCount == 1) "item" else "items"}"
+        } else {
+            if (node.sizeBytes >= 0L) formatFileSize(node.sizeBytes) else node.typeLabel
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(cardBg, cardShape)
+            .border(1.dp, borderColor, cardShape)
+            .combinedClickable(
+                onClick = onCardClick,
+                onLongClick = onCardLongClick
+            )
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1.1f)
+                .clip(RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            NodePreviewBadge(
+                node = node,
+                selected = selected,
+                sizeDp = 96,
+                cornerDp = 12,
+                fillMax = true,
+                thumbnailLoader = thumbnailLoader
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+            ) {
+                SelectorCheckbox(
+                    checked = selected,
+                    onClick = onToggleCheckbox
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = node.name,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun NodePreviewBadge(
+    node: FileSelectorNode,
+    selected: Boolean,
+    sizeDp: Int,
+    cornerDp: Int,
+    fillMax: Boolean = false,
+    thumbnailLoader: suspend (FileSelectorNode) -> ImageBitmap?
+) {
+    val thumb by produceState<ImageBitmap?>(initialValue = null, key1 = node.id) {
+        value = if (node.isFolder) null else thumbnailLoader(node)
+    }
+    val shape = RoundedCornerShape(cornerDp.dp)
+    val boxModifier = if (fillMax) {
+        Modifier.fillMaxSize().clip(shape)
+    } else {
+        Modifier.size(sizeDp.dp).clip(shape)
+    }
+
+    if (thumb != null) {
+        Box(modifier = boxModifier) {
+            Image(
+                bitmap = thumb!!,
+                contentDescription = node.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (node.mimeType.startsWith("video/")) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(3.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(3.dp)
+                ) {
+                    Icon(
+                        imageVector = PhosphorIcons.Bold.VideoCamera,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(10.dp)
+                    )
+                }
+            }
+        }
+    } else {
+        val style = remember(node.isFolder, node.mimeType, node.name) {
+            fileEmblemStyle(node)
+        }
+        val bg = when {
+            node.isFolder && selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+            node.isFolder -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.62f)
+            else -> style.accent.copy(alpha = if (selected) 0.26f else 0.16f)
+        }
+        val tint = if (node.isFolder) MaterialTheme.colorScheme.primary else style.accent
+        Box(
+            modifier = boxModifier.background(bg),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = style.icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(if (fillMax) 28.dp else (sizeDp * 0.44f).dp)
+                )
+                if (!node.isFolder && style.extTag.isNotBlank() && sizeDp >= 44) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = style.extTag,
+                        fontSize = if (fillMax) 9.sp else 7.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = tint,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class FileEmblemStyle(
+    val icon: ImageVector,
+    val accent: Color,
+    val extTag: String
+)
+
+private fun fileEmblemStyle(node: FileSelectorNode): FileEmblemStyle {
+    if (node.isFolder) {
+        return FileEmblemStyle(PhosphorIcons.Bold.FolderOpen, Color(0xFF6B8BFF), "")
+    }
+    val lower = node.name.lowercase()
+    val ext = lower.substringAfterLast('.', "").take(4).uppercase()
+    return when {
+        lower.endsWith(".apk") -> FileEmblemStyle(PhosphorIcons.Bold.Code, Color(0xFF287E64), "APK")
+        node.mimeType == "application/pdf" || lower.endsWith(".pdf") ->
+            FileEmblemStyle(PhosphorIcons.Bold.BookOpen, Color(0xFFD94A4A), "PDF")
+        lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".7z") || lower.endsWith(".tar") || lower.endsWith(".gz") ->
+            FileEmblemStyle(PhosphorIcons.Bold.HardDrives, Color(0xFFD98A2B), ext)
+        node.mimeType.startsWith("image/") ->
+            FileEmblemStyle(PhosphorIcons.Bold.Image, Color(0xFF8C6BFF), ext.ifBlank { "IMG" })
+        node.mimeType.startsWith("video/") ->
+            FileEmblemStyle(PhosphorIcons.Bold.VideoCamera, Color(0xFFE55D75), ext.ifBlank { "VID" })
+        node.mimeType.startsWith("audio/") ->
+            FileEmblemStyle(PhosphorIcons.Bold.MusicNote, Color(0xFFE0A12E), ext.ifBlank { "AUD" })
+        lower.endsWith(".kt") || lower.endsWith(".java") || lower.endsWith(".js") ||
+            lower.endsWith(".ts") || lower.endsWith(".tsx") || lower.endsWith(".json") ||
+            lower.endsWith(".xml") || lower.endsWith(".html") || lower.endsWith(".css") || lower.endsWith(".py") ->
+            FileEmblemStyle(PhosphorIcons.Bold.Code, Color(0xFF25A6C7), ext)
+        node.mimeType.startsWith("text/") || lower.endsWith(".md") || lower.endsWith(".txt") ->
+            FileEmblemStyle(PhosphorIcons.Bold.BookOpen, Color(0xFF4565D5), ext.ifBlank { "TXT" })
+        else -> FileEmblemStyle(PhosphorIcons.Bold.File, Color(0xFF7D8597), ext)
     }
 }
 
@@ -1144,30 +1577,36 @@ private fun SelectorBottomBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)),
             modifier = Modifier
                 .weight(1f)
-                .clip(CircleShape)
                 .lobbyPressable(shape = CircleShape, onClick = onAddFolder)
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = PhosphorIcons.Bold.FolderOpen,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(17.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "SAF Folder",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = PhosphorIcons.Bold.HardDrives,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "SAF Folder",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         Box(

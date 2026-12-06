@@ -2,9 +2,19 @@ package app.localbridge
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.media.MediaMetadataRetriever
+import android.media.ThumbnailUtils
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.util.LruCache
+import android.util.Size
 import android.webkit.MimeTypeMap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.documentfile.provider.DocumentFile
 import app.localbridge.shared.screens.FileSelectorBreadcrumb
 import app.localbridge.shared.screens.FileSelectorNode
@@ -69,6 +79,7 @@ internal object FileSelectorRepository {
     private const val MAX_CACHED_DIRS = 60
 
     private val listingCache = ConcurrentHashMap<String, DirectoryListing>()
+    private val thumbnailCache = LruCache<String, ImageBitmap>(72)
     @Volatile
     private var diskWarmed = false
 
@@ -481,5 +492,118 @@ internal object FileSelectorRepository {
             ext.isNotBlank() -> "${ext.uppercase()} file"
             else -> "File"
         }
+    }
+
+    fun loadThumbnail(context: Context, node: FileSelectorNode, targetPx: Int = 192): ImageBitmap? {
+        if (node.isFolder) return null
+        thumbnailCache.get(node.id)?.let { return it }
+
+        val bitmap: Bitmap? = try {
+            val lower = node.name.lowercase()
+            val isLocalPath = !node.id.startsWith("content://") && !node.id.startsWith("file://")
+            when {
+                node.mimeType.startsWith("image/") ||
+                    lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+                    lower.endsWith(".png") || lower.endsWith(".webp") -> {
+                    decodeSampledImage(context, node.id, isLocalPath, targetPx)
+                }
+                node.mimeType.startsWith("video/") ||
+                    lower.endsWith(".mp4") || lower.endsWith(".mkv") ||
+                    lower.endsWith(".mov") || lower.endsWith(".webm") -> {
+                    decodeVideoThumbnail(context, node.id, isLocalPath, targetPx)
+                }
+                lower.endsWith(".apk") && isLocalPath -> {
+                    decodeApkIcon(context, node.id, targetPx)
+                }
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        }
+
+        val imageBitmap = bitmap?.asImageBitmap()
+        if (imageBitmap != null) {
+            thumbnailCache.put(node.id, imageBitmap)
+        }
+        return imageBitmap
+    }
+
+    private fun decodeSampledImage(
+        context: Context,
+        id: String,
+        isLocalPath: Boolean,
+        targetPx: Int
+    ): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        if (isLocalPath) {
+            BitmapFactory.decodeFile(id, bounds)
+        } else {
+            context.contentResolver.openInputStream(Uri.parse(id))?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = 1
+        while (bounds.outWidth / (sampleSize * 2) >= targetPx && bounds.outHeight / (sampleSize * 2) >= targetPx) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return if (isLocalPath) {
+            BitmapFactory.decodeFile(id, decodeOpts)
+        } else {
+            context.contentResolver.openInputStream(Uri.parse(id))?.use {
+                BitmapFactory.decodeStream(it, null, decodeOpts)
+            }
+        }
+    }
+
+    private fun decodeVideoThumbnail(
+        context: Context,
+        id: String,
+        isLocalPath: Boolean,
+        targetPx: Int
+    ): Bitmap? {
+        if (isLocalPath && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return runCatching {
+                ThumbnailUtils.createVideoThumbnail(File(id), Size(targetPx, targetPx), null)
+            }.getOrNull()
+        }
+        val retriever = MediaMetadataRetriever()
+        return try {
+            if (isLocalPath) {
+                retriever.setDataSource(id)
+            } else {
+                retriever.setDataSource(context, Uri.parse(id))
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(-1L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetPx, targetPx)
+            } else {
+                retriever.frameAtTime
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun decodeApkIcon(context: Context, filePath: String, targetPx: Int): Bitmap? {
+        val pm = context.packageManager
+        val pkgInfo = pm.getPackageArchiveInfo(filePath, 0) ?: return null
+        val appInfo = pkgInfo.applicationInfo ?: return null
+        appInfo.sourceDir = filePath
+        appInfo.publicSourceDir = filePath
+        val drawable = appInfo.loadIcon(pm) ?: return null
+        val size = targetPx.coerceIn(64, 144)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        return bmp
     }
 }

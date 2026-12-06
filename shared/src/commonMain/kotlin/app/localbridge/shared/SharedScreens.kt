@@ -345,7 +345,7 @@ fun AboutProjectAndSupportSections(
     }
 
     LobbySection(title = "The project", accent = Color(0xFF5B7CFA)) {
-        LobbyGroupItem(index = 0, count = 2) {
+        LobbyGroupItem(index = 0, count = 3) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("LoBBY by Code-xed is a local-first file sharing project. Its direction is a shared, cross-platform transfer protocol with platform-specific networking adapters for Android, iOS and desktop systems.")
                 Text(
@@ -355,13 +355,22 @@ fun AboutProjectAndSupportSections(
                 )
             }
         }
-        LobbyGroupItem(index = 1, count = 2) {
+        LobbyGroupItem(index = 1, count = 3) {
             SettingsRow(
                 title = "View LoBBY on GitHub",
                 subtitle = "github.com/Code-xed/LoBBY",
                 icon = PhosphorIcons.Bold.Code,
                 accent = Color(0xFF5B7CFA),
                 onClick = { onOpenUrl("https://github.com/Code-xed/LoBBY") }
+            )
+        }
+        LobbyGroupItem(index = 2, count = 3) {
+            SettingsRow(
+                title = "Report a bug",
+                subtitle = "Open github.com/Code-xed/LoBBY/issues",
+                icon = PhosphorIcons.Bold.Question,
+                accent = Color(0xFFFF6B6B),
+                onClick = { onOpenUrl("https://github.com/Code-xed/LoBBY/issues") }
             )
         }
     }

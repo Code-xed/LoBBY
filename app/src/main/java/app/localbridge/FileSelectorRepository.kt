@@ -231,17 +231,32 @@ internal object FileSelectorRepository {
         return listingCache[cacheKey(location)]
     }
 
-    fun listDirectory(context: Context, location: BrowseLocation, forceRefresh: Boolean = false): DirectoryListing {
+    fun clearCaches(context: Context, deleteDiskIndex: Boolean = true) {
+        listingCache.clear()
+        thumbnailCache.evictAll()
+        if (deleteDiskIndex) {
+            runCatching { File(context.filesDir, INDEX_FILE_NAME).delete() }
+        }
+    }
+
+    fun listDirectory(
+        context: Context,
+        location: BrowseLocation,
+        forceRefresh: Boolean = false,
+        persistIndex: Boolean = true
+    ): DirectoryListing {
         val key = cacheKey(location)
-        if (!forceRefresh) {
+        if (!forceRefresh && persistIndex) {
             listingCache[key]?.let { return it }
         }
         val listing = when (location) {
             is BrowseLocation.LocalFile -> listLocalDirectory(location)
             is BrowseLocation.SafTree -> listSafDirectory(location)
         }
-        listingCache[key] = listing
-        saveCacheToDisk(context)
+        if (persistIndex) {
+            listingCache[key] = listing
+            saveCacheToDisk(context)
+        }
         return listing
     }
 

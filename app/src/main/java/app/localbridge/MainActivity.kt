@@ -550,6 +550,9 @@ class MainActivity : ComponentActivity() {
                 var selectorListing by remember { mutableStateOf(DirectoryListing(emptyList(), emptyMap(), emptyList())) }
                 var selectorSelectedEntries by remember { mutableStateOf<Map<String, SelectedSelectorEntry>>(emptyMap()) }
                 var savedSafRoots by remember { mutableStateOf<List<SafRootShortcut>>(emptyList()) }
+                var fileSelectorPersistenceEnabled by remember {
+                    mutableStateOf(prefs.getBoolean("file_selector_persistence", true))
+                }
                 val selectorScrollMemory = remember { mutableMapOf<String, Pair<Int, Int>>() }
                 var selectorViewStyle by remember {
                     val savedStyle = prefs.getString("file_selector_view_style", FileViewStyle.DETAIL.name)
@@ -570,10 +573,17 @@ class MainActivity : ComponentActivity() {
                 var selectorConfirming by remember { mutableStateOf(false) }
                 val selectorScope = rememberCoroutineScope()
 
-                LaunchedEffect(Unit) {
+                LaunchedEffect(fileSelectorPersistenceEnabled) {
                     val loadedRoots = withContext(Dispatchers.IO) {
-                        FileSelectorRepository.warmCacheFromDisk(this@MainActivity)
+                        if (fileSelectorPersistenceEnabled) {
+                            FileSelectorRepository.warmCacheFromDisk(this@MainActivity)
+                        } else {
+                            FileSelectorRepository.clearCaches(this@MainActivity, deleteDiskIndex = true)
+                        }
                         FileSelectorRepository.loadPersistedSafRoots(this@MainActivity, prefs)
+                    }
+                    if (!fileSelectorPersistenceEnabled) {
+                        selectorScrollMemory.clear()
                     }
                     savedSafRoots = loadedRoots
                 }
@@ -596,7 +606,9 @@ class MainActivity : ComponentActivity() {
                         selectorLoading = false
                         return@LaunchedEffect
                     }
-                    val cached = FileSelectorRepository.getCachedListing(selectorLocation)
+                    val cached = if (fileSelectorPersistenceEnabled) {
+                        FileSelectorRepository.getCachedListing(selectorLocation)
+                    } else null
                     if (cached != null) {
                         selectorListing = cached
                         selectorLoading = false
@@ -604,7 +616,11 @@ class MainActivity : ComponentActivity() {
                     }
                     selectorLoading = true
                     selectorListing = withContext(Dispatchers.IO) {
-                        FileSelectorRepository.listDirectory(this@MainActivity, selectorLocation)
+                        FileSelectorRepository.listDirectory(
+                            context = this@MainActivity,
+                            location = selectorLocation,
+                            persistIndex = fileSelectorPersistenceEnabled
+                        )
                     }
                     selectorLoading = false
                 }
@@ -1245,6 +1261,11 @@ class MainActivity : ComponentActivity() {
                                         url = null
                                         status = "Server stopped"
                                     }
+                                },
+                                fileSelectorPersistenceEnabled = fileSelectorPersistenceEnabled,
+                                onToggleFileSelectorPersistence = { enabled ->
+                                    fileSelectorPersistenceEnabled = enabled
+                                    prefs.edit().putBoolean("file_selector_persistence", enabled).apply()
                                 },
                                 onResetAppearanceAndFeedback = {
                                     themeMode = ThemeMode.DARK
@@ -1888,7 +1909,7 @@ class MainActivity : ComponentActivity() {
                                     .putBoolean("file_selector_sort_asc", asc)
                                     .apply()
                             },
-                            scrollMemory = selectorScrollMemory,
+                            scrollMemory = if (fileSelectorPersistenceEnabled) selectorScrollMemory else mutableMapOf(),
                             thumbnailLoader = { node ->
                                 withContext(Dispatchers.IO) {
                                     FileSelectorRepository.loadThumbnail(this@MainActivity, node)

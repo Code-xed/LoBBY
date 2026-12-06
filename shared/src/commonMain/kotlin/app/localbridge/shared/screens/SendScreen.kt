@@ -276,13 +276,13 @@ fun SendScreen(
                             sizeDp = 50
                         )
                         Text(
-                            "Choose files to send",
+                            "Choose files or folders to send",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            "Photos, videos, documents — or share straight to LoBBY from any app.",
+                            "Select mixed files & folders together — or share straight to LoBBY from any app.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -303,7 +303,7 @@ fun SendScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(PhosphorIcons.Bold.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(15.dp))
-                                Text("Select files", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                                Text("Select files & folders", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
                             }
                         }
                     }

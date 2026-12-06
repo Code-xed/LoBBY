@@ -1,14 +1,23 @@
 package app.localbridge.shared.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,9 +25,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,17 +40,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,16 +63,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlin.math.roundToInt
 import app.localbridge.shared.components.LobbyLoadingBlob
 import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
@@ -98,7 +108,6 @@ import kotlinx.coroutines.launch
  * Folders open when tapped on the row and select recursively when toggled via checkbox
  * or long-press; files toggle selection on row or checkbox tap.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileSelectorSheet(
     nodes: List<FileSelectorNode>,
@@ -128,7 +137,6 @@ fun FileSelectorSheet(
     onConfirmSelection: () -> Unit,
     onDismissRequest: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val feedback = LocalFeedback.current
     val spec = LocalLobbyThemeSpec.current
@@ -138,10 +146,42 @@ fun FileSelectorSheet(
     var foldersExpanded by remember { mutableStateOf(true) }
     var filesExpanded by remember { mutableStateOf(true) }
 
+    var sheetHeightPx by remember { mutableFloatStateOf(1600f) }
+    val offsetY = remember { Animatable(1600f) }
+    var isClosing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        offsetY.animateTo(
+            targetValue = 0f,
+            animationSpec = spring(
+                dampingRatio = 0.86f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+
     val closeSheet: () -> Unit = {
+        if (!isClosing) {
+            isClosing = true
+            scope.launch {
+                offsetY.animateTo(
+                    targetValue = sheetHeightPx.coerceAtLeast(1000f),
+                    animationSpec = tween(durationMillis = 210)
+                )
+                onDismissRequest()
+            }
+        }
+    }
+
+    val snapBackOpen: () -> Unit = {
         scope.launch {
-            sheetState.hide()
-            onDismissRequest()
+            offsetY.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.82f,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
         }
     }
 
@@ -166,34 +206,97 @@ fun FileSelectorSheet(
         MaterialTheme.colorScheme.surfaceContainerLow
     }
     val topRadius = spec.shapes.sheetTopRadiusDp.dp
+    val dragProgress = (offsetY.value / sheetHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val dynamicScrimAlpha = spec.surfaces.scrimAlpha * (1f - dragProgress)
+    val scrimInteraction = remember { MutableInteractionSource() }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-        shape = RoundedCornerShape(topStart = topRadius, topEnd = topRadius),
-        containerColor = sheetBg,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        scrimColor = Color.Black.copy(alpha = spec.surfaces.scrimAlpha),
-        tonalElevation = spec.shadows.sheetElevationDp.dp,
-        sheetMaxWidth = 680.dp
+    Dialog(
+        onDismissRequest = closeSheet,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.92f)
-                .widthIn(max = 680.dp)
-                .navigationBarsPadding()
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.BottomCenter
         ) {
-            SelectorTopBar(
-                allVisibleSelected = allVisibleSelected,
-                hasVisibleItems = visibleItems.isNotEmpty(),
-                onClose = closeSheet,
-                onToggleSelectAll = {
-                    feedback.selection()
-                    onSelectAllVisible(visibleItems)
-                }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dynamicScrimAlpha))
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                        onClick = closeSheet
+                    )
             )
+
+            Surface(
+                shape = RoundedCornerShape(topStart = topRadius, topEnd = topRadius),
+                color = sheetBg,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = spec.shadows.sheetElevationDp.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.92f)
+                    .widthIn(max = 680.dp)
+                    .onSizeChanged { size ->
+                        if (size.height > 0) sheetHeightPx = size.height.toFloat()
+                    }
+                    .offset { IntOffset(0, offsetY.value.roundToInt()) }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .draggable(
+                                orientation = Orientation.Vertical,
+                                state = rememberDraggableState { delta ->
+                                    if (!isClosing) {
+                                        scope.launch {
+                                            offsetY.snapTo((offsetY.value + delta).coerceAtLeast(0f))
+                                        }
+                                    }
+                                },
+                                onDragStopped = { velocity ->
+                                    if (isClosing) return@draggable
+                                    // Flicking up always snaps back open regardless of drag depth.
+                                    val shouldDismiss = when {
+                                        velocity < -250f -> false
+                                        velocity > 900f -> true
+                                        else -> offsetY.value > sheetHeightPx * 0.48f
+                                    }
+                                    if (shouldDismiss) closeSheet() else snapBackOpen()
+                                }
+                            )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp, bottom = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(36.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                            )
+                        }
+
+                        SelectorTopBar(
+                            allVisibleSelected = allVisibleSelected,
+                            hasVisibleItems = visibleItems.isNotEmpty(),
+                            onClose = closeSheet,
+                            onToggleSelectAll = {
+                                feedback.selection()
+                                onSelectAllVisible(visibleItems)
+                            }
+                        )
+                    }
 
             Spacer(Modifier.height(8.dp))
 
@@ -338,24 +441,8 @@ fun FileSelectorSheet(
                         )
                     }
                     else -> {
-                        val blockSheetScrollCollapse = remember {
-                            object : NestedScrollConnection {
-                                override fun onPostScroll(
-                                    consumed: Offset,
-                                    available: Offset,
-                                    source: NestedScrollSource
-                                ): Offset = Offset(0f, available.y)
-
-                                override suspend fun onPostFling(
-                                    consumed: Velocity,
-                                    available: Velocity
-                                ): Velocity = Velocity(0f, available.y)
-                            }
-                        }
                         LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .nestedScroll(blockSheetScrollCollapse),
+                            modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -449,6 +536,8 @@ fun FileSelectorSheet(
                 },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
+                }
+            }
         }
     }
 }

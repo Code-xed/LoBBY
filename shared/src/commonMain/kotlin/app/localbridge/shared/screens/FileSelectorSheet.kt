@@ -41,7 +41,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -157,6 +159,34 @@ fun FileSelectorSheet(
     var activeFilter by remember { mutableStateOf(FileSelectorFilter.ALL) }
     var foldersExpanded by remember { mutableStateOf(true) }
     var filesExpanded by remember { mutableStateOf(true) }
+
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    val currentFolderKey = breadcrumbs.lastOrNull()?.id ?: (activeSafRootId ?: "root")
+    val scrollHistory = remember { mutableMapOf<String, Pair<Int, Int>>() }
+    var previousFolderKey by remember { mutableStateOf(currentFolderKey) }
+    var previousDepth by remember { mutableStateOf(breadcrumbs.size) }
+
+    LaunchedEffect(currentFolderKey) {
+        if (currentFolderKey == previousFolderKey) return@LaunchedEffect
+        // Save the folder we are leaving so navigating back can restore its position.
+        scrollHistory[previousFolderKey] = if (viewStyle == FileViewStyle.GRID) {
+            gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+        } else {
+            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        }
+        val wentBack = breadcrumbs.size < previousDepth
+        val targetScroll = if (wentBack) scrollHistory[currentFolderKey] else null
+        if (targetScroll != null) {
+            listState.scrollToItem(targetScroll.first, targetScroll.second)
+            gridState.scrollToItem(targetScroll.first, targetScroll.second)
+        } else {
+            listState.scrollToItem(0, 0)
+            gridState.scrollToItem(0, 0)
+        }
+        previousFolderKey = currentFolderKey
+        previousDepth = breadcrumbs.size
+    }
 
     var sheetHeightPx by remember { mutableFloatStateOf(1600f) }
     val offsetY = remember { Animatable(1600f) }
@@ -463,6 +493,7 @@ fun FileSelectorSheet(
                     }
                     viewStyle == FileViewStyle.GRID -> {
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Adaptive(minSize = 108.dp),
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
@@ -543,6 +574,7 @@ fun FileSelectorSheet(
                     }
                     else -> {
                         LazyColumn(
+                            state = listState,
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(if (viewStyle == FileViewStyle.LIST) 2.dp else 4.dp)

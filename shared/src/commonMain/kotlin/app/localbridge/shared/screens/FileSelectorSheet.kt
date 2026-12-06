@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.localbridge.shared.LobbyLoadingBlob
+import app.localbridge.shared.components.LobbyLoadingBlob
 import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.TonalIconChip

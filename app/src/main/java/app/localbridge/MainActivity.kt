@@ -571,6 +571,12 @@ class MainActivity : ComponentActivity() {
                         selectorLoading = false
                         return@LaunchedEffect
                     }
+                    val cached = FileSelectorRepository.getCachedListing(selectorLocation)
+                    if (cached != null) {
+                        selectorListing = cached
+                        selectorLoading = false
+                        return@LaunchedEffect
+                    }
                     selectorLoading = true
                     selectorListing = withContext(Dispatchers.IO) {
                         FileSelectorRepository.listDirectory(this@MainActivity, selectorLocation)
@@ -872,7 +878,6 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onBackHome = { navigator.switchTab(LobbyRoute.Home) },
                                 onPickFiles = {
-                                    selectorSelectedEntries = emptyMap()
                                     if (selectorLocation !is BrowseLocation.SafTree) {
                                         selectorLocation = FileSelectorRepository.defaultLocalLocation()
                                     }

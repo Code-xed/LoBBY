@@ -435,8 +435,15 @@ fun FilePreviewStack(
     val tileShape = RoundedCornerShape(spec.shapes.mediumDp.dp)
     val visible = files.take(3)
     val overflow = (files.size - visible.size).coerceAtLeast(0)
+    val tileSize = 46.dp
+    val step = 16.dp
+    val stackWidth = tileSize + step * (visible.size - 1).coerceAtLeast(0)
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.height(56.dp)) {
+        Box(
+            modifier = Modifier
+                .width(stackWidth)
+                .height(tileSize)
+        ) {
             visible.forEachIndexed { index, file ->
                 val icon = when {
                     file.mimeType.startsWith("audio/") || file.name.endsWith(".mp3", true) || file.name.endsWith(".flac", true) || file.name.endsWith(".wav", true) -> PhosphorIcons.Bold.MusicNote
@@ -452,8 +459,8 @@ fun FilePreviewStack(
                         else -> MaterialTheme.colorScheme.tertiaryContainer
                     },
                     modifier = Modifier
-                        .offset(x = (index * 22).dp)
-                        .size(56.dp)
+                        .offset(x = step * index)
+                        .size(tileSize)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -464,18 +471,18 @@ fun FilePreviewStack(
                                 1 -> MaterialTheme.colorScheme.onSecondaryContainer
                                 else -> MaterialTheme.colorScheme.onTertiaryContainer
                             },
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
         }
         if (overflow > 0) {
-            Spacer(Modifier.width(((visible.size - 1).coerceAtLeast(0) * 22 + 12).dp))
+            Spacer(Modifier.width(8.dp))
             Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(
                     "+$overflow",
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface

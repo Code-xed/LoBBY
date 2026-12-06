@@ -9,6 +9,7 @@ import app.localbridge.shared.screens.FileSelectorBreadcrumb
 import app.localbridge.shared.screens.FileSelectorNode
 import java.io.File
 import java.util.ArrayDeque
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Represents the active folder being browsed inside [app.localbridge.shared.screens.FileSelectorSheet].
@@ -54,18 +55,35 @@ internal data class DirectoryListing(
 )
 
 internal object FileSelectorRepository {
-    private const val MAX_STAT_FILES_PER_FOLDER = 250
+    private val listingCache = ConcurrentHashMap<String, DirectoryListing>()
 
     fun defaultLocalLocation(): BrowseLocation.LocalFile {
         val root = Environment.getExternalStorageDirectory()
         return BrowseLocation.LocalFile(dir = root, root = root)
     }
 
-    fun listDirectory(context: Context, location: BrowseLocation): DirectoryListing {
+    fun cacheKey(location: BrowseLocation): String {
         return when (location) {
-            is BrowseLocation.LocalFile -> listLocalDirectory(location)
-            is BrowseLocation.SafTree -> listSafDirectory(context, location)
+            is BrowseLocation.LocalFile -> "local:${location.dir.absolutePath}"
+            is BrowseLocation.SafTree -> "saf:${location.currentDoc.uri}"
         }
+    }
+
+    fun getCachedListing(location: BrowseLocation): DirectoryListing? {
+        return listingCache[cacheKey(location)]
+    }
+
+    fun listDirectory(context: Context, location: BrowseLocation, forceRefresh: Boolean = false): DirectoryListing {
+        val key = cacheKey(location)
+        if (!forceRefresh) {
+            listingCache[key]?.let { return it }
+        }
+        val listing = when (location) {
+            is BrowseLocation.LocalFile -> listLocalDirectory(location)
+            is BrowseLocation.SafTree -> listSafDirectory(location)
+        }
+        listingCache[key] = listing
+        return listing
     }
 
     fun navigateUp(location: BrowseLocation): BrowseLocation? {
@@ -145,12 +163,12 @@ internal object FileSelectorRepository {
             val id = file.absolutePath
             entriesById[id] = SelectedSelectorEntry.Local(file)
             if (file.isDirectory) {
-                val (count, size) = measureFolderShallow(file)
+                val count = file.list()?.count { !it.startsWith(".") } ?: 0
                 FileSelectorNode(
                     id = id,
                     name = file.name,
                     isFolder = true,
-                    sizeBytes = size,
+                    sizeBytes = -1L,
                     itemCount = count,
                     typeLabel = "Folder",
                     mimeType = "inode/directory",
@@ -175,7 +193,7 @@ internal object FileSelectorRepository {
         return DirectoryListing(nodes = nodes, entriesById = entriesById, breadcrumbs = breadcrumbs)
     }
 
-    private fun listSafDirectory(context: Context, location: BrowseLocation.SafTree): DirectoryListing {
+    private fun listSafDirectory(location: BrowseLocation.SafTree): DirectoryListing {
         val rawChildren = location.currentDoc.listFiles()
             .filter { !(it.name ?: "").startsWith(".") }
             .sortedWith(compareBy<DocumentFile>({ !it.isDirectory }, { (it.name ?: "").lowercase() }))
@@ -227,36 +245,6 @@ internal object FileSelectorRepository {
             cursor = cursor.parentFile
         }
         return crumbs.reversed()
-    }
-
-    private fun measureFolderShallow(dir: File): Pair<Int, Long> {
-        val direct = dir.listFiles()?.filter { !it.name.startsWith(".") }.orEmpty()
-        val directCount = direct.size
-        var totalSize = 0L
-        var scanned = 0
-        val queue = ArrayDeque<File>()
-        for (child in direct) {
-            if (child.isFile) {
-                totalSize += child.length()
-                scanned++
-            } else if (child.isDirectory) {
-                queue.add(child)
-            }
-        }
-        while (queue.isNotEmpty() && scanned < MAX_STAT_FILES_PER_FOLDER) {
-            val next = queue.removeFirst()
-            val nested = next.listFiles()?.filter { !it.name.startsWith(".") }.orEmpty()
-            for (item in nested) {
-                if (item.isFile) {
-                    totalSize += item.length()
-                    scanned++
-                    if (scanned >= MAX_STAT_FILES_PER_FOLDER) break
-                } else if (item.isDirectory) {
-                    queue.add(item)
-                }
-            }
-        }
-        return directCount to totalSize
     }
 
     private fun expandLocalEntry(file: File, out: MutableList<SharedItem>) {

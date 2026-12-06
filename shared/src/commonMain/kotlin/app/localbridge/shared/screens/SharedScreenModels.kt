@@ -48,6 +48,14 @@ enum class FileViewStyle(val label: String) {
     GRID("Grid")
 }
 
+/** Sort criteria for the unified file and folder selector. */
+enum class FileSortBy(val label: String) {
+    NAME("Name"),
+    SIZE("Size"),
+    DATE("Date"),
+    TYPE("Type")
+}
+
 /** Platform-neutral entry shown in the unified file and folder selector. */
 data class FileSelectorNode(
     val id: String,

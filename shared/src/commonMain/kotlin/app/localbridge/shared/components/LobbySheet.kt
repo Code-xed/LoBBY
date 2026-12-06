@@ -143,8 +143,9 @@ fun SheetHeader(
 @Composable
 fun LobbyFluidSheet(
     onDismissRequest: () -> Unit,
-    fractionHeight: Float = 0.92f,
+    fractionHeight: Float = 0.88f,
     dismissThresholdFraction: Float = 0.90f,
+    onBackPress: ((closeSheet: () -> Unit) -> Unit)? = null,
     headerContent: @Composable ColumnScope.(closeSheet: () -> Unit) -> Unit = {},
     bodyContent: @Composable ColumnScope.(closeSheet: () -> Unit) -> Unit
 ) {
@@ -200,8 +201,17 @@ fun LobbyFluidSheet(
     val scrimInteraction = remember { MutableInteractionSource() }
 
     Dialog(
-        onDismissRequest = closeSheet,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        onDismissRequest = {
+            if (onBackPress != null) {
+                onBackPress(closeSheet)
+            } else {
+                closeSheet()
+            }
+        },
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false
+        )
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),

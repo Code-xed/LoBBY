@@ -48,6 +48,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -56,11 +58,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,17 +74,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import kotlin.math.roundToInt
+import app.localbridge.shared.components.LobbyFluidSheet
 import app.localbridge.shared.components.LobbyLoadingBlob
 import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
@@ -112,7 +108,7 @@ import com.adamglin.phosphoricons.bold.ShieldCheck
 import com.adamglin.phosphoricons.bold.Trash
 import com.adamglin.phosphoricons.bold.VideoCamera
 import com.adamglin.phosphoricons.bold.X
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /**
  * Unified modal sheet for browsing and selecting both files and folders together.
@@ -130,6 +126,9 @@ fun FileSelectorSheet(
     hasStorageAccess: Boolean,
     viewStyle: FileViewStyle = FileViewStyle.DETAIL,
     onSelectViewStyle: (FileViewStyle) -> Unit = {},
+    sortBy: FileSortBy = FileSortBy.NAME,
+    sortAscending: Boolean = true,
+    onChangeSort: (FileSortBy, Boolean) -> Unit = { _, _ -> },
     thumbnailLoader: suspend (FileSelectorNode) -> ImageBitmap? = { null },
     savedSafRoots: List<FileSelectorBreadcrumb> = emptyList(),
     activeSafRootId: String? = null,
@@ -151,14 +150,20 @@ fun FileSelectorSheet(
     onConfirmSelection: () -> Unit,
     onDismissRequest: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
     val feedback = LocalFeedback.current
-    val spec = LocalLobbyThemeSpec.current
 
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(FileSelectorFilter.ALL) }
     var foldersExpanded by remember { mutableStateOf(true) }
     var filesExpanded by remember { mutableStateOf(true) }
+    var confirmCloseHint by remember { mutableStateOf(false) }
+
+    LaunchedEffect(confirmCloseHint) {
+        if (confirmCloseHint) {
+            delay(2200)
+            confirmCloseHint = false
+        }
+    }
 
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
@@ -169,6 +174,7 @@ fun FileSelectorSheet(
 
     LaunchedEffect(currentFolderKey) {
         if (currentFolderKey == previousFolderKey) return@LaunchedEffect
+        confirmCloseHint = false
         // Save the folder we are leaving so navigating back can restore its position.
         scrollHistory[previousFolderKey] = if (viewStyle == FileViewStyle.GRID) {
             gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
@@ -188,264 +194,166 @@ fun FileSelectorSheet(
         previousDepth = breadcrumbs.size
     }
 
-    var sheetHeightPx by remember { mutableFloatStateOf(1600f) }
-    val offsetY = remember { Animatable(1600f) }
-    var isClosing by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        offsetY.animateTo(
-            targetValue = 0f,
-            animationSpec = spring(
-                dampingRatio = 0.86f,
-                stiffness = Spring.StiffnessMediumLow
-            )
-        )
-    }
-
-    val closeSheet: () -> Unit = {
-        if (!isClosing) {
-            isClosing = true
-            scope.launch {
-                offsetY.animateTo(
-                    targetValue = sheetHeightPx.coerceAtLeast(1000f),
-                    animationSpec = tween(durationMillis = 210)
-                )
-                onDismissRequest()
-            }
-        }
-    }
-
-    val snapBackOpen: () -> Unit = {
-        scope.launch {
-            offsetY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.82f,
-                    stiffness = Spring.StiffnessMedium
-                )
-            )
-        }
-    }
-
     val filteredBySearch = remember(nodes, searchQuery) {
         val q = searchQuery.trim()
         if (q.isEmpty()) nodes else nodes.filter { it.name.contains(q, ignoreCase = true) }
     }
-    val allFolders = remember(filteredBySearch) { filteredBySearch.filter { it.isFolder } }
-    val allFiles = remember(filteredBySearch) { filteredBySearch.filter { !it.isFolder } }
-    val visibleItems = remember(activeFilter, filteredBySearch, allFolders, allFiles) {
+    val allFolders = remember(filteredBySearch, sortBy, sortAscending) {
+        sortSelectorNodes(filteredBySearch.filter { it.isFolder }, sortBy, sortAscending)
+    }
+    val allFiles = remember(filteredBySearch, sortBy, sortAscending) {
+        sortSelectorNodes(filteredBySearch.filter { !it.isFolder }, sortBy, sortAscending)
+    }
+    val visibleItems = remember(activeFilter, allFolders, allFiles) {
         when (activeFilter) {
-            FileSelectorFilter.ALL -> filteredBySearch
+            FileSelectorFilter.ALL -> allFolders + allFiles
             FileSelectorFilter.FILES -> allFiles
             FileSelectorFilter.FOLDERS -> allFolders
         }
     }
     val allVisibleSelected = visibleItems.isNotEmpty() && visibleItems.all { it.id in selectedIds }
 
-    val sheetBg = if (spec.surfaces.translucentSurfaces) {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = spec.surfaces.sheetFillAlpha)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    val topRadius = spec.shapes.sheetTopRadiusDp.dp
-    val dragProgress = (offsetY.value / sheetHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-    val dynamicScrimAlpha = spec.surfaces.scrimAlpha * (1f - dragProgress)
-    val scrimInteraction = remember { MutableInteractionSource() }
-
-    Dialog(
-        onDismissRequest = closeSheet,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = dynamicScrimAlpha))
-                    .clickable(
-                        interactionSource = scrimInteraction,
-                        indication = null,
-                        onClick = closeSheet
-                    )
+    LobbyFluidSheet(
+        onDismissRequest = onDismissRequest,
+        fractionHeight = 0.88f,
+        dismissThresholdFraction = 0.90f,
+        onBackPress = { closeSheet ->
+            if (breadcrumbs.size > 1) {
+                confirmCloseHint = false
+                feedback.selection()
+                onNavigateUp()
+            } else if (confirmCloseHint) {
+                closeSheet()
+            } else {
+                feedback.playHaptic(HapticEvent.LIGHT)
+                confirmCloseHint = true
+            }
+        },
+        headerContent = { closeSheet ->
+            SelectorTopBar(
+                allVisibleSelected = allVisibleSelected,
+                hasVisibleItems = visibleItems.isNotEmpty(),
+                onClose = closeSheet,
+                onToggleSelectAll = {
+                    feedback.selection()
+                    onSelectAllVisible(visibleItems)
+                }
             )
+        }
+    ) { _ ->
+        Spacer(Modifier.height(6.dp))
 
-            Surface(
-                shape = RoundedCornerShape(topStart = topRadius, topEnd = topRadius),
-                color = sheetBg,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = spec.shadows.sheetElevationDp.dp,
+        SelectorSearchBar(
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
+            onOpenSystemPicker = {
+                feedback.selection()
+                onOpenSystemPicker()
+            },
+            modifier = Modifier.padding(horizontal = 14.dp)
+        )
+
+        if (savedSafRoots.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.92f)
-                    .widthIn(max = 680.dp)
-                    .onSizeChanged { size ->
-                        if (size.height > 0) sheetHeightPx = size.height.toFloat()
-                    }
-                    .offset { IntOffset(0, offsetY.value.roundToInt()) }
+                    .padding(horizontal = 14.dp)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .navigationBarsPadding()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .draggable(
-                                orientation = Orientation.Vertical,
-                                state = rememberDraggableState { delta ->
-                                    if (!isClosing) {
-                                        scope.launch {
-                                            offsetY.snapTo((offsetY.value + delta).coerceAtLeast(0f))
-                                        }
-                                    }
-                                },
-                                onDragStopped = {
-                                    if (isClosing) return@draggable
-                                    // Strongly biased to stay open: only dismiss when dragged down >= 90%.
-                                    if (offsetY.value >= sheetHeightPx * 0.90f) {
-                                        closeSheet()
-                                    } else {
-                                        snapBackOpen()
-                                    }
-                                }
-                            )
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 10.dp, bottom = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(36.dp)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
-                            )
+                savedSafRoots.forEach { safRoot ->
+                    val isActive = safRoot.id == activeSafRootId
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (isActive) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (isActive) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isActive) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier.lobbyPressable(shape = RoundedCornerShape(999.dp)) {
+                            feedback.selection()
+                            onOpenSafRoot(safRoot)
                         }
-
-                        SelectorTopBar(
-                            allVisibleSelected = allVisibleSelected,
-                            hasVisibleItems = visibleItems.isNotEmpty(),
-                            onClose = closeSheet,
-                            onToggleSelectAll = {
-                                feedback.selection()
-                                onSelectAllVisible(visibleItems)
-                            }
-                        )
-                    }
-
-            Spacer(Modifier.height(8.dp))
-
-            SelectorSearchBar(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                onOpenSystemPicker = {
-                    feedback.selection()
-                    onOpenSystemPicker()
-                },
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-
-            if (savedSafRoots.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    savedSafRoots.forEach { safRoot ->
-                        val isActive = safRoot.id == activeSafRootId
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (isActive) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = if (isActive) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isActive) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            ),
-                            modifier = Modifier.lobbyPressable(shape = RoundedCornerShape(999.dp)) {
-                                feedback.selection()
-                                onOpenSafRoot(safRoot)
-                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Icon(
-                                    imageVector = PhosphorIcons.Bold.HardDrives,
-                                    contentDescription = null,
-                                    tint = if (isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = "SAF · ${safRoot.label}",
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                            }
+                            Icon(
+                                imageVector = PhosphorIcons.Bold.HardDrives,
+                                contentDescription = null,
+                                tint = if (isActive) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "SAF · ${safRoot.label}",
+                                fontSize = 11.sp,
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
             }
+        }
 
-            if (breadcrumbs.isNotEmpty() || showAllFilesChip) {
-                Spacer(Modifier.height(10.dp))
-                SelectorBreadcrumbs(
-                    breadcrumbs = breadcrumbs,
-                    showAllFilesChip = showAllFilesChip,
-                    canSelectCurrentFolder = canSelectCurrentFolder,
-                    isCurrentFolderSelected = isCurrentFolderSelected,
-                    onResetToAllFiles = {
-                        feedback.selection()
-                        onResetToAllFiles()
-                    },
-                    onSelectCurrentFolder = {
-                        feedback.playHaptic(HapticEvent.MEDIUM)
-                        onSelectCurrentFolder()
-                    },
-                    onNavigateUp = {
-                        feedback.selection()
-                        onNavigateUp()
-                    },
-                    onNavigateBreadcrumb = { crumb ->
-                        feedback.selection()
-                        onNavigateBreadcrumb(crumb)
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            SelectorFilterTabs(
-                activeFilter = activeFilter,
-                totalCount = filteredBySearch.size,
-                filesCount = allFiles.size,
-                foldersCount = allFolders.size,
-                viewStyle = viewStyle,
-                onSelectFilter = {
+        if (breadcrumbs.isNotEmpty() || showAllFilesChip) {
+            Spacer(Modifier.height(6.dp))
+            SelectorBreadcrumbs(
+                breadcrumbs = breadcrumbs,
+                showAllFilesChip = showAllFilesChip,
+                canSelectCurrentFolder = canSelectCurrentFolder,
+                isCurrentFolderSelected = isCurrentFolderSelected,
+                onResetToAllFiles = {
                     feedback.selection()
-                    activeFilter = it
+                    onResetToAllFiles()
                 },
-                onSelectViewStyle = {
+                onSelectCurrentFolder = {
+                    feedback.playHaptic(HapticEvent.MEDIUM)
+                    onSelectCurrentFolder()
+                },
+                onNavigateUp = {
                     feedback.selection()
-                    onSelectViewStyle(it)
+                    onNavigateUp()
                 },
-                modifier = Modifier.padding(horizontal = 16.dp)
+                onNavigateBreadcrumb = { crumb ->
+                    feedback.selection()
+                    onNavigateBreadcrumb(crumb)
+                },
+                modifier = Modifier.padding(horizontal = 14.dp)
             )
+        }
 
-            Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
+
+        SelectorFilterTabs(
+            activeFilter = activeFilter,
+            totalCount = filteredBySearch.size,
+            filesCount = allFiles.size,
+            foldersCount = allFolders.size,
+            viewStyle = viewStyle,
+            sortBy = sortBy,
+            sortAscending = sortAscending,
+            onSelectFilter = {
+                feedback.selection()
+                activeFilter = it
+            },
+            onSelectViewStyle = {
+                feedback.selection()
+                onSelectViewStyle(it)
+            },
+            onChangeSort = { newSort, asc ->
+                feedback.selection()
+                onChangeSort(newSort, asc)
+            },
+            modifier = Modifier.padding(horizontal = 14.dp)
+        )
+
+        Spacer(Modifier.height(4.dp))
 
             Box(
                 modifier = Modifier
@@ -656,6 +564,25 @@ fun FileSelectorSheet(
                 }
             }
 
+            AnimatedVisibility(visible = confirmCloseHint) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Press back again to close file browser",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
             SelectorBottomBar(
                 selectedCount = totalSelectedCount,
                 confirming = confirming,
@@ -671,11 +598,8 @@ fun FileSelectorSheet(
                     feedback.playHaptic(HapticEvent.MEDIUM)
                     onConfirmSelection()
                 },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
             )
-                }
-            }
-        }
     }
 }
 
@@ -998,13 +922,18 @@ private fun SelectorFilterTabs(
     filesCount: Int,
     foldersCount: Int,
     viewStyle: FileViewStyle,
+    sortBy: FileSortBy,
+    sortAscending: Boolean,
     onSelectFilter: (FileSelectorFilter) -> Unit,
     onSelectViewStyle: (FileViewStyle) -> Unit,
+    onChangeSort: (FileSortBy, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var sortMenuOpen by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1035,16 +964,67 @@ private fun SelectorFilterTabs(
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.lobbyPressable(shape = CircleShape) { sortMenuOpen = true }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = "Sort: ${sortBy.label} ${if (sortAscending) "↑" else "↓"}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                        Icon(
+                            imageVector = PhosphorIcons.Bold.CaretDown,
+                            contentDescription = "Change sort",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = sortMenuOpen,
+                    onDismissRequest = { sortMenuOpen = false }
+                ) {
+                    FileSortBy.values().forEach { option ->
+                        val selected = option == sortBy
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (selected) "${option.label} (${if (sortAscending) "Ascending" else "Descending"})" else option.label,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            },
+                            onClick = {
+                                sortMenuOpen = false
+                                val nextAsc = if (option == sortBy) !sortAscending else (option == FileSortBy.NAME || option == FileSortBy.TYPE)
+                                onChangeSort(option, nextAsc)
+                            }
+                        )
+                    }
+                }
+            }
+
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
             ) {
                 Row(
-                    modifier = Modifier.padding(3.dp),
+                    modifier = Modifier.padding(2.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1059,14 +1039,14 @@ private fun SelectorFilterTabs(
                             }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 ViewStyleGlyph(
                                     style = style,
                                     color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(13.dp)
+                                    modifier = Modifier.size(12.dp)
                                 )
                                 Text(
                                     text = style.label,
@@ -1274,15 +1254,15 @@ private fun SelectorItemRow(
                 onClick = onRowClick,
                 onLongClick = onRowLongClick
             )
-            .padding(horizontal = 10.dp, vertical = if (compactList) 6.dp else 9.dp),
+            .padding(horizontal = 8.dp, vertical = if (compactList) 4.dp else 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (compactList) 10.dp else 12.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compactList) 8.dp else 10.dp)
     ) {
         NodePreviewBadge(
             node = node,
             selected = selected,
-            sizeDp = if (compactList) 36 else 46,
-            cornerDp = if (compactList) 10 else 13,
+            sizeDp = if (compactList) 32 else 42,
+            cornerDp = if (compactList) 9 else 12,
             thumbnailLoader = thumbnailLoader
         )
 
@@ -1604,7 +1584,7 @@ private fun SelectorBottomBar(
                         )
                 }
             }
-            .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -1618,7 +1598,7 @@ private fun SelectorBottomBar(
                 .lobbyPressable(shape = CircleShape, onClick = onAddFolder)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
@@ -1626,12 +1606,12 @@ private fun SelectorBottomBar(
                     imageVector = PhosphorIcons.Bold.HardDrives,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(
                     text = "SAF Folder",
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                     maxLines = 1,
@@ -1643,7 +1623,7 @@ private fun SelectorBottomBar(
         Box(
             modifier = Modifier
                 .width(1.dp)
-                .height(22.dp)
+                .height(20.dp)
                 .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         )
 
@@ -1652,7 +1632,7 @@ private fun SelectorBottomBar(
             modifier = Modifier
                 .clip(CircleShape)
                 .lobbyPressable(shape = CircleShape, enabled = clearEnabled, onClick = onClear)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -1660,12 +1640,12 @@ private fun SelectorBottomBar(
                 imageVector = PhosphorIcons.Bold.Trash,
                 contentDescription = null,
                 tint = if (clearEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(15.dp)
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
             Text(
                 text = "Clear",
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (clearEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                 maxLines = 1
@@ -1680,9 +1660,9 @@ private fun SelectorBottomBar(
             modifier = Modifier.lobbyPressable(shape = CircleShape, enabled = doneEnabled, onClick = onDone)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 if (confirming) {
                     LobbyLoadingBlob(size = 16.dp, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -1769,27 +1749,20 @@ private fun SelectorEmptyOrPermissionState(
     }
 }
 
-private fun nodeIconFor(node: FileSelectorNode): ImageVector {
-    if (node.isFolder) return PhosphorIcons.Bold.FolderOpen
-    val lowerName = node.name.lowercase()
-    return when {
-        node.mimeType.startsWith("image/") -> PhosphorIcons.Bold.Image
-        node.mimeType.startsWith("video/") -> PhosphorIcons.Bold.VideoCamera
-        node.mimeType.startsWith("audio/") -> PhosphorIcons.Bold.MusicNote
-        lowerName.endsWith(".kt") ||
-            lowerName.endsWith(".java") ||
-            lowerName.endsWith(".js") ||
-            lowerName.endsWith(".ts") ||
-            lowerName.endsWith(".tsx") ||
-            lowerName.endsWith(".json") ||
-            lowerName.endsWith(".xml") ||
-            lowerName.endsWith(".html") ||
-            lowerName.endsWith(".css") ||
-            lowerName.endsWith(".py") -> PhosphorIcons.Bold.Code
-        node.mimeType == "application/pdf" ||
-            node.mimeType.startsWith("text/") ||
-            lowerName.endsWith(".md") ||
-            lowerName.endsWith(".txt") -> PhosphorIcons.Bold.BookOpen
-        else -> PhosphorIcons.Bold.File
+private fun sortSelectorNodes(
+    items: List<FileSelectorNode>,
+    sortBy: FileSortBy,
+    ascending: Boolean
+): List<FileSelectorNode> {
+    val comparator = when (sortBy) {
+        FileSortBy.NAME -> compareBy<FileSelectorNode> { it.name.lowercase() }
+        FileSortBy.SIZE -> compareBy<FileSelectorNode> {
+            if (it.isFolder) it.itemCount.toLong() else it.sizeBytes
+        }.thenBy { it.name.lowercase() }
+        FileSortBy.DATE -> compareBy<FileSelectorNode> { it.lastModified }.thenBy { it.name.lowercase() }
+        FileSortBy.TYPE -> compareBy<FileSelectorNode> {
+            it.typeLabel.ifBlank { it.name.substringAfterLast('.', "") }.lowercase()
+        }.thenBy { it.name.lowercase() }
     }
+    return if (ascending) items.sortedWith(comparator) else items.sortedWith(comparator.reversed())
 }

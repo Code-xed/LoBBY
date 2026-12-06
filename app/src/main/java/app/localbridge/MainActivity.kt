@@ -556,6 +556,15 @@ class MainActivity : ComponentActivity() {
                         FileViewStyle.values().firstOrNull { it.name == savedStyle } ?: FileViewStyle.DETAIL
                     )
                 }
+                var selectorSortBy by remember {
+                    val savedSort = prefs.getString("file_selector_sort_by", FileSortBy.NAME.name)
+                    mutableStateOf(
+                        FileSortBy.values().firstOrNull { it.name == savedSort } ?: FileSortBy.NAME
+                    )
+                }
+                var selectorSortAscending by remember {
+                    mutableStateOf(prefs.getBoolean("file_selector_sort_asc", true))
+                }
                 var selectorLoading by remember { mutableStateOf(false) }
                 var selectorConfirming by remember { mutableStateOf(false) }
                 val selectorScope = rememberCoroutineScope()
@@ -1867,6 +1876,16 @@ class MainActivity : ComponentActivity() {
                             onSelectViewStyle = { style ->
                                 selectorViewStyle = style
                                 prefs.edit().putString("file_selector_view_style", style.name).apply()
+                            },
+                            sortBy = selectorSortBy,
+                            sortAscending = selectorSortAscending,
+                            onChangeSort = { newSort, asc ->
+                                selectorSortBy = newSort
+                                selectorSortAscending = asc
+                                prefs.edit()
+                                    .putString("file_selector_sort_by", newSort.name)
+                                    .putBoolean("file_selector_sort_asc", asc)
+                                    .apply()
                             },
                             thumbnailLoader = { node ->
                                 withContext(Dispatchers.IO) {

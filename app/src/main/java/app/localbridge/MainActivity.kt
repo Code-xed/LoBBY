@@ -550,6 +550,7 @@ class MainActivity : ComponentActivity() {
                 var selectorListing by remember { mutableStateOf(DirectoryListing(emptyList(), emptyMap(), emptyList())) }
                 var selectorSelectedEntries by remember { mutableStateOf<Map<String, SelectedSelectorEntry>>(emptyMap()) }
                 var savedSafRoots by remember { mutableStateOf<List<SafRootShortcut>>(emptyList()) }
+                val selectorScrollMemory = remember { mutableMapOf<String, Pair<Int, Int>>() }
                 var selectorViewStyle by remember {
                     val savedStyle = prefs.getString("file_selector_view_style", FileViewStyle.DETAIL.name)
                     mutableStateOf(
@@ -1887,6 +1888,7 @@ class MainActivity : ComponentActivity() {
                                     .putBoolean("file_selector_sort_asc", asc)
                                     .apply()
                             },
+                            scrollMemory = selectorScrollMemory,
                             thumbnailLoader = { node ->
                                 withContext(Dispatchers.IO) {
                                     FileSelectorRepository.loadThumbnail(this@MainActivity, node)

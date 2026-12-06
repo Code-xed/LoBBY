@@ -58,10 +58,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -129,6 +131,7 @@ fun FileSelectorSheet(
     sortBy: FileSortBy = FileSortBy.NAME,
     sortAscending: Boolean = true,
     onChangeSort: (FileSortBy, Boolean) -> Unit = { _, _ -> },
+    scrollMemory: MutableMap<String, Pair<Int, Int>> = remember { mutableMapOf() },
     thumbnailLoader: suspend (FileSelectorNode) -> ImageBitmap? = { null },
     savedSafRoots: List<FileSelectorBreadcrumb> = emptyList(),
     activeSafRootId: String? = null,
@@ -165,33 +168,35 @@ fun FileSelectorSheet(
         }
     }
 
-    val listState = rememberLazyListState()
-    val gridState = rememberLazyGridState()
     val currentFolderKey = breadcrumbs.lastOrNull()?.id ?: (activeSafRootId ?: "root")
-    val scrollHistory = remember { mutableMapOf<String, Pair<Int, Int>>() }
-    var previousFolderKey by remember { mutableStateOf(currentFolderKey) }
-    var previousDepth by remember { mutableStateOf(breadcrumbs.size) }
+    val savedScroll = scrollMemory[currentFolderKey] ?: (0 to 0)
+    val listState = key(currentFolderKey) {
+        rememberLazyListState(
+            initialFirstVisibleItemIndex = savedScroll.first,
+            initialFirstVisibleItemScrollOffset = savedScroll.second
+        )
+    }
+    val gridState = key(currentFolderKey) {
+        rememberLazyGridState(
+            initialFirstVisibleItemIndex = savedScroll.first,
+            initialFirstVisibleItemScrollOffset = savedScroll.second
+        )
+    }
 
     LaunchedEffect(currentFolderKey) {
-        if (currentFolderKey == previousFolderKey) return@LaunchedEffect
         confirmCloseHint = false
-        // Save the folder we are leaving so navigating back can restore its position.
-        scrollHistory[previousFolderKey] = if (viewStyle == FileViewStyle.GRID) {
-            gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
-        } else {
-            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+    }
+
+    LaunchedEffect(currentFolderKey, listState, gridState, viewStyle) {
+        snapshotFlow {
+            if (viewStyle == FileViewStyle.GRID) {
+                gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+            } else {
+                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+            }
+        }.collect { pos ->
+            scrollMemory[currentFolderKey] = pos
         }
-        val wentBack = breadcrumbs.size < previousDepth
-        val targetScroll = if (wentBack) scrollHistory[currentFolderKey] else null
-        if (targetScroll != null) {
-            listState.scrollToItem(targetScroll.first, targetScroll.second)
-            gridState.scrollToItem(targetScroll.first, targetScroll.second)
-        } else {
-            listState.scrollToItem(0, 0)
-            gridState.scrollToItem(0, 0)
-        }
-        previousFolderKey = currentFolderKey
-        previousDepth = breadcrumbs.size
     }
 
     val filteredBySearch = remember(nodes, searchQuery) {

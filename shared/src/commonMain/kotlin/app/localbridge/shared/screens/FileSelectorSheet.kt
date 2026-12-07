@@ -124,7 +124,7 @@ import kotlinx.coroutines.delay
 fun FileSelectorSheet(
     nodes: List<FileSelectorNode>,
     breadcrumbs: List<FileSelectorBreadcrumb>,
-    selectedIds: Set<String>,
+    isSelected: (String) -> Boolean,
     totalSelectedCount: Int,
     loading: Boolean,
     confirming: Boolean,
@@ -135,7 +135,7 @@ fun FileSelectorSheet(
     sortAscending: Boolean = true,
     onChangeSort: (FileSortBy, Boolean) -> Unit = { _, _ -> },
     scrollMemory: MutableMap<String, Pair<Int, Int>> = remember { mutableMapOf() },
-    bottomInsetDp: Dp = 12.dp,
+    bottomInsetDp: Dp = 24.dp,
     thumbnailLoader: suspend (FileSelectorNode) -> ImageBitmap? = { null },
     savedSafRoots: List<FileSelectorBreadcrumb> = emptyList(),
     activeSafRootId: String? = null,
@@ -228,7 +228,7 @@ fun FileSelectorSheet(
             FileSelectorFilter.FOLDERS -> allFolders
         }
     }
-    val allVisibleSelected = visibleItems.isNotEmpty() && visibleItems.all { it.id in selectedIds }
+    val allVisibleSelected = visibleItems.isNotEmpty() && visibleItems.all { isSelected(it.id) }
 
     LobbyFluidSheet(
         onDismissRequest = onDismissRequest,
@@ -452,7 +452,7 @@ fun FileSelectorSheet(
                                     gridItems(allFolders, key = { "folder-${it.id}" }) { folder ->
                                         SelectorGridCard(
                                             node = folder,
-                                            selected = folder.id in selectedIds,
+                                            selected = isSelected(folder.id),
                                             thumbnailLoader = thumbnailLoader,
                                             onCardClick = {
                                                 feedback.selection()
@@ -489,7 +489,7 @@ fun FileSelectorSheet(
                                     gridItems(allFiles, key = { "file-${it.id}" }) { file ->
                                         SelectorGridCard(
                                             node = file,
-                                            selected = file.id in selectedIds,
+                                            selected = isSelected(file.id),
                                             thumbnailLoader = thumbnailLoader,
                                             onCardClick = {
                                                 feedback.selection()
@@ -531,7 +531,7 @@ fun FileSelectorSheet(
                                     items(allFolders, key = { "folder-${it.id}" }) { folder ->
                                         SelectorItemRow(
                                             node = folder,
-                                            selected = folder.id in selectedIds,
+                                            selected = isSelected(folder.id),
                                             compactList = currentViewStyle == FileViewStyle.LIST,
                                             thumbnailLoader = thumbnailLoader,
                                             onRowClick = {
@@ -569,7 +569,7 @@ fun FileSelectorSheet(
                                     items(allFiles, key = { "file-${it.id}" }) { file ->
                                         SelectorItemRow(
                                             node = file,
-                                            selected = file.id in selectedIds,
+                                            selected = isSelected(file.id),
                                             compactList = currentViewStyle == FileViewStyle.LIST,
                                             thumbnailLoader = thumbnailLoader,
                                             onRowClick = {
@@ -627,7 +627,7 @@ fun FileSelectorSheet(
                     feedback.playHaptic(HapticEvent.MEDIUM)
                     onConfirmSelection()
                 },
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             )
 
         if (showRegexDialog) {

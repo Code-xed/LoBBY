@@ -583,7 +583,7 @@ class MainActivity : ComponentActivity() {
                 var showQueuedFilesSheet by remember { mutableStateOf(false) }
                 var selectorLocation by remember { mutableStateOf<BrowseLocation>(FileSelectorRepository.defaultLocalLocation()) }
                 var selectorListing by remember { mutableStateOf(DirectoryListing(emptyList(), emptyMap(), emptyList())) }
-                var selectorSelectedEntries by remember { mutableStateOf<Map<String, SelectedSelectorEntry>>(emptyMap()) }
+                val selectorSelectedEntries = remember { mutableStateMapOf<String, SelectedSelectorEntry>() }
                 var savedSafRoots by remember { mutableStateOf<List<SafRootShortcut>>(emptyList()) }
                 var fileSelectorPersistenceEnabled by remember {
                     mutableStateOf(prefs.getBoolean("file_selector_persistence", true))
@@ -1926,7 +1926,7 @@ class MainActivity : ComponentActivity() {
                         FileSelectorSheet(
                             nodes = selectorListing.nodes,
                             breadcrumbs = selectorListing.breadcrumbs,
-                            selectedIds = selectorSelectedEntries.keys,
+                            isSelected = { id -> id in selectorSelectedEntries },
                             totalSelectedCount = selectorSelectedEntries.size,
                             loading = selectorLoading,
                             confirming = selectorConfirming,
@@ -1947,7 +1947,7 @@ class MainActivity : ComponentActivity() {
                                     .apply()
                             },
                             scrollMemory = if (fileSelectorPersistenceEnabled) selectorScrollMemory else mutableMapOf(),
-                            bottomInsetDp = 14.dp,
+                            bottomInsetDp = 24.dp,
                             thumbnailLoader = { node ->
                                 withContext(Dispatchers.IO) {
                                     FileSelectorRepository.loadThumbnail(this@MainActivity, node)
@@ -1973,10 +1973,10 @@ class MainActivity : ComponentActivity() {
                             },
                             onSelectCurrentFolder = {
                                 val entry = currentFolderEntry ?: return@FileSelectorSheet
-                                selectorSelectedEntries = if (entry.id in selectorSelectedEntries) {
-                                    selectorSelectedEntries - entry.id
+                                if (entry.id in selectorSelectedEntries) {
+                                    selectorSelectedEntries.remove(entry.id)
                                 } else {
-                                    selectorSelectedEntries + (entry.id to entry)
+                                    selectorSelectedEntries[entry.id] = entry
                                 }
                             },
                             onNavigateBreadcrumb = { crumb ->
@@ -1997,44 +1997,44 @@ class MainActivity : ComponentActivity() {
                             },
                             onToggleSelect = { node ->
                                 val entry = selectorListing.entriesById[node.id] ?: return@FileSelectorSheet
-                                selectorSelectedEntries = if (node.id in selectorSelectedEntries) {
-                                    selectorSelectedEntries - node.id
+                                if (node.id in selectorSelectedEntries) {
+                                    selectorSelectedEntries.remove(node.id)
                                 } else {
-                                    selectorSelectedEntries + (node.id to entry)
+                                    selectorSelectedEntries[node.id] = entry
                                 }
                             },
                             onSelectAllVisible = { visibleNodes ->
                                 val visibleIds = visibleNodes.map { it.id }.toSet()
                                 val allSelected = visibleNodes.isNotEmpty() && visibleIds.all { it in selectorSelectedEntries }
-                                selectorSelectedEntries = if (allSelected) {
-                                    selectorSelectedEntries - visibleIds
+                                if (allSelected) {
+                                    visibleIds.forEach { selectorSelectedEntries.remove(it) }
                                 } else {
-                                    val additions = visibleNodes.mapNotNull { node ->
-                                        selectorListing.entriesById[node.id]?.let { node.id to it }
-                                    }.toMap()
-                                    selectorSelectedEntries + additions
-                                }
-                            },
-                            onInvertVisibleSelection = { visibleNodes ->
-                                val next = selectorSelectedEntries.toMutableMap()
-                                visibleNodes.forEach { node ->
-                                    if (node.id in next) {
-                                        next.remove(node.id)
-                                    } else {
+                                    visibleNodes.forEach { node ->
                                         selectorListing.entriesById[node.id]?.let { entry ->
-                                            next[node.id] = entry
+                                            selectorSelectedEntries[node.id] = entry
                                         }
                                     }
                                 }
-                                selectorSelectedEntries = next
+                            },
+                            onInvertVisibleSelection = { visibleNodes ->
+                                visibleNodes.forEach { node ->
+                                    if (node.id in selectorSelectedEntries) {
+                                        selectorSelectedEntries.remove(node.id)
+                                    } else {
+                                        selectorListing.entriesById[node.id]?.let { entry ->
+                                            selectorSelectedEntries[node.id] = entry
+                                        }
+                                    }
+                                }
                             },
                             onSelectMatchingVisible = { matchingNodes ->
-                                val additions = matchingNodes.mapNotNull { node ->
-                                    selectorListing.entriesById[node.id]?.let { node.id to it }
-                                }.toMap()
-                                selectorSelectedEntries = selectorSelectedEntries + additions
+                                matchingNodes.forEach { node ->
+                                    selectorListing.entriesById[node.id]?.let { entry ->
+                                        selectorSelectedEntries[node.id] = entry
+                                    }
+                                }
                             },
-                            onClearAll = { selectorSelectedEntries = emptyMap() },
+                            onClearAll = { selectorSelectedEntries.clear() },
                             onAddFolder = { sendFolderPicker.launch(null) },
                             onOpenSystemPicker = { sendFilePicker.launch(arrayOf("*/*")) },
                             onRequestStorageAccess = {
@@ -2063,7 +2063,7 @@ class MainActivity : ComponentActivity() {
                                     selectedFiles = (selectedFiles + resolved).distinctBy { it.uri.toString() }
                                     transferStatus = "${selectedFiles.size} file(s) ready"
                                     selectorConfirming = false
-                                    selectorSelectedEntries = emptyMap()
+                                    selectorSelectedEntries.clear()
                                     showFileSelectorSheet = false
                                 }
                             },

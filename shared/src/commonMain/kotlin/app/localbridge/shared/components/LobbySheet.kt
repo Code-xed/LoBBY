@@ -151,7 +151,7 @@ fun LobbyFluidSheet(
     onDismissRequest: () -> Unit,
     fractionHeight: Float = 0.94f,
     dismissThresholdFraction: Float = 0.90f,
-    bottomInsetDp: Dp = 12.dp,
+    bottomInsetDp: Dp = 24.dp,
     onBackPress: ((closeSheet: () -> Unit) -> Unit)? = null,
     headerContent: @Composable ColumnScope.(closeSheet: () -> Unit) -> Unit = {},
     bodyContent: @Composable ColumnScope.(closeSheet: () -> Unit) -> Unit

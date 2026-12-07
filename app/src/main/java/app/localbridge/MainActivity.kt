@@ -67,6 +67,11 @@ import app.localbridge.shared.receive.*
 import app.localbridge.shared.screens.*
 import app.localbridge.shared.send.*
 import androidx.documentfile.provider.DocumentFile
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.Broadcast
+import com.adamglin.phosphoricons.bold.FolderOpen
+import com.adamglin.phosphoricons.bold.WifiHigh
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
@@ -107,9 +112,6 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("localbridge", MODE_PRIVATE)
         discovery = LobbyDiscovery(this)
         LobbyNotifications.createChannel(this)
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 901)
-        }
         setContent {
             val feedbackManager = remember { AndroidFeedbackManager(applicationContext) }
             var feedbackSettings by remember {
@@ -201,7 +203,28 @@ class MainActivity : ComponentActivity() {
             }
             var splashPlayTrigger by remember { mutableIntStateOf(0) }
             var appActive by remember { mutableStateOf(true) }
+            var showFirstLaunchGuide by remember { mutableStateOf(false) }
             var storagePermissionDialog by remember { mutableStateOf(false) }
+            var notificationsGranted by remember {
+                mutableStateOf(
+                    Build.VERSION.SDK_INT < 33 ||
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                )
+            }
+            val wifiDiscoveryPermission = if (Build.VERSION.SDK_INT >= 33) {
+                Manifest.permission.NEARBY_WIFI_DEVICES
+            } else {
+                Manifest.permission.ACCESS_FINE_LOCATION
+            }
+            var nearbyWifiGranted by remember {
+                mutableStateOf(checkSelfPermission(wifiDiscoveryPermission) == PackageManager.PERMISSION_GRANTED)
+            }
+            val notificationPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                notificationsGranted = granted
+            }
+            val wifiPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                nearbyWifiGranted = granted
+            }
             fun evaluateStoragePrompt(forceOnReset: Boolean = true): Boolean {
                 return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val granted = hasAllFilesAccess()
@@ -229,9 +252,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            androidx.compose.runtime.LaunchedEffect(Unit) {
-                if (evaluateStoragePrompt()) {
-                    storagePermissionDialog = true
+            androidx.compose.runtime.LaunchedEffect(showSplashOverlay) {
+                if (!showSplashOverlay) {
+                    if (!prefs.getBoolean("first_launch_guide_done", false)) {
+                        showFirstLaunchGuide = true
+                    } else if (evaluateStoragePrompt()) {
+                        storagePermissionDialog = true
+                    }
                 }
             }
             androidx.compose.runtime.DisposableEffect(this@MainActivity) {
@@ -500,6 +527,9 @@ class MainActivity : ComponentActivity() {
                         if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                             val grantedNow = hasAllFilesAccess()
                             allFilesGranted = grantedNow
+                            notificationsGranted = Build.VERSION.SDK_INT < 33 ||
+                                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                            nearbyWifiGranted = checkSelfPermission(wifiDiscoveryPermission) == PackageManager.PERMISSION_GRANTED
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && grantedNow) {
                                 if (browserFolder.absolutePath == ConfigBackupStore.defaultShareFolder().absolutePath) {
                                     ConfigBackupStore.ensureDefaultShareFolder()
@@ -510,7 +540,7 @@ class MainActivity : ComponentActivity() {
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)
                                 }
                             }
-                            if (evaluateStoragePrompt()) {
+                            if (!showSplashOverlay && !showFirstLaunchGuide && prefs.getBoolean("first_launch_guide_done", false) && evaluateStoragePrompt()) {
                                 storagePermissionDialog = true
                             }
                             historyEntries = TransferHistoryStore.load(this@MainActivity)
@@ -2056,6 +2086,80 @@ class MainActivity : ComponentActivity() {
                                 showQueuedFilesSheet = false
                             },
                             onDismissRequest = { showQueuedFilesSheet = false }
+                        )
+                    }
+                    if (showFirstLaunchGuide) {
+                        val storageGrantedNow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            allFilesGranted
+                        } else {
+                            shareUri != null
+                        }
+                        val guidePermissions = buildList {
+                            add(
+                                GuidePermissionItem(
+                                    id = "storage",
+                                    title = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "All Files & Folder Access" else "Shared Folder Access",
+                                    description = "Browse device folders directly in the file picker and save received files.",
+                                    granted = storageGrantedNow,
+                                    icon = com.adamglin.PhosphorIcons.Bold.FolderOpen,
+                                    accent = MaterialTheme.colorScheme.primary,
+                                    onRequest = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                            allFilesMode = true
+                                            prefs.edit().putBoolean("all_files_mode", true).apply()
+                                            try {
+                                                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                                            } catch (_: Exception) {
+                                                try {
+                                                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                                } catch (_: Exception) {
+                                                    sharedPicker.launch(shareUri)
+                                                }
+                                            }
+                                        } else {
+                                            sharedPicker.launch(shareUri)
+                                        }
+                                    }
+                                )
+                            )
+                            if (Build.VERSION.SDK_INT >= 33) {
+                                add(
+                                    GuidePermissionItem(
+                                        id = "notifications",
+                                        title = "Transfer Notifications",
+                                        description = "Show live upload/download progress and incoming transfer requests.",
+                                        granted = notificationsGranted,
+                                        icon = com.adamglin.PhosphorIcons.Bold.Broadcast,
+                                        accent = MaterialTheme.colorScheme.secondary,
+                                        onRequest = {
+                                            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    )
+                                )
+                            }
+                            add(
+                                GuidePermissionItem(
+                                    id = "wifi",
+                                    title = "Nearby Wi-Fi Discovery",
+                                    description = "Find nearby LoBBY devices over LAN and 5 GHz Wi-Fi Direct.",
+                                    granted = nearbyWifiGranted,
+                                    icon = com.adamglin.PhosphorIcons.Bold.WifiHigh,
+                                    accent = MaterialTheme.colorScheme.tertiary,
+                                    onRequest = {
+                                        wifiPermLauncher.launch(wifiDiscoveryPermission)
+                                    }
+                                )
+                            )
+                        }
+                        FirstLaunchGuideOverlay(
+                            permissions = guidePermissions,
+                            onFinish = {
+                                prefs.edit()
+                                    .putBoolean("first_launch_guide_done", true)
+                                    .putBoolean("storage_onboarding_shown", true)
+                                    .apply()
+                                showFirstLaunchGuide = false
+                            }
                         )
                     }
                     LobbySplashOverlay(

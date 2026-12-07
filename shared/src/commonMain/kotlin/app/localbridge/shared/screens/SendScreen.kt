@@ -9,15 +9,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -26,6 +27,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,10 +53,12 @@ import app.localbridge.shared.TransferProgress
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.FilePreviewStack
+import app.localbridge.shared.components.LobbyFluidSheet
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
+import app.localbridge.shared.components.SheetHeader
 import app.localbridge.shared.components.SettingsRow
 import app.localbridge.shared.components.TonalIconChip
 import app.localbridge.shared.components.deviceSigilPrimaryColor
@@ -121,7 +128,8 @@ fun SendScreen(
     onUseWebdavFallback: () -> Unit = {},
     running: Boolean = true,
     onToggleServer: () -> Unit = {},
-    onClearFiles: () -> Unit = {}
+    onClearFiles: () -> Unit = {},
+    onOpenQueuedFiles: (() -> Unit)? = null
 ) {
     val dropletController = LocalDropletController.current
     val animationMode = LocalAnimationMode.current
@@ -276,13 +284,13 @@ fun SendScreen(
                             sizeDp = 50
                         )
                         Text(
-                            "Choose files to send",
+                            "Choose files or folders to send",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            "Photos, videos, documents — or share straight to LoBBY from any app.",
+                            "Select mixed files & folders together — or share straight to LoBBY from any app.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -303,80 +311,105 @@ fun SendScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(PhosphorIcons.Bold.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(15.dp))
-                                Text("Select files", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
+                                Text("Select files & folders", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
                             }
                         }
                     }
                 }
             }
         } else {
-            val fileRowsCount = selectedFiles.size + 1
+            var showQueuedFilesSheet by remember { mutableStateOf(false) }
+            val hasMoreThanPreviewLimit = selectedFiles.size > 4
+            val displayedFiles = if (hasMoreThanPreviewLimit) {
+                selectedFiles.take(4)
+            } else {
+                selectedFiles
+            }
+            val fileRowsCount = displayedFiles.size + 1 + if (hasMoreThanPreviewLimit) 1 else 0
             LobbySection(title = "Files to send", accent = MaterialTheme.colorScheme.primary) {
                 LobbyGroupItem(index = 0, count = fileRowsCount) {
-                    Row(
+                    Column(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        FilePreviewStack(files = selectedFiles)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "${selectedFiles.size} ${if (selectedFiles.size == 1) "file" else "files"} ready",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                "Total ${formatFileSize(totalQueuedBytes)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = JetBrainsMonoFamily(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            FilePreviewStack(files = selectedFiles)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "${selectedFiles.size} ${if (selectedFiles.size == 1) "file" else "files"} ready",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "Total ${formatFileSize(totalQueuedBytes)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = JetBrainsMonoFamily(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (!sending && selectedFiles.size > 1) {
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.lobbyPressable(shape = CircleShape) {
-                                        feedback.playHaptic(HapticEvent.LIGHT)
-                                        onClearFiles()
-                                    }
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .lobbyPressable(shape = CircleShape) {
+                                            feedback.playHaptic(HapticEvent.LIGHT)
+                                            onClearFiles()
+                                        }
                                 ) {
-                                    Text(
-                                        "Clear",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(PhosphorIcons.Bold.Trash, contentDescription = null, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Clear all", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
                                 }
                             }
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.lobbyPressable(shape = CircleShape, enabled = !sending) {
-                                    feedback.selection()
-                                    onPickFiles()
-                                }
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .lobbyPressable(shape = CircleShape, enabled = !sending) {
+                                        feedback.selection()
+                                        onPickFiles()
+                                    }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.Center
                                 ) {
-                                    Icon(PhosphorIcons.Bold.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(13.dp))
-                                    Text("Add", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    Icon(PhosphorIcons.Bold.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Add more", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1)
                                 }
                             }
                         }
                     }
                 }
-                selectedFiles.forEachIndexed { index, item ->
+                displayedFiles.forEachIndexed { index, item ->
                     LobbyGroupItem(index = index + 1, count = fileRowsCount) {
                         Row(
                             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -428,6 +461,45 @@ fun SendScreen(
                         }
                     }
                 }
+                if (hasMoreThanPreviewLimit) {
+                    LobbyGroupItem(
+                        index = fileRowsCount - 1,
+                        count = fileRowsCount,
+                        onClick = {
+                            feedback.selection()
+                            if (onOpenQueuedFiles != null) {
+                                onOpenQueuedFiles()
+                            } else {
+                                showQueuedFilesSheet = true
+                            }
+                        }
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "View all ${selectedFiles.size} files (+${selectedFiles.size - displayedFiles.size} more)",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+            if (showQueuedFilesSheet) {
+                QueuedFilesPreviewSheet(
+                    selectedFiles = selectedFiles,
+                    totalBytes = totalQueuedBytes,
+                    sending = sending,
+                    onRemoveFile = onRemoveFile,
+                    onClearFiles = {
+                        onClearFiles()
+                        showQueuedFilesSheet = false
+                    },
+                    onDismissRequest = { showQueuedFilesSheet = false }
+                )
             }
         }
     }
@@ -850,4 +922,128 @@ private fun friendlyFileKind(mimeType: String, name: String): String = when {
     name.endsWith(".apk", true) -> "Android app"
     mimeType.startsWith("text/") || name.endsWith(".txt", true) || name.endsWith(".md", true) -> "Text"
     else -> "File"
+}
+
+@Composable
+fun QueuedFilesPreviewSheet(
+    selectedFiles: List<QueuedSendFileUi>,
+    totalBytes: Long,
+    sending: Boolean,
+    onRemoveFile: (Int) -> Unit,
+    onClearFiles: () -> Unit,
+    onDismissRequest: () -> Unit
+) {
+    val feedback = LocalFeedback.current
+
+    LobbyFluidSheet(
+        onDismissRequest = onDismissRequest,
+        fractionHeight = 0.82f,
+        dismissThresholdFraction = 0.90f,
+        headerContent = {
+            Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                SheetHeader(
+                    title = "${selectedFiles.size} files queued",
+                    subtitle = "Total ${formatFileSize(totalBytes)}",
+                    icon = PhosphorIcons.Bold.FolderOpen,
+                    accent = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    ) { closeSheet ->
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
+                itemsIndexed(selectedFiles) { index, item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        TonalIconChip(
+                            icon = sendMimeIcon(item.mimeType, item.name),
+                            accent = sendMimeAccent(item.mimeType, item.name),
+                            sizeDp = 38
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = item.name,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontFamily = ManropeFamily(),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${formatFileSize(item.size)} · ${friendlyFileKind(item.mimeType, item.name)}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontFamily = JetBrainsMonoFamily(),
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                        if (!sending) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .lobbyPressable(shape = CircleShape) {
+                                        feedback.playHaptic(HapticEvent.LIGHT)
+                                        onRemoveFile(index)
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = PhosphorIcons.Bold.X,
+                                        contentDescription = "Remove ${item.name}",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (!sending && selectedFiles.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LobbyOutlinedButton(
+                        onClick = {
+                            feedback.playHaptic(HapticEvent.LIGHT)
+                            onClearFiles()
+                        },
+                        destructive = true,
+                        modifier = Modifier.weight(1f).height(42.dp)
+                    ) {
+                        Text("Clear all", fontWeight = FontWeight.SemiBold)
+                    }
+                    LobbyPrimaryButton(
+                        text = "Close",
+                        compact = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = closeSheet
+                    )
+                }
+            }
+        }
+    }
 }

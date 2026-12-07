@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.x-alpha
+
+- Rebranded app and repository to **LoBBY** (`com.codexed.lobby`) with animated brand splash, Floyd-Steinberg dithered logo options, and Brand Studio debugger.
+- Added **Circuit Flash** dot-matrix discovery radar as the default Home radar, with live customization presets and accent syncing.
+- Added unified **File & Folder Selector** sheet (`All / Files / Folders`, live search, `Name / Size / Date / Type` sorting, `List / Detail / Grid` views, downsampled image/video thumbnails & APK app icons, persistent SAF folder mounts, per-folder scroll memory, and a debug cache toggle).
+- Added virtualized `QueuedFilesPreviewSheet` (`LazyColumn`) and fixed `FilePreviewStack` / `LobbyOutlinedButton` layout issues.
+- Updated default **Material 3** theme palette (warm stone light & pure AMOLED dark with lavender/mint accents) plus universal design-token theme importer (`TailwindThemeMaker` / W3C tokens).
+- Added **Report a bug** shortcut in About linking to GitHub Issues.
+
+## 0.6.0-alpha
+
+- Added switchable **5 GHz Wi-Fi Direct** transport alongside mDNS LAN discovery, plus Wi-Fi band/standard probing and Smart Hotspot link negotiation.
+- Added pause/resume controls and automatic transient chunk retries for active transfers.
+- Replaced history disk polling with event-driven updates and added per-event sound & haptic intensity controls.
+
 ## 0.5.0-alpha
 
 - Added persistent Android Keystore device identities and signed first-time pairing with six-digit verification-code comparison.

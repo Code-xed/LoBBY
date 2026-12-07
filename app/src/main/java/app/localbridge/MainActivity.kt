@@ -66,8 +66,17 @@ import app.localbridge.shared.nav.*
 import app.localbridge.shared.receive.*
 import app.localbridge.shared.screens.*
 import app.localbridge.shared.send.*
+import androidx.documentfile.provider.DocumentFile
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.Broadcast
+import com.adamglin.phosphoricons.bold.FolderOpen
+import com.adamglin.phosphoricons.bold.WifiHigh
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.NetworkInterface
 import java.net.HttpURLConnection
@@ -75,7 +84,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.io.IOException
 
-private data class SharedItem(
+internal data class SharedItem(
     val uri: Uri,
     val name: String,
     val mimeType: String,
@@ -103,9 +112,6 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences("localbridge", MODE_PRIVATE)
         discovery = LobbyDiscovery(this)
         LobbyNotifications.createChannel(this)
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 901)
-        }
         setContent {
             val feedbackManager = remember { AndroidFeedbackManager(applicationContext) }
             var feedbackSettings by remember {
@@ -173,9 +179,9 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(AnimationMode.values().firstOrNull { it.name == saved } ?: AnimationMode.FULL)
             }
             var radarStyle by remember {
-                val saved = prefs.getString("radar_style", RadarStyle.POND_RADAR.name)
+                val saved = prefs.getString("radar_style", RadarStyle.CIRCUIT_FLASH.name)
                 mutableStateOf(
-                    RadarStyle.values().firstOrNull { it.name == saved } ?: RadarStyle.POND_RADAR
+                    RadarStyle.values().firstOrNull { it.name == saved } ?: RadarStyle.CIRCUIT_FLASH
                 )
             }
             var circuitFlashSettings by remember {
@@ -197,7 +203,28 @@ class MainActivity : ComponentActivity() {
             }
             var splashPlayTrigger by remember { mutableIntStateOf(0) }
             var appActive by remember { mutableStateOf(true) }
+            var showFirstLaunchGuide by remember { mutableStateOf(false) }
             var storagePermissionDialog by remember { mutableStateOf(false) }
+            var notificationsGranted by remember {
+                mutableStateOf(
+                    Build.VERSION.SDK_INT < 33 ||
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                )
+            }
+            val wifiDiscoveryPermission = if (Build.VERSION.SDK_INT >= 33) {
+                Manifest.permission.NEARBY_WIFI_DEVICES
+            } else {
+                Manifest.permission.ACCESS_FINE_LOCATION
+            }
+            var nearbyWifiGranted by remember {
+                mutableStateOf(checkSelfPermission(wifiDiscoveryPermission) == PackageManager.PERMISSION_GRANTED)
+            }
+            val notificationPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                notificationsGranted = granted
+            }
+            val wifiPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                nearbyWifiGranted = granted
+            }
             fun evaluateStoragePrompt(forceOnReset: Boolean = true): Boolean {
                 return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     val granted = hasAllFilesAccess()
@@ -225,9 +252,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            androidx.compose.runtime.LaunchedEffect(Unit) {
-                if (evaluateStoragePrompt()) {
-                    storagePermissionDialog = true
+            androidx.compose.runtime.LaunchedEffect(showSplashOverlay) {
+                if (!showSplashOverlay) {
+                    if (!prefs.getBoolean("first_launch_guide_done", false)) {
+                        showFirstLaunchGuide = true
+                    } else if (evaluateStoragePrompt()) {
+                        storagePermissionDialog = true
+                    }
                 }
             }
             androidx.compose.runtime.DisposableEffect(this@MainActivity) {
@@ -357,8 +388,12 @@ class MainActivity : ComponentActivity() {
                 )
                 val page = navigator.currentRoute.toLegacyPageId()
                 var showExitConfirmDialog by remember { mutableStateOf(false) }
+                var activeSheetBackHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
                 BackHandler(enabled = true) {
-                    if (!navigator.pop()) {
+                    val sheetBack = activeSheetBackHandler
+                    if (sheetBack != null) {
+                        sheetBack()
+                    } else if (!navigator.pop()) {
                         showExitConfirmDialog = true
                     }
                 }
@@ -492,6 +527,9 @@ class MainActivity : ComponentActivity() {
                         if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                             val grantedNow = hasAllFilesAccess()
                             allFilesGranted = grantedNow
+                            notificationsGranted = Build.VERSION.SDK_INT < 33 ||
+                                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                            nearbyWifiGranted = checkSelfPermission(wifiDiscoveryPermission) == PackageManager.PERMISSION_GRANTED
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && grantedNow) {
                                 if (browserFolder.absolutePath == ConfigBackupStore.defaultShareFolder().absolutePath) {
                                     ConfigBackupStore.ensureDefaultShareFolder()
@@ -502,7 +540,7 @@ class MainActivity : ComponentActivity() {
                                     ConfigBackupStore.saveSnapshot(this@MainActivity)
                                 }
                             }
-                            if (evaluateStoragePrompt()) {
+                            if (!showSplashOverlay && !showFirstLaunchGuide && prefs.getBoolean("first_launch_guide_done", false) && evaluateStoragePrompt()) {
                                 storagePermissionDialog = true
                             }
                             historyEntries = TransferHistoryStore.load(this@MainActivity)
@@ -541,6 +579,87 @@ class MainActivity : ComponentActivity() {
                         status = "WebDAV serve folder updated"
                     }
                 }
+                var showFileSelectorSheet by remember { mutableStateOf(false) }
+                var showQueuedFilesSheet by remember { mutableStateOf(false) }
+                var selectorLocation by remember { mutableStateOf<BrowseLocation>(FileSelectorRepository.defaultLocalLocation()) }
+                var selectorListing by remember { mutableStateOf(DirectoryListing(emptyList(), emptyMap(), emptyList())) }
+                val selectorSelectedEntries = remember { mutableStateMapOf<String, SelectedSelectorEntry>() }
+                var savedSafRoots by remember { mutableStateOf<List<SafRootShortcut>>(emptyList()) }
+                var fileSelectorPersistenceEnabled by remember {
+                    mutableStateOf(prefs.getBoolean("file_selector_persistence", true))
+                }
+                val selectorScrollMemory = remember { mutableMapOf<String, Pair<Int, Int>>() }
+                var selectorViewStyle by remember {
+                    val savedStyle = prefs.getString("file_selector_view_style", FileViewStyle.DETAIL.name)
+                    mutableStateOf(
+                        FileViewStyle.values().firstOrNull { it.name == savedStyle } ?: FileViewStyle.DETAIL
+                    )
+                }
+                var selectorSortBy by remember {
+                    val savedSort = prefs.getString("file_selector_sort_by", FileSortBy.NAME.name)
+                    mutableStateOf(
+                        FileSortBy.values().firstOrNull { it.name == savedSort } ?: FileSortBy.NAME
+                    )
+                }
+                var selectorSortAscending by remember {
+                    mutableStateOf(prefs.getBoolean("file_selector_sort_asc", true))
+                }
+                var selectorLoading by remember { mutableStateOf(false) }
+                var selectorConfirming by remember { mutableStateOf(false) }
+                val selectorScope = rememberCoroutineScope()
+
+                LaunchedEffect(fileSelectorPersistenceEnabled) {
+                    val loadedRoots = withContext(Dispatchers.IO) {
+                        if (fileSelectorPersistenceEnabled) {
+                            FileSelectorRepository.warmCacheFromDisk(this@MainActivity)
+                        } else {
+                            FileSelectorRepository.clearCaches(this@MainActivity, deleteDiskIndex = true)
+                        }
+                        FileSelectorRepository.loadPersistedSafRoots(this@MainActivity, prefs)
+                    }
+                    if (!fileSelectorPersistenceEnabled) {
+                        selectorScrollMemory.clear()
+                    }
+                    savedSafRoots = loadedRoots
+                }
+
+                val hasLocalBrowseAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    allFilesGranted
+                } else {
+                    checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED ||
+                        Environment.getExternalStorageDirectory().canRead()
+                }
+
+                LaunchedEffect(showFileSelectorSheet, selectorLocation, hasLocalBrowseAccess) {
+                    if (!showFileSelectorSheet) return@LaunchedEffect
+                    val canReadCurrent = when (selectorLocation) {
+                        is BrowseLocation.LocalFile -> hasLocalBrowseAccess
+                        is BrowseLocation.SafTree -> true
+                    }
+                    if (!canReadCurrent) {
+                        selectorListing = DirectoryListing(emptyList(), emptyMap(), emptyList())
+                        selectorLoading = false
+                        return@LaunchedEffect
+                    }
+                    val cached = if (fileSelectorPersistenceEnabled) {
+                        FileSelectorRepository.getCachedListing(selectorLocation)
+                    } else null
+                    if (cached != null) {
+                        selectorListing = cached
+                        selectorLoading = false
+                        return@LaunchedEffect
+                    }
+                    selectorLoading = true
+                    selectorListing = withContext(Dispatchers.IO) {
+                        FileSelectorRepository.listDirectory(
+                            context = this@MainActivity,
+                            location = selectorLocation,
+                            persistIndex = fileSelectorPersistenceEnabled
+                        )
+                    }
+                    selectorLoading = false
+                }
+
                 val sendFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
                     if (uris.isNotEmpty()) {
                         uris.forEach { uri ->
@@ -548,6 +667,28 @@ class MainActivity : ComponentActivity() {
                         }
                         selectedFiles = (selectedFiles + uris.map { describeSharedItem(it) }).distinctBy { it.uri.toString() }
                         transferStatus = "${selectedFiles.size} file(s) ready"
+                        showFileSelectorSheet = false
+                    }
+                }
+                val sendFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                    if (uri != null) {
+                        try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+                        FileSelectorRepository.savePersistedSafRoot(prefs, uri)
+                        val doc = DocumentFile.fromTreeUri(this@MainActivity, uri)
+                        if (doc != null) {
+                            val label = doc.name?.takeIf { it.isNotBlank() } ?: "Selected folder"
+                            selectorScope.launch {
+                                savedSafRoots = withContext(Dispatchers.IO) {
+                                    FileSelectorRepository.loadPersistedSafRoots(this@MainActivity, prefs)
+                                }
+                            }
+                            selectorLocation = BrowseLocation.SafTree(
+                                rootUri = uri,
+                                currentDoc = doc,
+                                trail = listOf(BrowseLocation.SafCrumb(uri, label, doc))
+                            )
+                            showFileSelectorSheet = true
+                        }
                     }
                 }
                 val websitePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -594,6 +735,7 @@ class MainActivity : ComponentActivity() {
                 var dismissedIncomingIds by remember { mutableStateOf(setOf<String>()) }
                 val scrollPositions = remember { mutableMapOf<String, androidx.compose.foundation.ScrollState>() }
                 val historyListState = androidx.compose.foundation.lazy.rememberLazyListState()
+                CompositionLocalProvider(LocalFluidSheetBackSetter provides { handler -> activeSheetBackHandler = handler }) {
                 DropletLayer {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     AnimatedContent(
@@ -811,6 +953,7 @@ class MainActivity : ComponentActivity() {
                                 running = running,
                                 onToggleServer = toggleLobbyServer,
                                 onClearFiles = { selectedFiles = emptyList() },
+                                onOpenQueuedFiles = { showQueuedFilesSheet = true },
                                 historyExpandedInSend = historyExpandedInSend,
                                 historyEntries = historyEntries,
                                 formatTimestamp = { timestamp ->
@@ -818,7 +961,12 @@ class MainActivity : ComponentActivity() {
                                         .format(java.util.Date(timestamp))
                                 },
                                 onBackHome = { navigator.switchTab(LobbyRoute.Home) },
-                                onPickFiles = { sendFilePicker.launch(arrayOf("*/*")) },
+                                onPickFiles = {
+                                    if (selectorLocation !is BrowseLocation.SafTree) {
+                                        selectorLocation = FileSelectorRepository.defaultLocalLocation()
+                                    }
+                                    showFileSelectorSheet = true
+                                },
                                 onRemoveFile = { index ->
                                     selectedFiles = selectedFiles.filterIndexed { i, _ -> i != index }
                                 },
@@ -1150,6 +1298,11 @@ class MainActivity : ComponentActivity() {
                                         url = null
                                         status = "Server stopped"
                                     }
+                                },
+                                fileSelectorPersistenceEnabled = fileSelectorPersistenceEnabled,
+                                onToggleFileSelectorPersistence = { enabled ->
+                                    fileSelectorPersistenceEnabled = enabled
+                                    prefs.edit().putBoolean("file_selector_persistence", enabled).apply()
                                 },
                                 onResetAppearanceAndFeedback = {
                                     themeMode = ThemeMode.DARK
@@ -1748,6 +1901,267 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+                    if (showFileSelectorSheet) {
+                        val currentLoc = selectorLocation
+                        val sheetHasAccess = when (currentLoc) {
+                            is BrowseLocation.LocalFile -> hasLocalBrowseAccess
+                            is BrowseLocation.SafTree -> true
+                        }
+                        val isSafLocation = currentLoc is BrowseLocation.SafTree
+                        val currentFolderEntry: SelectedSelectorEntry? = when (currentLoc) {
+                            is BrowseLocation.LocalFile -> {
+                                if (currentLoc.dir.absolutePath != currentLoc.root.absolutePath) {
+                                    SelectedSelectorEntry.Local(currentLoc.dir)
+                                } else null
+                            }
+                            is BrowseLocation.SafTree -> SelectedSelectorEntry.Saf(
+                                uri = currentLoc.currentDoc.uri,
+                                name = currentLoc.trail.lastOrNull()?.label ?: "SAF Folder",
+                                isFolder = true,
+                                mimeType = "inode/directory",
+                                sizeBytes = -1L,
+                                doc = currentLoc.currentDoc
+                            )
+                        }
+                        FileSelectorSheet(
+                            nodes = selectorListing.nodes,
+                            breadcrumbs = selectorListing.breadcrumbs,
+                            isSelected = { id -> id in selectorSelectedEntries },
+                            totalSelectedCount = selectorSelectedEntries.size,
+                            loading = selectorLoading,
+                            confirming = selectorConfirming,
+                            hasStorageAccess = sheetHasAccess,
+                            viewStyle = selectorViewStyle,
+                            onSelectViewStyle = { style ->
+                                selectorViewStyle = style
+                                prefs.edit().putString("file_selector_view_style", style.name).apply()
+                            },
+                            sortBy = selectorSortBy,
+                            sortAscending = selectorSortAscending,
+                            onChangeSort = { newSort, asc ->
+                                selectorSortBy = newSort
+                                selectorSortAscending = asc
+                                prefs.edit()
+                                    .putString("file_selector_sort_by", newSort.name)
+                                    .putBoolean("file_selector_sort_asc", asc)
+                                    .apply()
+                            },
+                            scrollMemory = if (fileSelectorPersistenceEnabled) selectorScrollMemory else mutableMapOf(),
+                            bottomInsetDp = 24.dp,
+                            thumbnailLoader = { node ->
+                                withContext(Dispatchers.IO) {
+                                    FileSelectorRepository.loadThumbnail(this@MainActivity, node)
+                                }
+                            },
+                            savedSafRoots = savedSafRoots.map { FileSelectorBreadcrumb(it.uri.toString(), it.label) },
+                            activeSafRootId = (currentLoc as? BrowseLocation.SafTree)?.rootUri?.toString(),
+                            onOpenSafRoot = { crumb ->
+                                val shortcut = savedSafRoots.firstOrNull { it.uri.toString() == crumb.id }
+                                if (shortcut != null) {
+                                    selectorLocation = BrowseLocation.SafTree(
+                                        rootUri = shortcut.uri,
+                                        currentDoc = shortcut.doc,
+                                        trail = listOf(BrowseLocation.SafCrumb(shortcut.uri, shortcut.label, shortcut.doc))
+                                    )
+                                }
+                            },
+                            showAllFilesChip = isSafLocation,
+                            canSelectCurrentFolder = currentFolderEntry != null,
+                            isCurrentFolderSelected = currentFolderEntry != null && currentFolderEntry.id in selectorSelectedEntries,
+                            onResetToAllFiles = {
+                                selectorLocation = FileSelectorRepository.defaultLocalLocation()
+                            },
+                            onSelectCurrentFolder = {
+                                val entry = currentFolderEntry ?: return@FileSelectorSheet
+                                if (entry.id in selectorSelectedEntries) {
+                                    selectorSelectedEntries.remove(entry.id)
+                                } else {
+                                    selectorSelectedEntries[entry.id] = entry
+                                }
+                            },
+                            onNavigateBreadcrumb = { crumb ->
+                                FileSelectorRepository.openBreadcrumb(selectorLocation, crumb.id)?.let {
+                                    selectorLocation = it
+                                }
+                            },
+                            onNavigateUp = {
+                                FileSelectorRepository.navigateUp(selectorLocation)?.let {
+                                    selectorLocation = it
+                                }
+                            },
+                            onOpenFolder = { folderNode ->
+                                val entry = selectorListing.entriesById[folderNode.id] ?: return@FileSelectorSheet
+                                FileSelectorRepository.openChildFolder(selectorLocation, entry)?.let {
+                                    selectorLocation = it
+                                }
+                            },
+                            onToggleSelect = { node ->
+                                val entry = selectorListing.entriesById[node.id] ?: return@FileSelectorSheet
+                                if (node.id in selectorSelectedEntries) {
+                                    selectorSelectedEntries.remove(node.id)
+                                } else {
+                                    selectorSelectedEntries[node.id] = entry
+                                }
+                            },
+                            onSelectAllVisible = { visibleNodes ->
+                                val visibleIds = visibleNodes.map { it.id }.toSet()
+                                val allSelected = visibleNodes.isNotEmpty() && visibleIds.all { it in selectorSelectedEntries }
+                                if (allSelected) {
+                                    visibleIds.forEach { selectorSelectedEntries.remove(it) }
+                                } else {
+                                    visibleNodes.forEach { node ->
+                                        selectorListing.entriesById[node.id]?.let { entry ->
+                                            selectorSelectedEntries[node.id] = entry
+                                        }
+                                    }
+                                }
+                            },
+                            onInvertVisibleSelection = { visibleNodes ->
+                                visibleNodes.forEach { node ->
+                                    if (node.id in selectorSelectedEntries) {
+                                        selectorSelectedEntries.remove(node.id)
+                                    } else {
+                                        selectorListing.entriesById[node.id]?.let { entry ->
+                                            selectorSelectedEntries[node.id] = entry
+                                        }
+                                    }
+                                }
+                            },
+                            onSelectMatchingVisible = { matchingNodes ->
+                                matchingNodes.forEach { node ->
+                                    selectorListing.entriesById[node.id]?.let { entry ->
+                                        selectorSelectedEntries[node.id] = entry
+                                    }
+                                }
+                            },
+                            onClearAll = { selectorSelectedEntries.clear() },
+                            onAddFolder = { sendFolderPicker.launch(null) },
+                            onOpenSystemPicker = { sendFilePicker.launch(arrayOf("*/*")) },
+                            onRequestStorageAccess = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    try {
+                                        startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                                    } catch (_: Exception) {
+                                        try {
+                                            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                        } catch (_: Exception) {
+                                            sendFolderPicker.launch(null)
+                                        }
+                                    }
+                                } else {
+                                    sendFolderPicker.launch(null)
+                                }
+                            },
+                            onConfirmSelection = {
+                                if (selectorSelectedEntries.isEmpty() || selectorConfirming) return@FileSelectorSheet
+                                selectorConfirming = true
+                                val snapshot = selectorSelectedEntries.values.toList()
+                                selectorScope.launch {
+                                    val resolved = withContext(Dispatchers.IO) {
+                                        FileSelectorRepository.expandSelectionToSharedItems(this@MainActivity, snapshot)
+                                    }
+                                    selectedFiles = (selectedFiles + resolved).distinctBy { it.uri.toString() }
+                                    transferStatus = "${selectedFiles.size} file(s) ready"
+                                    selectorConfirming = false
+                                    selectorSelectedEntries.clear()
+                                    showFileSelectorSheet = false
+                                }
+                            },
+                            onDismissRequest = {
+                                if (!selectorConfirming) showFileSelectorSheet = false
+                            }
+                        )
+                    }
+                    if (showQueuedFilesSheet && selectedFiles.isNotEmpty()) {
+                        QueuedFilesPreviewSheet(
+                            selectedFiles = selectedFiles.map { QueuedSendFileUi(it.name, it.size, it.mimeType) },
+                            totalBytes = selectedFiles.sumOf { it.size.coerceAtLeast(0L) },
+                            sending = sending,
+                            onRemoveFile = { index ->
+                                selectedFiles = selectedFiles.filterIndexed { i, _ -> i != index }
+                                if (selectedFiles.isEmpty()) showQueuedFilesSheet = false
+                            },
+                            onClearFiles = {
+                                selectedFiles = emptyList()
+                                showQueuedFilesSheet = false
+                            },
+                            onDismissRequest = { showQueuedFilesSheet = false }
+                        )
+                    }
+                    if (showFirstLaunchGuide) {
+                        val storageGrantedNow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            allFilesGranted
+                        } else {
+                            shareUri != null
+                        }
+                        val guidePermissions = buildList {
+                            add(
+                                GuidePermissionItem(
+                                    id = "storage",
+                                    title = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "All Files & Folder Access" else "Shared Folder Access",
+                                    description = "Browse device folders directly in the file picker and save received files.",
+                                    granted = storageGrantedNow,
+                                    icon = com.adamglin.PhosphorIcons.Bold.FolderOpen,
+                                    accent = MaterialTheme.colorScheme.primary,
+                                    onRequest = {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                            allFilesMode = true
+                                            prefs.edit().putBoolean("all_files_mode", true).apply()
+                                            try {
+                                                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                                            } catch (_: Exception) {
+                                                try {
+                                                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                                                } catch (_: Exception) {
+                                                    sharedPicker.launch(shareUri)
+                                                }
+                                            }
+                                        } else {
+                                            sharedPicker.launch(shareUri)
+                                        }
+                                    }
+                                )
+                            )
+                            if (Build.VERSION.SDK_INT >= 33) {
+                                add(
+                                    GuidePermissionItem(
+                                        id = "notifications",
+                                        title = "Transfer Notifications",
+                                        description = "Show live upload/download progress and incoming transfer requests.",
+                                        granted = notificationsGranted,
+                                        icon = com.adamglin.PhosphorIcons.Bold.Broadcast,
+                                        accent = MaterialTheme.colorScheme.secondary,
+                                        onRequest = {
+                                            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    )
+                                )
+                            }
+                            add(
+                                GuidePermissionItem(
+                                    id = "wifi",
+                                    title = "Nearby Wi-Fi Discovery",
+                                    description = "Find nearby LoBBY devices over LAN and 5 GHz Wi-Fi Direct.",
+                                    granted = nearbyWifiGranted,
+                                    icon = com.adamglin.PhosphorIcons.Bold.WifiHigh,
+                                    accent = MaterialTheme.colorScheme.tertiary,
+                                    onRequest = {
+                                        wifiPermLauncher.launch(wifiDiscoveryPermission)
+                                    }
+                                )
+                            )
+                        }
+                        FirstLaunchGuideOverlay(
+                            permissions = guidePermissions,
+                            onFinish = {
+                                prefs.edit()
+                                    .putBoolean("first_launch_guide_done", true)
+                                    .putBoolean("storage_onboarding_shown", true)
+                                    .apply()
+                                showFirstLaunchGuide = false
+                            }
+                        )
+                    }
                     LobbySplashOverlay(
                         visible = showSplashOverlay,
                         config = brandConfig,
@@ -1755,6 +2169,7 @@ class MainActivity : ComponentActivity() {
                         onFinished = { showSplashOverlay = false },
                         customLogoBitmap = customLogoBitmap
                     )
+                }
                 }
                 }
             }

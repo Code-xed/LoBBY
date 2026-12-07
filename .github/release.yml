@@ -1,0 +1,32 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+      - duplicate
+    authors:
+      - dependabot
+  categories:
+    - title: "✨ Features"
+      labels:
+        - feature
+        - enhancement
+    - title: "🎨 UI & UX"
+      labels:
+        - ui
+        - design
+    - title: "🐛 Bug Fixes"
+      labels:
+        - bug
+        - fix
+    - title: "⚡ Performance & Security"
+      labels:
+        - performance
+        - security
+    - title: "🔧 Maintenance"
+      labels:
+        - chore
+        - ci
+        - docs
+    - title: "Other Changes"
+      labels:
+        - "*"

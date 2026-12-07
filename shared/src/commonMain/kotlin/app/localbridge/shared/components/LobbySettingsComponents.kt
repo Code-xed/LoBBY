@@ -220,6 +220,12 @@ fun LobbySwitch(
                 enabled = enabled,
                 onCheckedChange = onCheckedChange,
                 modifier = modifier,
+                colors = SwitchDefaults.colors(
+                    uncheckedThumbColor = if (spec.isDark) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.secondary,
+                    uncheckedIconColor = MaterialTheme.colorScheme.surface,
+                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    uncheckedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (spec.isDark) 0.50f else 0.55f)
+                ),
                 thumbContent = {
                     Icon(
                         imageVector = if (checked) PhosphorIcons.Bold.Check else PhosphorIcons.Bold.X,

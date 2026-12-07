@@ -143,7 +143,7 @@ fun LobbyExpressiveTheme(
     appActive: Boolean = true,
     themeTriggerOffset: Offset? = null,
     feedbackPort: FeedbackPort = NoOpFeedbackPort,
-    radarStyle: RadarStyle = RadarStyle.POND_RADAR,
+    radarStyle: RadarStyle = RadarStyle.CIRCUIT_FLASH,
     circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings(),
     matchRadarAccent: Boolean = true,
     content: @Composable () -> Unit

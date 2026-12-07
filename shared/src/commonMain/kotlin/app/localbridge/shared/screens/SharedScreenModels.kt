@@ -33,3 +33,43 @@ data class QueuedSendFileUi(
 data class BenchmarkSummaryUi(
     val headline: String
 )
+
+/** Filter tabs for the unified file and folder selector. */
+enum class FileSelectorFilter {
+    ALL,
+    FILES,
+    FOLDERS
+}
+
+/** Display density/layout mode for the unified file and folder selector. */
+enum class FileViewStyle(val label: String) {
+    LIST("List"),
+    DETAIL("Detail"),
+    GRID("Grid")
+}
+
+/** Sort criteria for the unified file and folder selector. */
+enum class FileSortBy(val label: String) {
+    NAME("Name"),
+    SIZE("Size"),
+    DATE("Date"),
+    TYPE("Type")
+}
+
+/** Platform-neutral entry shown in the unified file and folder selector. */
+data class FileSelectorNode(
+    val id: String,
+    val name: String,
+    val isFolder: Boolean,
+    val sizeBytes: Long,
+    val itemCount: Int = 0,
+    val typeLabel: String = "",
+    val mimeType: String = "application/octet-stream",
+    val lastModified: Long = 0L
+)
+
+/** Breadcrumb segment representing an ancestor folder in the selector. */
+data class FileSelectorBreadcrumb(
+    val id: String,
+    val label: String
+)

@@ -209,7 +209,7 @@ fun SettingsScreen(
     hasCustomWebdavServeFolder: Boolean = false,
     onChooseWebdavServeFolder: () -> Unit = {},
     onResetWebdavServeFolder: () -> Unit = {},
-    radarStyle: RadarStyle = RadarStyle.POND_RADAR,
+    radarStyle: RadarStyle = RadarStyle.CIRCUIT_FLASH,
     onSelectRadarStyle: (RadarStyle) -> Unit = {},
     circuitFlashSettings: CircuitFlashSettings = CircuitFlashSettings(),
     onUpdateCircuitFlashSettings: (CircuitFlashSettings) -> Unit = {},
@@ -223,6 +223,8 @@ fun SettingsScreen(
     onToggleTouchToShare: (Boolean) -> Unit = {},
     onToggleServer: () -> Unit = {},
     onResetAppearanceAndFeedback: () -> Unit = {},
+    fileSelectorPersistenceEnabled: Boolean = true,
+    onToggleFileSelectorPersistence: (Boolean) -> Unit = {},
     localWifiCapability: WifiCapabilityInfo? = null,
     autoAdaptWifiLink: Boolean = true,
     onToggleAutoAdaptWifiLink: (Boolean) -> Unit = {},
@@ -1555,6 +1557,19 @@ fun SettingsScreen(
                     onRunLoopback = onRunLoopback,
                     onCopyLoopbackLogs = onCopyLoopbackLogs
                 )
+
+                LobbySection(title = "Debug & file selector cache", accent = Color(0xFF25C7B2)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        SettingsToggle(
+                            title = "Persist file index & scroll state",
+                            subtitle = "Caches folder listings, thumbnails (~5 MB LRU max), and scroll positions. Turn off to free caches immediately.",
+                            icon = PhosphorIcons.Bold.FolderOpen,
+                            accent = Color(0xFF25C7B2),
+                            checked = fileSelectorPersistenceEnabled,
+                            onCheckedChange = onToggleFileSelectorPersistence
+                        )
+                    }
+                }
 
                 LobbySection(title = "Reset settings", accent = Color(0xFFFF6B6B)) {
                     LobbyGroupItem(index = 0, count = 1) {

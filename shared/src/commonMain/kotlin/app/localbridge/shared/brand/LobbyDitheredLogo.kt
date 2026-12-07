@@ -304,7 +304,18 @@ fun LobbyDitheredLogo(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val effectiveGridSize = gridSizeOverride ?: config.dither.gridSize
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val minDimPx = min(canvasSize.width, canvasSize.height).toFloat()
+    val minDimDp = with(density) { minDimPx.toDp().value }
+    val effectiveGridSize = when {
+        gridSizeOverride != null -> gridSizeOverride
+        canvasSize.width <= 0 || canvasSize.height <= 0 -> config.dither.gridSize
+        else -> {
+            // Scale particle density smoothly relative to a 140dp reference viewport.
+            val viewportScale = (minDimDp / 140f).coerceIn(0.42f, 1.35f)
+            (config.dither.gridSize * viewportScale).roundToInt().coerceIn(28, 148)
+        }
+    }
     val grid = remember(
         effectiveGridSize,
         config.dither,
@@ -317,7 +328,6 @@ fun LobbyDitheredLogo(
         buildDitheredGridPoints(config, effectiveGridSize)
     }
 
-    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var cursorX by remember { mutableStateOf(0f) }
     var cursorY by remember { mutableStateOf(0f) }
     var cursorActive by remember { mutableStateOf(false) }
@@ -336,6 +346,7 @@ fun LobbyDitheredLogo(
             )
             val originX = (canvasSize.width - grid.gridW * scaleFactor) / 2f
             val originY = (canvasSize.height - grid.gridH * scaleFactor) / 2f
+            val smallViewportBoost = if (minDimDp in 1f..64f) 1.08f else 1f
             DitherParticleSystem(
                 count = grid.count,
                 baseX = FloatArray(grid.count) { originX + grid.gridX[it] * scaleFactor },
@@ -343,7 +354,7 @@ fun LobbyDitheredLogo(
                 offsetX = FloatArray(grid.count),
                 offsetY = FloatArray(grid.count),
                 gradT = grid.gradT,
-                dotSize = (scaleFactor * config.dither.dotScale).coerceAtLeast(1.2f)
+                dotSize = (scaleFactor * config.dither.dotScale * smallViewportBoost).coerceAtLeast(1.3f)
             )
         }
     }
@@ -361,12 +372,13 @@ fun LobbyDitheredLogo(
         }
     }
 
-    val rippleSpeedPx = with(density) { 225.dp.toPx() }
-    val rippleWidthPx = with(density) { 37.dp.toPx() }
-    val rippleForcePx = with(density) { 20.dp.toPx() }
-    val cursorRadiusPx = with(density) { 100.dp.toPx() }
+    val safeViewportPx = if (minDimPx > 0f) minDimPx else with(density) { 140.dp.toPx() }
+    val rippleSpeedPx = safeViewportPx * 1.35f
+    val rippleWidthPx = (safeViewportPx * 0.22f).coerceAtLeast(12f)
+    val rippleForcePx = safeViewportPx * 0.12f
+    val cursorRadiusPx = (safeViewportPx * 0.58f).coerceAtLeast(24f)
     val cursorRadiusSqPx = cursorRadiusPx * cursorRadiusPx
-    val cursorForcePx = with(density) { 40.dp.toPx() }
+    val cursorForcePx = safeViewportPx * 0.24f
 
     LaunchedEffect(needsLoop, system) {
         if (!needsLoop || system == null) return@LaunchedEffect

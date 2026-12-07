@@ -361,8 +361,12 @@ class MainActivity : ComponentActivity() {
                 )
                 val page = navigator.currentRoute.toLegacyPageId()
                 var showExitConfirmDialog by remember { mutableStateOf(false) }
+                var activeSheetBackHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
                 BackHandler(enabled = true) {
-                    if (!navigator.pop()) {
+                    val sheetBack = activeSheetBackHandler
+                    if (sheetBack != null) {
+                        sheetBack()
+                    } else if (!navigator.pop()) {
                         showExitConfirmDialog = true
                     }
                 }
@@ -546,6 +550,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 var showFileSelectorSheet by remember { mutableStateOf(false) }
+                var showQueuedFilesSheet by remember { mutableStateOf(false) }
                 var selectorLocation by remember { mutableStateOf<BrowseLocation>(FileSelectorRepository.defaultLocalLocation()) }
                 var selectorListing by remember { mutableStateOf(DirectoryListing(emptyList(), emptyMap(), emptyList())) }
                 var selectorSelectedEntries by remember { mutableStateOf<Map<String, SelectedSelectorEntry>>(emptyMap()) }
@@ -700,6 +705,7 @@ class MainActivity : ComponentActivity() {
                 var dismissedIncomingIds by remember { mutableStateOf(setOf<String>()) }
                 val scrollPositions = remember { mutableMapOf<String, androidx.compose.foundation.ScrollState>() }
                 val historyListState = androidx.compose.foundation.lazy.rememberLazyListState()
+                CompositionLocalProvider(LocalFluidSheetBackSetter provides { handler -> activeSheetBackHandler = handler }) {
                 DropletLayer {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                     AnimatedContent(
@@ -917,6 +923,7 @@ class MainActivity : ComponentActivity() {
                                 running = running,
                                 onToggleServer = toggleLobbyServer,
                                 onClearFiles = { selectedFiles = emptyList() },
+                                onOpenQueuedFiles = { showQueuedFilesSheet = true },
                                 historyExpandedInSend = historyExpandedInSend,
                                 historyEntries = historyEntries,
                                 formatTimestamp = { timestamp ->
@@ -1886,10 +1893,6 @@ class MainActivity : ComponentActivity() {
                                 doc = currentLoc.currentDoc
                             )
                         }
-                        val navBarHeightDp = remember {
-                            val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
-                            if (resId > 0) (resources.getDimensionPixelSize(resId) / resources.displayMetrics.density).dp else 48.dp
-                        }
                         FileSelectorSheet(
                             nodes = selectorListing.nodes,
                             breadcrumbs = selectorListing.breadcrumbs,
@@ -1914,7 +1917,7 @@ class MainActivity : ComponentActivity() {
                                     .apply()
                             },
                             scrollMemory = if (fileSelectorPersistenceEnabled) selectorScrollMemory else mutableMapOf(),
-                            bottomInsetDp = navBarHeightDp,
+                            bottomInsetDp = 14.dp,
                             thumbnailLoader = { node ->
                                 withContext(Dispatchers.IO) {
                                     FileSelectorRepository.loadThumbnail(this@MainActivity, node)
@@ -2039,6 +2042,22 @@ class MainActivity : ComponentActivity() {
                             }
                         )
                     }
+                    if (showQueuedFilesSheet && selectedFiles.isNotEmpty()) {
+                        QueuedFilesPreviewSheet(
+                            selectedFiles = selectedFiles.map { QueuedSendFileUi(it.name, it.size, it.mimeType) },
+                            totalBytes = selectedFiles.sumOf { it.size.coerceAtLeast(0L) },
+                            sending = sending,
+                            onRemoveFile = { index ->
+                                selectedFiles = selectedFiles.filterIndexed { i, _ -> i != index }
+                                if (selectedFiles.isEmpty()) showQueuedFilesSheet = false
+                            },
+                            onClearFiles = {
+                                selectedFiles = emptyList()
+                                showQueuedFilesSheet = false
+                            },
+                            onDismissRequest = { showQueuedFilesSheet = false }
+                        )
+                    }
                     LobbySplashOverlay(
                         visible = showSplashOverlay,
                         config = brandConfig,
@@ -2046,6 +2065,7 @@ class MainActivity : ComponentActivity() {
                         onFinished = { showSplashOverlay = false },
                         customLogoBitmap = customLogoBitmap
                     )
+                }
                 }
                 }
             }

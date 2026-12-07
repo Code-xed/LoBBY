@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -34,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -41,6 +43,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,8 +54,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.zIndex
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -135,24 +137,28 @@ fun SheetHeader(
     }
 }
 
+/** Allows the host Activity to forward Back presses to the active [LobbyFluidSheet]. */
+val LocalFluidSheetBackSetter = compositionLocalOf<((() -> Unit)?) -> Unit> { {} }
+
 /**
- * Fluid spring-driven modal sheet that strongly resists accidental collapse:
- * dragging the top handle/header only dismisses when pulled down at least 90%
- * of the sheet height (or when tapping outside on the scrim); otherwise it
- * springs fluidly back open.
+ * Fluid spring-driven modal sheet rendered directly in the host window overlay
+ * (avoiding Dialog window inset bugs and sub-composition staleness).
+ * Strongly resists accidental collapse: dragging only dismisses when pulled down
+ * at least 90% of the sheet height (or when tapping outside on the scrim).
  */
 @Composable
 fun LobbyFluidSheet(
     onDismissRequest: () -> Unit,
-    fractionHeight: Float = 1f,
+    fractionHeight: Float = 0.94f,
     dismissThresholdFraction: Float = 0.90f,
-    bottomInsetDp: Dp = 48.dp,
+    bottomInsetDp: Dp = 12.dp,
     onBackPress: ((closeSheet: () -> Unit) -> Unit)? = null,
     headerContent: @Composable ColumnScope.(closeSheet: () -> Unit) -> Unit = {},
     bodyContent: @Composable ColumnScope.(closeSheet: () -> Unit) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val spec = LocalLobbyThemeSpec.current
+    val setBackHandler = LocalFluidSheetBackSetter.current
     var sheetHeightPx by remember { mutableFloatStateOf(1600f) }
     val offsetY = remember { Animatable(1600f) }
     var isClosing by remember { mutableStateOf(false) }
@@ -180,6 +186,21 @@ fun LobbyFluidSheet(
         }
     }
 
+    val latestOnBackPress by rememberUpdatedState(onBackPress)
+    DisposableEffect(setBackHandler) {
+        setBackHandler {
+            val handler = latestOnBackPress
+            if (handler != null) {
+                handler(closeSheet)
+            } else {
+                closeSheet()
+            }
+        }
+        onDispose {
+            setBackHandler(null)
+        }
+    }
+
     val snapBackOpen: () -> Unit = {
         scope.launch {
             offsetY.animateTo(
@@ -202,96 +223,85 @@ fun LobbyFluidSheet(
     val dynamicScrimAlpha = spec.surfaces.scrimAlpha * (1f - dragProgress)
     val scrimInteraction = remember { MutableInteractionSource() }
 
-    Dialog(
-        onDismissRequest = {
-            if (onBackPress != null) {
-                onBackPress(closeSheet)
-            } else {
-                closeSheet()
-            }
-        },
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnClickOutside = false
-        )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(20f),
+        contentAlignment = Alignment.BottomCenter
     ) {
         Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = dynamicScrimAlpha))
-                    .clickable(
-                        interactionSource = scrimInteraction,
-                        indication = null,
-                        onClick = closeSheet
-                    )
-            )
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = dynamicScrimAlpha))
+                .clickable(
+                    interactionSource = scrimInteraction,
+                    indication = null,
+                    onClick = closeSheet
+                )
+        )
 
-            Surface(
-                shape = RoundedCornerShape(topStart = topRadius, topEnd = topRadius),
-                color = sheetBg,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                tonalElevation = spec.shadows.sheetElevationDp.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(fractionHeight)
-                    .widthIn(max = 680.dp)
-                    .onSizeChanged { size ->
-                        if (size.height > 0) sheetHeightPx = size.height.toFloat()
-                    }
-                    .offset { IntOffset(0, offsetY.value.roundToInt()) }
-            ) {
-                CompositionLocalProvider(LocalSheetClose provides closeSheet) {
+        Surface(
+            shape = RoundedCornerShape(topStart = topRadius, topEnd = topRadius),
+            color = sheetBg,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = spec.shadows.sheetElevationDp.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(fractionHeight)
+                .widthIn(max = 680.dp)
+                .onSizeChanged { size ->
+                    if (size.height > 0) sheetHeightPx = size.height.toFloat()
+                }
+                .offset { IntOffset(0, offsetY.value.roundToInt()) }
+        ) {
+            CompositionLocalProvider(LocalSheetClose provides closeSheet) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(bottom = bottomInsetDp)
+                ) {
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                            .padding(bottom = bottomInsetDp + 8.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .draggable(
-                                    orientation = Orientation.Vertical,
-                                    state = rememberDraggableState { delta ->
-                                        if (!isClosing) {
-                                            scope.launch {
-                                                offsetY.snapTo((offsetY.value + delta).coerceAtLeast(0f))
-                                            }
-                                        }
-                                    },
-                                    onDragStopped = {
-                                        if (isClosing) return@draggable
-                                        // Strongly biased to stay open: only dismiss when dragged down >= 90%.
-                                        if (offsetY.value >= sheetHeightPx * dismissThresholdFraction) {
-                                            closeSheet()
-                                        } else {
-                                            snapBackOpen()
+                            .fillMaxWidth()
+                            .draggable(
+                                orientation = Orientation.Vertical,
+                                state = rememberDraggableState { delta ->
+                                    if (!isClosing) {
+                                        scope.launch {
+                                            offsetY.snapTo((offsetY.value + delta).coerceAtLeast(0f))
                                         }
                                     }
-                                )
+                                },
+                                onDragStopped = {
+                                    if (isClosing) return@draggable
+                                    // Strongly biased to stay open: only dismiss when dragged down >= 90%.
+                                    if (offsetY.value >= sheetHeightPx * dismissThresholdFraction) {
+                                        closeSheet()
+                                    } else {
+                                        snapBackOpen()
+                                    }
+                                }
+                            )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp, bottom = 6.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 10.dp, bottom = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(36.dp)
-                                        .height(4.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
-                                )
-                            }
-                            headerContent(closeSheet)
+                                    .width(36.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+                            )
                         }
-                        bodyContent(closeSheet)
+                        headerContent(closeSheet)
                     }
+                    bodyContent(closeSheet)
                 }
             }
         }

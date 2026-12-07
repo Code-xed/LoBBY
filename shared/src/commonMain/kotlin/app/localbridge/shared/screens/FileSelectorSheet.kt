@@ -135,7 +135,7 @@ fun FileSelectorSheet(
     sortAscending: Boolean = true,
     onChangeSort: (FileSortBy, Boolean) -> Unit = { _, _ -> },
     scrollMemory: MutableMap<String, Pair<Int, Int>> = remember { mutableMapOf() },
-    bottomInsetDp: Dp = 48.dp,
+    bottomInsetDp: Dp = 12.dp,
     thumbnailLoader: suspend (FileSelectorNode) -> ImageBitmap? = { null },
     savedSafRoots: List<FileSelectorBreadcrumb> = emptyList(),
     activeSafRootId: String? = null,
@@ -232,7 +232,7 @@ fun FileSelectorSheet(
 
     LobbyFluidSheet(
         onDismissRequest = onDismissRequest,
-        fractionHeight = 1f,
+        fractionHeight = 0.94f,
         dismissThresholdFraction = 0.90f,
         bottomInsetDp = bottomInsetDp,
         onBackPress = { closeSheet ->

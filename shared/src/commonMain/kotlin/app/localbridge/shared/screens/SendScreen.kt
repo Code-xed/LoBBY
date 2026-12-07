@@ -128,7 +128,8 @@ fun SendScreen(
     onUseWebdavFallback: () -> Unit = {},
     running: Boolean = true,
     onToggleServer: () -> Unit = {},
-    onClearFiles: () -> Unit = {}
+    onClearFiles: () -> Unit = {},
+    onOpenQueuedFiles: (() -> Unit)? = null
 ) {
     val dropletController = LocalDropletController.current
     val animationMode = LocalAnimationMode.current
@@ -466,7 +467,11 @@ fun SendScreen(
                         count = fileRowsCount,
                         onClick = {
                             feedback.selection()
-                            showQueuedFilesSheet = true
+                            if (onOpenQueuedFiles != null) {
+                                onOpenQueuedFiles()
+                            } else {
+                                showQueuedFilesSheet = true
+                            }
                         }
                     ) {
                         Box(
@@ -920,7 +925,7 @@ private fun friendlyFileKind(mimeType: String, name: String): String = when {
 }
 
 @Composable
-private fun QueuedFilesPreviewSheet(
+fun QueuedFilesPreviewSheet(
     selectedFiles: List<QueuedSendFileUi>,
     totalBytes: Long,
     sending: Boolean,

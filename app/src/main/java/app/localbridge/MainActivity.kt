@@ -1990,6 +1990,12 @@ class MainActivity : ComponentActivity() {
                                 }
                                 selectorSelectedEntries = next
                             },
+                            onSelectMatchingVisible = { matchingNodes ->
+                                val additions = matchingNodes.mapNotNull { node ->
+                                    selectorListing.entriesById[node.id]?.let { node.id to it }
+                                }.toMap()
+                                selectorSelectedEntries = selectorSelectedEntries + additions
+                            },
                             onClearAll = { selectorSelectedEntries = emptyMap() },
                             onAddFolder = { sendFolderPicker.launch(null) },
                             onOpenSystemPicker = { sendFilePicker.launch(arrayOf("*/*")) },

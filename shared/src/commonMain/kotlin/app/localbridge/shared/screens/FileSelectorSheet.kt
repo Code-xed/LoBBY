@@ -82,10 +82,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.localbridge.shared.components.LobbyDialog
 import app.localbridge.shared.components.LobbyFluidSheet
 import app.localbridge.shared.components.LobbyLoadingBlob
 import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
+import app.localbridge.shared.components.LobbyTextField
 import app.localbridge.shared.components.TonalIconChip
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyGlassSurface
@@ -147,6 +149,7 @@ fun FileSelectorSheet(
     onToggleSelect: (FileSelectorNode) -> Unit,
     onSelectAllVisible: (List<FileSelectorNode>) -> Unit,
     onInvertVisibleSelection: (List<FileSelectorNode>) -> Unit = {},
+    onSelectMatchingVisible: (List<FileSelectorNode>) -> Unit = onSelectAllVisible,
     onClearAll: () -> Unit,
     onAddFolder: () -> Unit,
     onOpenSystemPicker: () -> Unit,
@@ -161,6 +164,7 @@ fun FileSelectorSheet(
     var foldersExpanded by remember { mutableStateOf(true) }
     var filesExpanded by remember { mutableStateOf(true) }
     var confirmCloseHint by remember { mutableStateOf(false) }
+    var showRegexDialog by remember { mutableStateOf(false) }
 
     // Keep reactive copies inside FileSelectorSheet so Dialog sub-composition updates immediately on tap.
     var currentViewStyle by remember(viewStyle) { mutableStateOf(viewStyle) }
@@ -252,6 +256,10 @@ fun FileSelectorSheet(
                 onInvertSelection = {
                     feedback.selection()
                     onInvertVisibleSelection(visibleItems)
+                },
+                onOpenRegexSelect = {
+                    feedback.selection()
+                    showRegexDialog = true
                 }
             )
         }
@@ -618,6 +626,18 @@ fun FileSelectorSheet(
                 },
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
             )
+
+        if (showRegexDialog) {
+            RegexSelectionDialog(
+                visibleItems = visibleItems,
+                onApplyMatches = { matches ->
+                    feedback.playHaptic(HapticEvent.MEDIUM)
+                    onSelectMatchingVisible(matches)
+                    showRegexDialog = false
+                },
+                onDismissRequest = { showRegexDialog = false }
+            )
+        }
     }
 }
 
@@ -627,7 +647,8 @@ private fun SelectorTopBar(
     hasVisibleItems: Boolean,
     onClose: () -> Unit,
     onToggleSelectAll: () -> Unit,
-    onInvertSelection: () -> Unit
+    onInvertSelection: () -> Unit,
+    onOpenRegexSelect: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -738,6 +759,13 @@ private fun SelectorTopBar(
                     onClick = {
                         menuExpanded = false
                         onInvertSelection()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Regex select (Advanced)") },
+                    onClick = {
+                        menuExpanded = false
+                        onOpenRegexSelect()
                     }
                 )
             }
@@ -1857,4 +1885,94 @@ private fun sortSelectorNodes(
         }.thenBy { it.name.lowercase() }
     }
     return if (ascending) items.sortedWith(comparator) else items.sortedWith(comparator.reversed())
+}
+
+@Composable
+private fun RegexSelectionDialog(
+    visibleItems: List<FileSelectorNode>,
+    onApplyMatches: (List<FileSelectorNode>) -> Unit,
+    onDismissRequest: () -> Unit
+) {
+    var pattern by remember { mutableStateOf("") }
+    val presets = remember { listOf("\\.apk$", "\\.(jpg|png|webp)$", "\\.pdf$", "^IMG_") }
+    val compiled = remember(pattern) {
+        if (pattern.isBlank()) {
+            Result.success<Regex?>(null)
+        } else {
+            runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }
+        }
+    }
+    val regex = compiled.getOrNull()
+    val errorText = compiled.exceptionOrNull()?.message
+    val matches = remember(visibleItems, regex) {
+        if (regex == null) emptyList() else visibleItems.filter { regex.containsMatchIn(it.name) }
+    }
+
+    LobbyDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text("Regex select") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Match visible files & folders by pattern (case-insensitive).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LobbyTextField(
+                    value = pattern,
+                    onValueChange = { pattern = it },
+                    placeholder = { Text("e.g. .*\\.apk$") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    presets.forEach { preset ->
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.lobbyPressable(shape = CircleShape) { pattern = preset }
+                        ) {
+                            Text(
+                                text = preset,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+                when {
+                    errorText != null -> Text(
+                        text = "Invalid regex: $errorText",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    pattern.isNotBlank() -> Text(
+                        text = "Matches ${matches.size} of ${visibleItems.size} visible items",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = matches.isNotEmpty(),
+                onClick = { onApplyMatches(matches) }
+            ) {
+                Text("Select (${matches.size})")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text("Cancel")
+            }
+        }
+    )
 }

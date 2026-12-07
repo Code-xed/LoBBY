@@ -80,6 +80,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.components.LobbyDialog
@@ -134,6 +135,7 @@ fun FileSelectorSheet(
     sortAscending: Boolean = true,
     onChangeSort: (FileSortBy, Boolean) -> Unit = { _, _ -> },
     scrollMemory: MutableMap<String, Pair<Int, Int>> = remember { mutableMapOf() },
+    bottomInsetDp: Dp = 48.dp,
     thumbnailLoader: suspend (FileSelectorNode) -> ImageBitmap? = { null },
     savedSafRoots: List<FileSelectorBreadcrumb> = emptyList(),
     activeSafRootId: String? = null,
@@ -230,8 +232,9 @@ fun FileSelectorSheet(
 
     LobbyFluidSheet(
         onDismissRequest = onDismissRequest,
-        fractionHeight = 0.85f,
+        fractionHeight = 1f,
         dismissThresholdFraction = 0.90f,
+        bottomInsetDp = bottomInsetDp,
         onBackPress = { closeSheet ->
             if (breadcrumbs.size > 1) {
                 confirmCloseHint = false

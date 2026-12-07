@@ -1886,6 +1886,10 @@ class MainActivity : ComponentActivity() {
                                 doc = currentLoc.currentDoc
                             )
                         }
+                        val navBarHeightDp = remember {
+                            val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+                            if (resId > 0) (resources.getDimensionPixelSize(resId) / resources.displayMetrics.density).dp else 48.dp
+                        }
                         FileSelectorSheet(
                             nodes = selectorListing.nodes,
                             breadcrumbs = selectorListing.breadcrumbs,
@@ -1910,6 +1914,7 @@ class MainActivity : ComponentActivity() {
                                     .apply()
                             },
                             scrollMemory = if (fileSelectorPersistenceEnabled) selectorScrollMemory else mutableMapOf(),
+                            bottomInsetDp = navBarHeightDp,
                             thumbnailLoader = { node ->
                                 withContext(Dispatchers.IO) {
                                     FileSelectorRepository.loadThumbnail(this@MainActivity, node)

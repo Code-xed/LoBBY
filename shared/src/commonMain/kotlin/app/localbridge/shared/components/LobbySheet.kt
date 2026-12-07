@@ -15,15 +15,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -50,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -145,8 +144,9 @@ fun SheetHeader(
 @Composable
 fun LobbyFluidSheet(
     onDismissRequest: () -> Unit,
-    fractionHeight: Float = 0.88f,
+    fractionHeight: Float = 1f,
     dismissThresholdFraction: Float = 0.90f,
+    bottomInsetDp: Dp = 48.dp,
     onBackPress: ((closeSheet: () -> Unit) -> Unit)? = null,
     headerContent: @Composable ColumnScope.(closeSheet: () -> Unit) -> Unit = {},
     bodyContent: @Composable ColumnScope.(closeSheet: () -> Unit) -> Unit
@@ -201,9 +201,6 @@ fun LobbyFluidSheet(
     val dragProgress = (offsetY.value / sheetHeightPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
     val dynamicScrimAlpha = spec.surfaces.scrimAlpha * (1f - dragProgress)
     val scrimInteraction = remember { MutableInteractionSource() }
-    // Capture host window's navigation bar inset because Dialog windows can report 0dp on edge-to-edge API 35.
-    val hostNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val safeBottomPadding = if (hostNavBottom > 12.dp) hostNavBottom + 6.dp else 18.dp
 
     Dialog(
         onDismissRequest = {
@@ -251,7 +248,8 @@ fun LobbyFluidSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(bottom = safeBottomPadding)
+                            .statusBarsPadding()
+                            .padding(bottom = bottomInsetDp + 8.dp)
                     ) {
                         Column(
                             modifier = Modifier

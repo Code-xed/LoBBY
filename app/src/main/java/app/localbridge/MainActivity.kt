@@ -1764,8 +1764,12 @@ class MainActivity : ComponentActivity() {
                                                 settings.javaScriptEnabled = true
                                                 settings.domStorageEnabled = true
                                                 settings.allowFileAccess = true
-                                                settings.allowFileAccessFromFileURLs = true
-                                                settings.allowUniversalAccessFromFileURLs = true
+                                                if (targetUrl.startsWith("file://")) {
+                                                    @Suppress("DEPRECATION")
+                                                    settings.allowFileAccessFromFileURLs = true
+                                                    @Suppress("DEPRECATION")
+                                                    settings.allowUniversalAccessFromFileURLs = true
+                                                }
                                                 webViewClient = android.webkit.WebViewClient()
                                                 loadUrl(targetUrl)
                                             }
@@ -2187,12 +2191,22 @@ class MainActivity : ComponentActivity() {
         val uris = mutableListOf<Uri>()
         when (source.action) {
             Intent.ACTION_SEND -> {
-                (source.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let(uris::add)
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    source.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    source.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                streamUri?.let(uris::add)
                 source.data?.let(uris::add)
             }
             Intent.ACTION_SEND_MULTIPLE -> {
-                @Suppress("DEPRECATION")
-                val streams = source.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+                val streams = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    source.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    source.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                }
                 streams?.let(uris::addAll)
             }
         }

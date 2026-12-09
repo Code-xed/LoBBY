@@ -68,39 +68,29 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (serviceInfo.serviceType.trimEnd('.') != SERVICE_TYPE.trimEnd('.')) return
                 try {
-                    manager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-                        override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) = Unit
-                        override fun onServiceResolved(info: NsdServiceInfo) {
-                            val host = if (Build.VERSION.SDK_INT >= 34) {
-                                (info.hostAddresses.firstOrNull { it is java.net.Inet4Address }
-                                    ?: info.hostAddresses.firstOrNull())?.hostAddress
-                            } else {
-                                @Suppress("DEPRECATION")
-                                info.host?.hostAddress
-                            } ?: return
-                            if (info.port !in 1..65535) return
-                            val advertisedPath = info.attributes["path"]?.toString(Charsets.UTF_8)
-                                ?.takeIf { it.matches(Regex("/[A-Za-z0-9_/-]+")) && !it.contains("//") }
-                                ?: "/files"
-                            val advertisedId = info.attributes["id"]?.toString(Charsets.UTF_8)?.takeIf { it.matches(Regex("[a-fA-F0-9]{16,64}")) }
-                            val advertisedPlatform = app.localbridge.shared.DevicePlatform.fromTxt(
-                                info.attributes["plat"]?.toString(Charsets.UTF_8)
-                            )
-                            val advertisedWifi = app.localbridge.shared.WifiCapabilityInfo.fromTxt(
-                                info.attributes["wcap"]?.toString(Charsets.UTF_8)
-                            )
-                            found[info.serviceName] = app.localbridge.shared.DiscoveredDevice(
-                                name = info.serviceName,
-                                host = host,
-                                port = info.port,
-                                sharePath = advertisedPath,
-                                deviceId = advertisedId,
-                                platform = advertisedPlatform,
-                                wifiCapability = advertisedWifi
-                            )
-                            publish()
-                        }
-                    })
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        manager.registerServiceInfoCallback(
+                            serviceInfo,
+                            java.util.concurrent.Executor { it.run() },
+                            object : NsdManager.ServiceInfoCallback {
+                                override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) = Unit
+                                override fun onServiceUpdated(info: NsdServiceInfo) {
+                                    handleResolvedService(info)
+                                    runCatching { manager.unregisterServiceInfoCallback(this) }
+                                }
+                                override fun onServiceLost() = Unit
+                                override fun onServiceInfoCallbackUnregistered() = Unit
+                            }
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        manager.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) = Unit
+                            override fun onServiceResolved(info: NsdServiceInfo) {
+                                handleResolvedService(info)
+                            }
+                        })
+                    }
                 } catch (_: Exception) { }
             }
         }
@@ -110,6 +100,37 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
         } catch (_: Exception) {
             discoveryListener = null
         }
+    }
+
+    private fun handleResolvedService(info: NsdServiceInfo) {
+        val host = if (Build.VERSION.SDK_INT >= 34) {
+            (info.hostAddresses.firstOrNull { it is java.net.Inet4Address }
+                ?: info.hostAddresses.firstOrNull())?.hostAddress
+        } else {
+            @Suppress("DEPRECATION")
+            info.host?.hostAddress
+        } ?: return
+        if (info.port !in 1..65535) return
+        val advertisedPath = info.attributes["path"]?.toString(Charsets.UTF_8)
+            ?.takeIf { it.matches(Regex("/[A-Za-z0-9_/-]+")) && !it.contains("//") }
+            ?: "/files"
+        val advertisedId = info.attributes["id"]?.toString(Charsets.UTF_8)?.takeIf { it.matches(Regex("[a-fA-F0-9]{16,64}")) }
+        val advertisedPlatform = app.localbridge.shared.DevicePlatform.fromTxt(
+            info.attributes["plat"]?.toString(Charsets.UTF_8)
+        )
+        val advertisedWifi = app.localbridge.shared.WifiCapabilityInfo.fromTxt(
+            info.attributes["wcap"]?.toString(Charsets.UTF_8)
+        )
+        found[info.serviceName] = app.localbridge.shared.DiscoveredDevice(
+            name = info.serviceName,
+            host = host,
+            port = info.port,
+            sharePath = advertisedPath,
+            deviceId = advertisedId,
+            platform = advertisedPlatform,
+            wifiCapability = advertisedWifi
+        )
+        publish()
     }
 
     private fun publish() {

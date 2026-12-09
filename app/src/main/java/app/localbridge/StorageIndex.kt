@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.documentfile.provider.DocumentFile
+import android.os.Build
 import android.os.FileObserver
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -93,12 +94,12 @@ class StorageIndex(
     private fun registerObservers(directory: File, relative: String) {
         if (!directory.isDirectory || observers.containsKey(relative)) return
         try {
-            val observer = object : FileObserver(
-                directory.absolutePath,
-                CREATE or DELETE or MOVED_FROM or MOVED_TO or CLOSE_WRITE or ATTRIB or DELETE_SELF or MOVE_SELF
-            ) {
-                override fun onEvent(event: Int, path: String?) {
-                    if (closed) return
+            val mask = FileObserver.CREATE or FileObserver.DELETE or
+                FileObserver.MOVED_FROM or FileObserver.MOVED_TO or
+                FileObserver.CLOSE_WRITE or FileObserver.ATTRIB or
+                FileObserver.DELETE_SELF or FileObserver.MOVE_SELF
+            val onChange: (Int, String?) -> Unit = { _, _ ->
+                if (!closed) {
                     worker.execute {
                         val doc = if (relative.isEmpty()) root else findDirectory(relative)
                         if (doc != null) {
@@ -106,6 +107,16 @@ class StorageIndex(
                             onState(false, db.count(), null)
                         }
                     }
+                }
+            }
+            val observer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                object : FileObserver(directory, mask) {
+                    override fun onEvent(event: Int, path: String?) = onChange(event, path)
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                object : FileObserver(directory.absolutePath, mask) {
+                    override fun onEvent(event: Int, path: String?) = onChange(event, path)
                 }
             }
             observers[relative] = observer

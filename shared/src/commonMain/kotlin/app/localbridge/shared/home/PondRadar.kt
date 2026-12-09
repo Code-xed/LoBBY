@@ -108,6 +108,7 @@ fun PondRadar(
     running: Boolean = false,
     onToggleServer: () -> Unit = {},
     localAvatarId: String = "sigil",
+    localAvatarColorId: String = "accent",
     localPlatform: DevicePlatform = DevicePlatform.ANDROID,
     modifier: Modifier = Modifier
 ) {
@@ -283,6 +284,7 @@ fun PondRadar(
                             platform = localPlatform,
                             size = 64.dp,
                             avatarId = localAvatarId,
+                            avatarColorId = localAvatarColorId,
                             state = if (effectiveState is DiscoveryUiState.Scanning || effectiveState is DiscoveryUiState.Starting) {
                                 AvatarState.Selected
                             } else AvatarState.Idle

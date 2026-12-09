@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
+import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
@@ -92,6 +94,7 @@ fun DeviceAvatarV2(
     showIncomingRipple: Boolean = false,
     ringColorOverride: Color? = null,
     avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    avatarColorId: String = "auto",
     modifier: Modifier = Modifier
 ) {
     val mode = LocalAnimationMode.current
@@ -175,7 +178,11 @@ fun DeviceAvatarV2(
 
         val tileSize = size * insetFraction
         val identiconHash = remember(clean) { fnv1aHash(clean) }
-        val sigilColors = remember(clean, identiconHash) { deriveSigilPalette(identiconHash) }
+        val themePrimary = MaterialTheme.colorScheme.primary
+        val themeTertiary = MaterialTheme.colorScheme.tertiary
+        val sigilColors = remember(clean, identiconHash, avatarColorId, themePrimary, themeTertiary) {
+            deriveSigilPalette(identiconHash, avatarColorId, themePrimary, themeTertiary)
+        }
         val avatarPreset = remember(avatarId) { ProfileAvatarPreset.fromId(avatarId) }
         Box(
             modifier = Modifier
@@ -525,22 +532,53 @@ private data class SigilPalette(
     val visor: Color
 )
 
-private fun deriveSigilPalette(hash: UInt): SigilPalette {
-    val curated = listOf(
-        // Electric Indigo -> Cyan Aurora
-        SigilPalette(Color(0xFF1E1B4B), Color(0xFF312E81), Color(0xFF38BDF8), Color(0xFF818CF8), Color(0xFFF8FAFC)),
-        // Emerald -> Teal Aurora
-        SigilPalette(Color(0xFF064E3B), Color(0xFF0F766E), Color(0xFF34D399), Color(0xFF2DD4BF), Color(0xFFF0FDFA)),
-        // Sunset Coral -> Amber
-        SigilPalette(Color(0xFF7C2D12), Color(0xFF9A3412), Color(0xFFFB923C), Color(0xFFFBBF24), Color(0xFFFFFBEB)),
-        // Violet -> Rose Quartz
-        SigilPalette(Color(0xFF4C1D95), Color(0xFF831843), Color(0xFFC084FC), Color(0xFFF472B6), Color(0xFFFDF2F8)),
-        // Cobalt -> Sky
-        SigilPalette(Color(0xFF0C4A6E), Color(0xFF1E3A8A), Color(0xFF38BDF8), Color(0xFF60A5FA), Color(0xFFF0F9FF)),
-        // Crimson -> Peach
-        SigilPalette(Color(0xFF881337), Color(0xFF9F1239), Color(0xFFFB7185), Color(0xFFFDA4AF), Color(0xFFFFF1F2)),
-        // Slate -> Mint
-        SigilPalette(Color(0xFF134E4A), Color(0xFF1E293B), Color(0xFF2DD4BF), Color(0xFFA7F3D0), Color(0xFFF8FAFC))
-    )
-    return curated[(hash % curated.size.toUInt()).toInt()]
+fun profileAvatarSwatchColor(
+    colorId: String,
+    themePrimary: Color
+): Color = when (ProfileAvatarColorPreset.fromId(colorId)) {
+    ProfileAvatarColorPreset.ACCENT -> themePrimary
+    ProfileAvatarColorPreset.OCEAN -> Color(0xFF38BDF8)
+    ProfileAvatarColorPreset.AURORA -> Color(0xFF34D399)
+    ProfileAvatarColorPreset.SUNSET -> Color(0xFFFB923C)
+    ProfileAvatarColorPreset.ROSE -> Color(0xFFFB7185)
+    ProfileAvatarColorPreset.VIOLET -> Color(0xFFC084FC)
+    ProfileAvatarColorPreset.MINT -> Color(0xFF2DD4BF)
+}
+
+private fun deriveSigilPalette(
+    hash: UInt,
+    avatarColorId: String = "auto",
+    themePrimary: Color = Color(0xFF38BDF8),
+    themeTertiary: Color = Color(0xFF818CF8)
+): SigilPalette {
+    val ocean = SigilPalette(Color(0xFF0C4A6E), Color(0xFF1E3A8A), Color(0xFF38BDF8), Color(0xFF60A5FA), Color(0xFFF0F9FF))
+    val aurora = SigilPalette(Color(0xFF064E3B), Color(0xFF0F766E), Color(0xFF34D399), Color(0xFF2DD4BF), Color(0xFFF0FDFA))
+    val sunset = SigilPalette(Color(0xFF7C2D12), Color(0xFF9A3412), Color(0xFFFB923C), Color(0xFFFBBF24), Color(0xFFFFFBEB))
+    val rose = SigilPalette(Color(0xFF881337), Color(0xFF9F1239), Color(0xFFFB7185), Color(0xFFFDA4AF), Color(0xFFFFF1F2))
+    val violet = SigilPalette(Color(0xFF4C1D95), Color(0xFF831843), Color(0xFFC084FC), Color(0xFFF472B6), Color(0xFFFDF2F8))
+    val mint = SigilPalette(Color(0xFF134E4A), Color(0xFF1E293B), Color(0xFF2DD4BF), Color(0xFFA7F3D0), Color(0xFFF8FAFC))
+
+    if (avatarColorId.equals(ProfileAvatarColorPreset.ACCENT.id, ignoreCase = true)) {
+        val deepBase = Color(0xFF0B1020)
+        return SigilPalette(
+            bgTop = lerp(deepBase, themePrimary, 0.34f),
+            bgBottom = lerp(deepBase, themeTertiary, 0.42f),
+            primary = lerp(themePrimary, Color.White, 0.28f),
+            accent = lerp(themeTertiary, Color.White, 0.32f),
+            visor = Color(0xFFF8FAFC)
+        )
+    }
+
+    return when (avatarColorId.lowercase()) {
+        ProfileAvatarColorPreset.OCEAN.id -> ocean
+        ProfileAvatarColorPreset.AURORA.id -> aurora
+        ProfileAvatarColorPreset.SUNSET.id -> sunset
+        ProfileAvatarColorPreset.ROSE.id -> rose
+        ProfileAvatarColorPreset.VIOLET.id -> violet
+        ProfileAvatarColorPreset.MINT.id -> mint
+        else -> {
+            val curated = listOf(ocean, aurora, sunset, rose, violet, mint)
+            curated[(hash % curated.size.toUInt()).toInt()]
+        }
+    }
 }

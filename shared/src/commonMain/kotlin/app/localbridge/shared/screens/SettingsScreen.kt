@@ -54,6 +54,7 @@ import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.LocalProfile
 import app.localbridge.shared.LoopbackSelfTestSection
 import app.localbridge.shared.PerformanceProfileSelector
+import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.ProgressStyleSelector
@@ -70,6 +71,7 @@ import app.localbridge.shared.brand.LobbyBrandStudioContent
 import app.localbridge.shared.brand.LobbyLauncherIcon
 import app.localbridge.shared.brand.LobbyLogoAndIconSwitcherSection
 import app.localbridge.shared.components.DeviceAvatarV2
+import app.localbridge.shared.components.profileAvatarSwatchColor
 import app.localbridge.shared.components.LobbyDialog
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
@@ -311,7 +313,8 @@ fun SettingsScreen(
                         trusted = true,
                         platform = localPlatform,
                         size = 54.dp,
-                        avatarId = localProfile.avatarId
+                        avatarId = localProfile.avatarId,
+                        avatarColorId = localProfile.avatarColorId
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
@@ -1745,6 +1748,7 @@ fun SettingsScreen(
     if (showProfileSheet) {
         var draftName by remember(showProfileSheet) { mutableStateOf(localProfile.displayName) }
         var draftAvatarId by remember(showProfileSheet) { mutableStateOf(localProfile.avatarId) }
+        var draftColorId by remember(showProfileSheet) { mutableStateOf(localProfile.avatarColorId) }
         LobbySheet(onDismissRequest = { showProfileSheet = false }) {
             val previewName = draftName.trim().ifBlank { defaultDeviceName }
             SheetHeader(
@@ -1762,7 +1766,8 @@ fun SettingsScreen(
                     trusted = true,
                     platform = localPlatform,
                     size = 70.dp,
-                    avatarId = draftAvatarId
+                    avatarId = draftAvatarId,
+                    avatarColorId = draftColorId
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
@@ -1772,7 +1777,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${localPlatform.label} · ${ProfileAvatarPreset.fromId(draftAvatarId).label} avatar",
+                        text = "${localPlatform.label} · ${ProfileAvatarPreset.fromId(draftAvatarId).label} · ${ProfileAvatarColorPreset.fromId(draftColorId).label}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1793,6 +1798,31 @@ fun SettingsScreen(
                 } else null,
                 modifier = Modifier.fillMaxWidth()
             )
+            Text(
+                text = "Color",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ProfileAvatarColorPreset.values().forEach { colorPreset ->
+                    val swatch = profileAvatarSwatchColor(colorPreset.id, MaterialTheme.colorScheme.primary)
+                    val selected = colorPreset.id == draftColorId
+                    Surface(
+                        shape = CircleShape,
+                        color = swatch,
+                        border = if (selected) BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        onClick = {
+                            feedback.selection()
+                            draftColorId = colorPreset.id
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {}
+                }
+            }
             Text(
                 text = "Avatar",
                 style = MaterialTheme.typography.labelLarge,
@@ -1827,7 +1857,8 @@ fun SettingsScreen(
                                         trusted = false,
                                         platform = DevicePlatform.UNKNOWN,
                                         size = 40.dp,
-                                        avatarId = preset.id
+                                        avatarId = preset.id,
+                                        avatarColorId = draftColorId
                                     )
                                     Text(
                                         text = preset.label,
@@ -1846,7 +1877,7 @@ fun SettingsScreen(
                 text = "Save Profile",
                 onClick = {
                     feedback.playHaptic(HapticEvent.MEDIUM)
-                    onUpdateProfile(LocalProfile(previewName, draftAvatarId))
+                    onUpdateProfile(LocalProfile(previewName, draftAvatarId, draftColorId))
                     showProfileSheet = false
                 },
                 modifier = Modifier.fillMaxWidth()

@@ -116,6 +116,7 @@ fun HomeScreen(
     onOpenHistory: () -> Unit,
     localDeviceName: String = "This device",
     localAvatarId: String = "sigil",
+    localAvatarColorId: String = "accent",
     localPlatform: DevicePlatform = DevicePlatform.ANDROID,
     selectedDevice: DiscoveredDevice? = null,
     formatTimestamp: (Long) -> String = { "" },
@@ -402,6 +403,7 @@ fun HomeScreen(
                 running = running,
                 onToggleServer = onToggleServer,
                 localAvatarId = localAvatarId,
+                localAvatarColorId = localAvatarColorId,
                 localPlatform = localPlatform
             )
         } else {
@@ -418,6 +420,7 @@ fun HomeScreen(
                 running = running,
                 onToggleServer = onToggleServer,
                 localAvatarId = localAvatarId,
+                localAvatarColorId = localAvatarColorId,
                 localPlatform = localPlatform
             )
         }

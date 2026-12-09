@@ -135,9 +135,27 @@ enum class ProfileAvatarPreset(val id: String, val label: String) {
     }
 }
 
+enum class ProfileAvatarColorPreset(val id: String, val label: String) {
+    ACCENT("accent", "Theme Accent"),
+    OCEAN("ocean", "Ocean"),
+    AURORA("aurora", "Aurora"),
+    SUNSET("sunset", "Sunset"),
+    ROSE("rose", "Rose"),
+    VIOLET("violet", "Violet"),
+    MINT("mint", "Mint");
+
+    companion object {
+        fun fromId(raw: String?): ProfileAvatarColorPreset {
+            val key = raw?.trim()?.lowercase() ?: return ACCENT
+            return values().firstOrNull { it.id == key } ?: ACCENT
+        }
+    }
+}
+
 data class LocalProfile(
     val displayName: String,
-    val avatarId: String = ProfileAvatarPreset.SIGIL.id
+    val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
 )
 
 enum class WifiBandCapability(val rank: Int, val label: String) {

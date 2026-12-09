@@ -97,6 +97,7 @@ fun CircuitFlashRadar(
     running: Boolean = false,
     onToggleServer: () -> Unit = {},
     localAvatarId: String = "sigil",
+    localAvatarColorId: String = "accent",
     localPlatform: DevicePlatform = DevicePlatform.ANDROID,
     modifier: Modifier = Modifier
 ) {
@@ -279,6 +280,7 @@ fun CircuitFlashRadar(
                             platform = localPlatform,
                             size = 64.dp,
                             avatarId = localAvatarId,
+                            avatarColorId = localAvatarColorId,
                             state = if (isRadarActive) AvatarState.Selected else AvatarState.Idle
                         )
                         Text(

@@ -300,7 +300,8 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(
                         LocalProfile(
                             displayName = prefs.getString("profile_display_name", null)?.takeIf { it.isNotBlank() } ?: defaultProfileName,
-                            avatarId = prefs.getString("profile_avatar_id", null) ?: ProfileAvatarPreset.SIGIL.id
+                            avatarId = prefs.getString("profile_avatar_id", null) ?: ProfileAvatarPreset.SIGIL.id,
+                            avatarColorId = prefs.getString("profile_avatar_color", null) ?: ProfileAvatarColorPreset.ACCENT.id
                         )
                     )
                 }
@@ -894,6 +895,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 localDeviceName = localProfile.displayName,
                                 localAvatarId = localProfile.avatarId,
+                                localAvatarColorId = localProfile.avatarColorId,
                                 localPlatform = localPlatform,
                                 selectedDevice = selectedDevice,
                                 formatTimestamp = { timestamp ->
@@ -1560,6 +1562,7 @@ class MainActivity : ComponentActivity() {
                                     prefs.edit()
                                         .putString("profile_display_name", updated.displayName)
                                         .putString("profile_avatar_id", updated.avatarId)
+                                        .putString("profile_avatar_color", updated.avatarColorId)
                                         .apply()
                                     if (running) {
                                         LobbyServerService.activeDiscovery?.advertise(

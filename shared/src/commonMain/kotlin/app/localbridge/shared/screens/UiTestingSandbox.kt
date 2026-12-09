@@ -71,7 +71,7 @@ fun UiTestingSandboxPage(
     // Outgoing transfer simulator state
     var outProgress by remember { mutableFloatStateOf(0.42f) }
     var outRunning by remember { mutableStateOf(false) }
-    var outPhase by remember { mutableStateOf(SendPhase.TRANSFERRING) }
+    var outPhase by remember { mutableStateOf(SendPhase.SENDING) }
     var outStyle by remember(activeProgressStyle) { mutableStateOf(activeProgressStyle) }
 
     // Incoming transfer simulator state
@@ -88,7 +88,7 @@ fun UiTestingSandboxPage(
 
     LaunchedEffect(outRunning) {
         if (!outRunning) return@LaunchedEffect
-        outPhase = SendPhase.TRANSFERRING
+        outPhase = SendPhase.SENDING
         while (outRunning && outProgress < 1f) {
             delay(60L)
             outProgress = (outProgress + 0.015f).coerceAtMost(1f)
@@ -284,11 +284,11 @@ fun UiTestingSandboxPage(
                             platform = DevicePlatform.MACOS,
                             size = 52.dp,
                             state = when (outPhase) {
-                                SendPhase.PREPARING, SendPhase.CONNECTING -> AvatarState.Connecting
-                                SendPhase.WAITING_APPROVAL -> AvatarState.Waiting
-                                SendPhase.TRANSFERRING, SendPhase.FINALIZING -> AvatarState.Transferring(outProgress)
+                                SendPhase.PREPARING, SendPhase.CONNECTING, SendPhase.PAIRING -> AvatarState.Connecting
+                                SendPhase.AWAITING_ACCEPTANCE -> AvatarState.Waiting
+                                SendPhase.SENDING, SendPhase.FINALIZING -> AvatarState.Transferring(outProgress)
                                 SendPhase.COMPLETED -> AvatarState.Done
-                                SendPhase.FAILED -> AvatarState.Error
+                                SendPhase.FAILED, SendPhase.DECLINED, SendPhase.CANCELLED -> AvatarState.Error
                             }
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -309,7 +309,7 @@ fun UiTestingSandboxPage(
                         onValueChange = {
                             outRunning = false
                             outProgress = it
-                            outPhase = if (it >= 1f) SendPhase.COMPLETED else SendPhase.TRANSFERRING
+                            outPhase = if (it >= 1f) SendPhase.COMPLETED else SendPhase.SENDING
                         }
                     )
 

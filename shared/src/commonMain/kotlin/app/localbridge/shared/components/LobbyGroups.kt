@@ -37,8 +37,6 @@ fun LobbySection(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val spec = LocalLobbyThemeSpec.current
-    val sectionShape = RoundedCornerShape(spec.shapes.cardRadiusDp.dp)
-    val baseBg = MaterialTheme.colorScheme.surfaceContainer
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!title.isNullOrBlank()) {
             Text(
@@ -50,14 +48,7 @@ fun LobbySection(
             )
         }
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(sectionShape)
-                .let {
-                    if (spec.isGlass || spec.hasBorderStroke) {
-                        it.lobbyGlassSurface(sectionShape, spec, baseBg)
-                    } else it
-                },
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(spec.surfaces.itemSpacingDp.dp),
             content = content
         )
@@ -120,15 +111,22 @@ fun LobbyGroupItem(
             .clip(shape)
     }
 
+    val styledModifier = if (spec.isGlass || spec.hasBorderStroke) {
+        interactiveModifier.lobbyGlassSurface(
+            shape = shape,
+            spec = spec,
+            baseColor = bg,
+            frostedTintStrength = if (spec.family == app.localbridge.shared.design.LobbyDesignFamily.APPLE_GLASS) 0.03f else 0f
+        )
+    } else {
+        interactiveModifier
+    }
+
     Surface(
-        modifier = interactiveModifier,
+        modifier = styledModifier,
         shape = shape,
         shadowElevation = if (spec.isGlass || spec.hasBorderStroke) 0.dp else spec.shadows.cardElevationDp.dp,
-        color = if (spec.isGlass || spec.hasBorderStroke) {
-            if (selected) bg.copy(alpha = 0.72f) else Color.Transparent
-        } else {
-            bg
-        },
+        color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else bg,
         contentColor = MaterialTheme.colorScheme.contentColorFor(bg).takeOrElse { MaterialTheme.colorScheme.onSurface }
     ) {
         content()

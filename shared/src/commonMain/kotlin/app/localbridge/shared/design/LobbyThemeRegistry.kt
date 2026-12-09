@@ -167,21 +167,22 @@ object LobbyThemeRegistry {
             colors.outline.copy(alpha = b.cardBorderAlpha)
         }
         val specularBottom = if (b.specularTopAlpha > 0.001f) {
+            val bottomAlpha = b.specularBottomAlpha.coerceIn(0.03f, 0.16f)
             if (effectiveDark) {
-                colors.outline.copy(alpha = (b.cardBorderAlpha * 1.35f).coerceIn(0.18f, 0.50f))
+                colors.outline.copy(alpha = bottomAlpha)
             } else {
-                colors.outline.copy(alpha = (b.cardBorderAlpha * 1.65f).coerceIn(0.22f, 0.60f))
+                colors.outline.copy(alpha = (bottomAlpha * 1.4f).coerceAtMost(0.22f))
             }
         } else {
             colors.outline.copy(alpha = b.cardBorderAlpha)
         }
         val washTop = if (b.subtleWashTopAlpha > 0.001f) {
-            Color.White.copy(alpha = if (effectiveDark) b.subtleWashTopAlpha else (b.subtleWashTopAlpha * 4.5f).coerceAtMost(0.55f))
+            Color.White.copy(alpha = if (effectiveDark) b.subtleWashTopAlpha else (b.subtleWashTopAlpha * 3.5f).coerceAtMost(0.45f))
         } else {
             Color.Transparent
         }
         val washBottom = if (b.subtleWashTopAlpha > 0.001f) {
-            if (effectiveDark) Color.Black.copy(alpha = 0.14f) else colors.outline.copy(alpha = 0.06f)
+            if (effectiveDark) Color.Black.copy(alpha = 0.03f) else colors.outline.copy(alpha = 0.03f)
         } else {
             Color.Transparent
         }

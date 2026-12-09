@@ -68,23 +68,24 @@ LoBBY discovers nearby LoBBY devices over local mDNS (`_lobby._tcp.`) and delive
 | Layer | Technologies Used |
 |---|---|
 | **Shared UI (`:shared`)** | Compose Multiplatform `1.7.3`, Kotlin `2.0.21` (`androidTarget`, `desktop` JVM, `iosX64` / `iosArm64` / `iosSimulatorArm64`), Phosphor Icons `1.0.0`, dynamic design tokens (W3C DTCG + TailwindThemeMaker CSS/JSON) |
-| **Android Shell (`:app`)** | `com.codexed.lobby`, minSdk `26`, targetSdk `35`, Java `17`, Android Keystore P-256 ECDH + AES-GCM, NSD/mDNS (`_lobby._tcp.`), NanoHTTPD `2.3.1`, ZXing `3.5.3`, `SoundPool`, `VibrationEffect` |
+| **Android Shell (`:app`)** | `com.codexed.lobby` (`com.codexed.lobby.debug` for side-by-side debug CI builds), minSdk `26`, targetSdk `35`, Java `17`, Android Keystore P-256 ECDH + AES-GCM, NSD/mDNS (`_lobby._tcp.`), NanoHTTPD `2.3.1`, ZXing `3.5.3`, `SoundPool`, `VibrationEffect` (`VIBRATE` + `VibrationAttributes`) |
 | **Desktop (`:desktopApp`)** | Compose Desktop JVM host scaffold |
 | **Browser Interface (`WebDAV-UI/`)** | React `18.3.1`, TypeScript `5.6.3`, Tailwind CSS `3.4.17`, Vite `5.4.11`, Lucide icons `0.460.0` |
-| **CI / Delivery** | GitHub Actions (`android-build.yml`, Gradle `8.9`, JDK `17` Temurin) building unit-tested & signed release APKs |
+| **CI / Delivery** | GitHub Actions (`android-build.yml` for signed release APKs on `main`; `branch-ci.yml` for unit tests & side-by-side `debug` APKs on dev branches) |
 
 ---
 
 ## Key Capabilities
 
 ### Discovery & Adaptive Wi-Fi Probing
-- **mDNS Radar Discovery:** Automatically discovers nearby LoBBY devices over `_lobby._tcp.` with platform badges (`plat` TXT) and deterministic peer placement.
+- **mDNS Radar Discovery:** Automatically discovers nearby LoBBY devices over `_lobby._tcp.` with open-source Phosphor device-type badges (`Android`, `iOS`, `Tablet`, `Windows`, `Linux`, `macOS`) and deterministic peer placement.
+- **My Profile:** Customize your display name and avatar preset (space-bot sigil or Phosphor icon avatars) shown on the radar and advertised to nearby devices.
 - **Wi-Fi Capability Probing (`wcap`):** Compares supported bands (`2.4 GHz` / `5 GHz` / `6 GHz`), Wi-Fi standards (`Wi-Fi 4`–`7`), and current link throughput.
 - **Optimal Link Advisor:** Surfaces a quick card when both devices support `5 GHz` / `Wi-Fi 6` on a `2.4 GHz` connection, with one-tap Hotspot settings access.
 
 ### Secure Paired Native Transfers
 - **Device Pairing & Trust:** Persistent Android Keystore P-256 identity with 6-digit ECDH verification-code confirmation and trusted-device management.
-- **Encrypted Parallel Transfers:** Signed session metadata and **AES-GCM** encrypted chunks across parallel multi-file workers with **Pause**, **Resume**, **Cancel**, **Retry**, and automatic transient chunk retries (up to 3 attempts).
+- **Encrypted Parallel Transfers:** Signed session metadata and **AES-GCM** encrypted chunks across parallel multi-file workers with **Pause**, **Resume**, **Cancel**, **Retry**, live queued file thumbnail previews, silent heads-up preview notifications, and a quiet status bar indicator while discoverable.
 - **Safe Staging & History:** Incoming transfers stage privately before finalizing into your selected folder (`Downloads/LobbyShare` by default with All Files Access, or SAF), with full **Transfer History** filtering and open/share/delete actions.
 - **Browser & WebDAV Mode:** Built-in local URL + QR code fallback with an offline-bundled React web interface (`WebDAV-UI/`), custom WebDAV serve folder option, pluggable website folder, and Android Share Sheet intake.
 

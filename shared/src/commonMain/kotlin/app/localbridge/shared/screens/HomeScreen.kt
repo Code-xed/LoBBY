@@ -114,6 +114,8 @@ fun HomeScreen(
     onSelectDevice: (DiscoveredDevice) -> Unit,
     onOpenHistory: () -> Unit,
     localDeviceName: String = "This device",
+    localAvatarId: String = "sigil",
+    localPlatform: DevicePlatform = DevicePlatform.ANDROID,
     selectedDevice: DiscoveredDevice? = null,
     formatTimestamp: (Long) -> String = { "" },
     radarStyle: RadarStyle = RadarStyle.CIRCUIT_FLASH,
@@ -397,7 +399,9 @@ fun HomeScreen(
                 transportMode = transportMode,
                 serverStatus = status,
                 running = running,
-                onToggleServer = onToggleServer
+                onToggleServer = onToggleServer,
+                localAvatarId = localAvatarId,
+                localPlatform = localPlatform
             )
         } else {
             PondRadar(
@@ -411,7 +415,9 @@ fun HomeScreen(
                 transportMode = transportMode,
                 serverStatus = status,
                 running = running,
-                onToggleServer = onToggleServer
+                onToggleServer = onToggleServer,
+                localAvatarId = localAvatarId,
+                localPlatform = localPlatform
             )
         }
     }

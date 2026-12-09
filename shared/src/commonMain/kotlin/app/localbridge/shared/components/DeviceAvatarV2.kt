@@ -36,14 +36,29 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
+import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.LocalLobbyMotion
 import app.localbridge.shared.design.rememberLobbyClock
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.Alien
+import com.adamglin.phosphoricons.bold.AndroidLogo
+import com.adamglin.phosphoricons.bold.AppleLogo
+import com.adamglin.phosphoricons.bold.Cat
 import com.adamglin.phosphoricons.bold.Check
+import com.adamglin.phosphoricons.bold.DeviceTablet
+import com.adamglin.phosphoricons.bold.Devices
+import com.adamglin.phosphoricons.bold.Ghost
+import com.adamglin.phosphoricons.bold.Laptop
+import com.adamglin.phosphoricons.bold.LinuxLogo
+import com.adamglin.phosphoricons.bold.Planet
+import com.adamglin.phosphoricons.bold.Robot
 import com.adamglin.phosphoricons.bold.ShieldCheck
+import com.adamglin.phosphoricons.bold.Sparkle
+import com.adamglin.phosphoricons.bold.User
+import com.adamglin.phosphoricons.bold.WindowsLogo
 import com.adamglin.phosphoricons.bold.X
 import kotlin.math.PI
 import kotlin.math.abs
@@ -75,6 +90,7 @@ fun DeviceAvatarV2(
     resolving: Boolean = false,
     showIncomingRipple: Boolean = false,
     ringColorOverride: Color? = null,
+    avatarId: String = ProfileAvatarPreset.SIGIL.id,
     modifier: Modifier = Modifier
 ) {
     val mode = LocalAnimationMode.current
@@ -159,6 +175,7 @@ fun DeviceAvatarV2(
         val tileSize = size * insetFraction
         val identiconHash = remember(clean) { fnv1aHash(clean) }
         val sigilColors = remember(clean, identiconHash) { deriveSigilPalette(identiconHash) }
+        val avatarPreset = remember(avatarId) { ProfileAvatarPreset.fromId(avatarId) }
         Box(
             modifier = Modifier
                 .size(tileSize)
@@ -203,54 +220,76 @@ fun DeviceAvatarV2(
                     center = Offset(w * 0.24f, h * 0.22f)
                 )
 
-                // 5x5 Symmetric Space-Bot / Telemetry Sigil
-                val gridSize = minD * 0.58f
-                val cell = gridSize / 5f
-                val corner = CornerRadius(cell * 0.34f, cell * 0.34f)
-                val gap = cell * 0.15f
-                val drawSize = (cell - gap).coerceAtLeast(1f)
-                val ox = (w - gridSize) / 2f + gap / 2f
-                val oy = (h - gridSize) / 2f + gap / 2f
+                if (avatarPreset == ProfileAvatarPreset.SIGIL) {
+                    // 5x5 Symmetric Space-Bot / Telemetry Sigil
+                    val gridSize = minD * 0.58f
+                    val cell = gridSize / 5f
+                    val corner = CornerRadius(cell * 0.34f, cell * 0.34f)
+                    val gap = cell * 0.15f
+                    val drawSize = (cell - gap).coerceAtLeast(1f)
+                    val ox = (w - gridSize) / 2f + gap / 2f
+                    val oy = (h - gridSize) / 2f + gap / 2f
 
-                for (row in 0 until 5) {
-                    for (col in 0 until 3) {
-                        val bitIdx = row * 3 + col
-                        val isVisor = (row == 1 && col == 1)
-                        val isCore = (row == 2 && col == 2)
-                        val active = isVisor || isCore || (((identiconHash shr bitIdx) and 1u) == 1u)
-                        if (active) {
-                            val cellColor = when {
-                                isVisor -> sigilColors.visor
-                                isCore || (((identiconHash shr (bitIdx + 15)) and 1u) == 1u) -> sigilColors.accent
-                                else -> sigilColors.primary
-                            }
-                            val top = oy + row * cell
-                            drawRoundRect(
-                                color = cellColor,
-                                topLeft = Offset(ox + col * cell, top),
-                                size = Size(drawSize, drawSize),
-                                cornerRadius = corner
-                            )
-                            val mirrorCol = 4 - col
-                            if (mirrorCol != col) {
+                    for (row in 0 until 5) {
+                        for (col in 0 until 3) {
+                            val bitIdx = row * 3 + col
+                            val isVisor = (row == 1 && col == 1)
+                            val isCore = (row == 2 && col == 2)
+                            val active = isVisor || isCore || (((identiconHash shr bitIdx) and 1u) == 1u)
+                            if (active) {
+                                val cellColor = when {
+                                    isVisor -> sigilColors.visor
+                                    isCore || (((identiconHash shr (bitIdx + 15)) and 1u) == 1u) -> sigilColors.accent
+                                    else -> sigilColors.primary
+                                }
+                                val top = oy + row * cell
                                 drawRoundRect(
                                     color = cellColor,
-                                    topLeft = Offset(ox + mirrorCol * cell, top),
+                                    topLeft = Offset(ox + col * cell, top),
                                     size = Size(drawSize, drawSize),
                                     cornerRadius = corner
                                 )
+                                val mirrorCol = 4 - col
+                                if (mirrorCol != col) {
+                                    drawRoundRect(
+                                        color = cellColor,
+                                        topLeft = Offset(ox + mirrorCol * cell, top),
+                                        size = Size(drawSize, drawSize),
+                                        cornerRadius = corner
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+            if (avatarPreset != ProfileAvatarPreset.SIGIL) {
+                val avatarIcon = when (avatarPreset) {
+                    ProfileAvatarPreset.USER -> PhosphorIcons.Bold.User
+                    ProfileAvatarPreset.ROBOT -> PhosphorIcons.Bold.Robot
+                    ProfileAvatarPreset.CAT -> PhosphorIcons.Bold.Cat
+                    ProfileAvatarPreset.GHOST -> PhosphorIcons.Bold.Ghost
+                    ProfileAvatarPreset.ALIEN -> PhosphorIcons.Bold.Alien
+                    ProfileAvatarPreset.PLANET -> PhosphorIcons.Bold.Planet
+                    ProfileAvatarPreset.SPARKLE -> PhosphorIcons.Bold.Sparkle
+                    ProfileAvatarPreset.SIGIL -> PhosphorIcons.Bold.Sparkle
+                }
+                Icon(
+                    imageVector = avatarIcon,
+                    contentDescription = null,
+                    tint = sigilColors.visor,
+                    modifier = Modifier.size(tileSize * 0.48f)
+                )
+            }
         }
 
         if (platform != DevicePlatform.UNKNOWN) {
+            val badgeSize = if (size >= 44.dp) 20.dp else 16.dp
+            val glyphSize = if (size >= 44.dp) 12.dp else 9.dp
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .size(18.dp)
+                    .size(badgeSize)
                     .background(surfaceColor, CircleShape)
                     .padding(2.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
@@ -259,7 +298,7 @@ fun DeviceAvatarV2(
                 PlatformGlyph(
                     platform = platform,
                     tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(10.dp)
+                    modifier = Modifier.size(glyphSize)
                 )
             }
         }
@@ -397,39 +436,21 @@ private fun PlatformGlyph(
     tint: Color,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier) {
-        val stroke = 1.4.dp.toPx()
-        when (platform) {
-            DevicePlatform.ANDROID, DevicePlatform.IOS -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(size.width * 0.22f, size.height * 0.08f),
-                    size = Size(size.width * 0.56f, size.height * 0.84f),
-                    cornerRadius = CornerRadius(1.8.dp.toPx()),
-                    style = Stroke(width = stroke)
-                )
-            }
-            DevicePlatform.WINDOWS, DevicePlatform.LINUX, DevicePlatform.MACOS -> {
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(size.width * 0.1f, size.height * 0.16f),
-                    size = Size(size.width * 0.8f, size.height * 0.52f),
-                    cornerRadius = CornerRadius(1.5.dp.toPx()),
-                    style = Stroke(width = stroke)
-                )
-                drawLine(
-                    color = tint,
-                    start = Offset(size.width * 0.05f, size.height * 0.82f),
-                    end = Offset(size.width * 0.95f, size.height * 0.82f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round
-                )
-            }
-            DevicePlatform.UNKNOWN -> {
-                drawCircle(color = tint, radius = size.minDimension * 0.25f)
-            }
-        }
+    val icon = when (platform) {
+        DevicePlatform.ANDROID -> PhosphorIcons.Bold.AndroidLogo
+        DevicePlatform.IOS -> PhosphorIcons.Bold.AppleLogo
+        DevicePlatform.TABLET -> PhosphorIcons.Bold.DeviceTablet
+        DevicePlatform.WINDOWS -> PhosphorIcons.Bold.WindowsLogo
+        DevicePlatform.LINUX -> PhosphorIcons.Bold.LinuxLogo
+        DevicePlatform.MACOS -> PhosphorIcons.Bold.Laptop
+        DevicePlatform.UNKNOWN -> PhosphorIcons.Bold.Devices
     }
+    Icon(
+        imageVector = icon,
+        contentDescription = platform.label,
+        tint = tint,
+        modifier = modifier
+    )
 }
 
 fun deviceSigilPrimaryColor(name: String): Color {

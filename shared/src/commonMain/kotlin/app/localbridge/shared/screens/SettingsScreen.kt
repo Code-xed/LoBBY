@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -44,13 +45,16 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.shared.AboutAcknowledgementsSection
 import app.localbridge.shared.AboutLicensesSections
 import app.localbridge.shared.AboutProjectAndSupportSections
+import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.HelpFaqSections
 import app.localbridge.shared.JetBrainsMonoFamily
+import app.localbridge.shared.LocalProfile
 import app.localbridge.shared.LoopbackSelfTestSection
 import app.localbridge.shared.PerformanceProfileSelector
+import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.ProgressStyleSelector
 import app.localbridge.shared.RadarStyle
@@ -65,6 +69,7 @@ import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.brand.LobbyBrandStudioContent
 import app.localbridge.shared.brand.LobbyLauncherIcon
 import app.localbridge.shared.brand.LobbyLogoAndIconSwitcherSection
+import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyDialog
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
@@ -106,6 +111,7 @@ import com.adamglin.phosphoricons.bold.Aperture
 import com.adamglin.phosphoricons.bold.BookOpen
 import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.Browsers
+import com.adamglin.phosphoricons.bold.CaretRight
 import com.adamglin.phosphoricons.bold.Code
 import com.adamglin.phosphoricons.bold.File
 import com.adamglin.phosphoricons.bold.FolderOpen
@@ -124,6 +130,7 @@ import com.adamglin.phosphoricons.bold.Sliders
 import com.adamglin.phosphoricons.bold.Sparkle
 import com.adamglin.phosphoricons.bold.SpeakerHigh
 import com.adamglin.phosphoricons.bold.Swatches
+import com.adamglin.phosphoricons.bold.User
 import com.adamglin.phosphoricons.bold.Users
 import com.adamglin.phosphoricons.bold.Vibrate
 import com.adamglin.phosphoricons.bold.Waveform
@@ -259,9 +266,14 @@ fun SettingsScreen(
     loopbackCopied: Boolean = false,
     loopbackSteps: List<String> = emptyList(),
     onRunLoopback: () -> Unit = {},
-    onCopyLoopbackLogs: () -> Unit = {}
+    onCopyLoopbackLogs: () -> Unit = {},
+    localProfile: LocalProfile = LocalProfile("This device"),
+    localPlatform: DevicePlatform = DevicePlatform.ANDROID,
+    defaultDeviceName: String = "This device",
+    onUpdateProfile: (LocalProfile) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
+    var showProfileSheet by remember { mutableStateOf(false) }
 
     when (selectedCategory) {
         null -> {
@@ -271,6 +283,51 @@ fun SettingsScreen(
             ) {
                 Text("Settings", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
                 Text("Quick controls, theme, transfer engine, trust, and storage.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            }
+
+            LobbyGroupItem(
+                index = 0,
+                count = 1,
+                onClick = {
+                    feedback.selection()
+                    showProfileSheet = true
+                },
+                modifier = Modifier.lobbyReveal(1, key = "settingsMyProfile")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    DeviceAvatarV2(
+                        name = localProfile.displayName,
+                        trusted = true,
+                        platform = localPlatform,
+                        size = 54.dp,
+                        avatarId = localProfile.avatarId
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = localProfile.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "My Profile · ${localPlatform.label} · Tap to edit",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = PhosphorIcons.Bold.CaretRight,
+                        contentDescription = "Edit profile",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
 
             // Quick toggles row
@@ -1656,6 +1713,118 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showProfileSheet) {
+        var draftName by remember(showProfileSheet) { mutableStateOf(localProfile.displayName) }
+        var draftAvatarId by remember(showProfileSheet) { mutableStateOf(localProfile.avatarId) }
+        LobbySheet(onDismissRequest = { showProfileSheet = false }) {
+            val previewName = draftName.trim().ifBlank { defaultDeviceName }
+            SheetHeader(
+                title = "My Profile",
+                icon = PhosphorIcons.Bold.User,
+                subtitle = "Shown on your radar and to nearby devices when sharing."
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                DeviceAvatarV2(
+                    name = previewName,
+                    trusted = true,
+                    platform = localPlatform,
+                    size = 70.dp,
+                    avatarId = draftAvatarId
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = previewName,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${localPlatform.label} · ${ProfileAvatarPreset.fromId(draftAvatarId).label} avatar",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            LobbyTextField(
+                value = draftName,
+                onValueChange = { draftName = it.take(36) },
+                singleLine = true,
+                label = { Text("Display name") },
+                placeholder = { Text(defaultDeviceName) },
+                trailingIcon = if (draftName.trim() != defaultDeviceName) {
+                    {
+                        TextButton(onClick = { draftName = defaultDeviceName }) {
+                            Text("Reset")
+                        }
+                    }
+                } else null,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = "Avatar",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val presets = ProfileAvatarPreset.values().toList()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.chunked(4).forEach { rowPresets ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowPresets.forEach { preset ->
+                            val selected = preset.id == draftAvatarId
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = if (selected) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+                                onClick = {
+                                    feedback.selection()
+                                    draftAvatarId = preset.id
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    DeviceAvatarV2(
+                                        name = previewName,
+                                        trusted = false,
+                                        platform = DevicePlatform.UNKNOWN,
+                                        size = 40.dp,
+                                        avatarId = preset.id
+                                    )
+                                    Text(
+                                        text = preset.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            LobbyPrimaryButton(
+                text = "Save Profile",
+                onClick = {
+                    feedback.playHaptic(HapticEvent.MEDIUM)
+                    onUpdateProfile(LocalProfile(previewName, draftAvatarId))
+                    showProfileSheet = false
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

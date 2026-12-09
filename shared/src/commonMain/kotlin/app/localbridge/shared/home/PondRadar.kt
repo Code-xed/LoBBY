@@ -107,6 +107,8 @@ fun PondRadar(
     serverStatus: String = "",
     running: Boolean = false,
     onToggleServer: () -> Unit = {},
+    localAvatarId: String = "sigil",
+    localPlatform: DevicePlatform = DevicePlatform.ANDROID,
     modifier: Modifier = Modifier
 ) {
     val rawMode = LocalAnimationMode.current
@@ -278,8 +280,9 @@ fun PondRadar(
                         DeviceAvatarV2(
                             name = localDeviceName,
                             trusted = true,
-                            platform = DevicePlatform.ANDROID,
+                            platform = localPlatform,
                             size = 64.dp,
+                            avatarId = localAvatarId,
                             state = if (effectiveState is DiscoveryUiState.Scanning || effectiveState is DiscoveryUiState.Starting) {
                                 AvatarState.Selected
                             } else AvatarState.Idle

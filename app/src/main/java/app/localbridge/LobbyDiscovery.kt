@@ -28,12 +28,13 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
     @Synchronized
     override fun advertise(port: Int, deviceName: String, sharePath: String, deviceId: String?) {
         stopAdvertising()
+        val isTablet = appContext.resources.configuration.smallestScreenWidthDp >= 600
         val service = NsdServiceInfo().apply {
     serviceName = deviceName.take(50)
     serviceType = SERVICE_TYPE
     setPort(port)
             setAttribute("path", sharePath)
-            setAttribute("plat", "android")
+            setAttribute("plat", if (isTablet) "tablet" else "android")
             setAttribute("wcap", WifiCapabilityProbe.probeLocal(appContext).toTxt())
             deviceId?.let { setAttribute("id", it.take(64)) }
         }

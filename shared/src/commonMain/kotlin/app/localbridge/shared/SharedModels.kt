@@ -94,7 +94,8 @@ data class WebdavInterfaceInfo(
 
 enum class DevicePlatform(val txtKey: String, val label: String) {
     ANDROID("android", "Android"),
-    IOS("ios", "iOS"),
+    IOS("ios", "iPhone / iOS"),
+    TABLET("tablet", "Tablet"),
     WINDOWS("windows", "Windows"),
     LINUX("linux", "Linux"),
     MACOS("macos", "macOS"),
@@ -103,10 +104,41 @@ enum class DevicePlatform(val txtKey: String, val label: String) {
     companion object {
         fun fromTxt(raw: String?): DevicePlatform {
             val normalized = raw?.trim()?.lowercase() ?: return UNKNOWN
-            return values().firstOrNull { it.txtKey == normalized } ?: UNKNOWN
+            return when (normalized) {
+                "android", "android-phone", "phone" -> ANDROID
+                "ios", "iphone", "iphoneos" -> IOS
+                "tablet", "ipad", "ipados", "android-tablet" -> TABLET
+                "windows", "win", "win32", "win64" -> WINDOWS
+                "linux", "ubuntu", "debian", "fedora", "arch" -> LINUX
+                "macos", "mac", "darwin", "osx" -> MACOS
+                else -> values().firstOrNull { it.txtKey == normalized } ?: UNKNOWN
+            }
         }
     }
 }
+
+enum class ProfileAvatarPreset(val id: String, val label: String) {
+    SIGIL("sigil", "Sigil"),
+    USER("user", "Person"),
+    ROBOT("robot", "Bot"),
+    CAT("cat", "Cat"),
+    GHOST("ghost", "Ghost"),
+    ALIEN("alien", "Alien"),
+    PLANET("planet", "Orbit"),
+    SPARKLE("sparkle", "Spark");
+
+    companion object {
+        fun fromId(raw: String?): ProfileAvatarPreset {
+            val key = raw?.trim()?.lowercase() ?: return SIGIL
+            return values().firstOrNull { it.id == key } ?: SIGIL
+        }
+    }
+}
+
+data class LocalProfile(
+    val displayName: String,
+    val avatarId: String = ProfileAvatarPreset.SIGIL.id
+)
 
 enum class WifiBandCapability(val rank: Int, val label: String) {
     BAND_2_4_GHZ(1, "2.4 GHz"),

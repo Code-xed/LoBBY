@@ -292,6 +292,18 @@ class MainActivity : ComponentActivity() {
                 matchRadarAccent = matchRadarAccent
             ) {
                 var running by remember { mutableStateOf(LobbyServerService.activeServer != null) }
+                val defaultProfileName = remember { Build.MODEL ?: "LoBBY Device" }
+                val localPlatform = remember {
+                    if (resources.configuration.smallestScreenWidthDp >= 600) DevicePlatform.TABLET else DevicePlatform.ANDROID
+                }
+                var localProfile by remember {
+                    mutableStateOf(
+                        LocalProfile(
+                            displayName = prefs.getString("profile_display_name", null)?.takeIf { it.isNotBlank() } ?: defaultProfileName,
+                            avatarId = prefs.getString("profile_avatar_id", null) ?: ProfileAvatarPreset.SIGIL.id
+                        )
+                    )
+                }
                 var url by remember { mutableStateOf<String?>(null) }
                 var status by remember { mutableStateOf("Ready when you are") }
                 var shareUri by remember { mutableStateOf(prefs.getString("shared_uri", null)?.let(Uri::parse)) }
@@ -880,7 +892,9 @@ class MainActivity : ComponentActivity() {
                                     hasUnseenHistory = false
                                     navigator.navigate(LobbyRoute.History)
                                 },
-                                localDeviceName = Build.MODEL ?: "This device",
+                                localDeviceName = localProfile.displayName,
+                                localAvatarId = localProfile.avatarId,
+                                localPlatform = localPlatform,
                                 selectedDevice = selectedDevice,
                                 formatTimestamp = { timestamp ->
                                     java.text.SimpleDateFormat("dd MMM, HH:mm", java.util.Locale.getDefault())
@@ -1523,6 +1537,25 @@ class MainActivity : ComponentActivity() {
                                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     clipboard.setPrimaryClip(ClipData.newPlainText("LoBBY loopback logs", loopbackState.steps.joinToString("\n")))
                                     loopbackCopied = true
+                                },
+                                localProfile = localProfile,
+                                localPlatform = localPlatform,
+                                defaultDeviceName = defaultProfileName,
+                                onUpdateProfile = { updated ->
+                                    localProfile = updated
+                                    prefs.edit()
+                                        .putString("profile_display_name", updated.displayName)
+                                        .putString("profile_avatar_id", updated.avatarId)
+                                        .apply()
+                                    if (running) {
+                                        LobbyServerService.discovery?.advertise(
+                                            8765,
+                                            "LoBBY-${updated.displayName}",
+                                            sharePath,
+                                            LobbyIdentity.get(this@MainActivity).deviceId
+                                        )
+                                    }
+                                    status = "Profile saved: ${updated.displayName}"
                                 }
                             )
                         }

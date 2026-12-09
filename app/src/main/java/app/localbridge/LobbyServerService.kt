@@ -82,8 +82,10 @@ class LobbyServerService : Service() {
         )
         server.start()
         activeServer = server
+        val profileName = prefs.getString("profile_display_name", null)?.takeIf { it.isNotBlank() }
+            ?: (Build.MODEL ?: "LoBBY Device")
         val advertiser = LobbyDiscovery(this)
-        advertiser.advertise(8765, "LoBBY-${Build.MODEL}", sharePath, LobbyIdentity.get(this).deviceId)
+        advertiser.advertise(8765, "LoBBY-$profileName", sharePath, LobbyIdentity.get(this).deviceId)
         discovery = advertiser
         uiListener?.invoke()
     }

@@ -133,6 +133,7 @@ fun FileSelectorSheet(
     breadcrumbs: List<FileSelectorBreadcrumb>,
     isSelected: (String) -> Boolean,
     totalSelectedCount: Int,
+    selectedCountProvider: () -> Int = { totalSelectedCount },
     loading: Boolean,
     confirming: Boolean,
     hasStorageAccess: Boolean,
@@ -628,7 +629,7 @@ fun FileSelectorSheet(
             }
 
             SelectorBottomBar(
-                selectedCount = totalSelectedCount,
+                selectedCount = selectedCountProvider(),
                 confirming = confirming,
                 onAddFolder = {
                     feedback.selection()

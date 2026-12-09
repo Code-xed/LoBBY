@@ -1979,6 +1979,7 @@ class MainActivity : ComponentActivity() {
                             breadcrumbs = selectorListing.breadcrumbs,
                             isSelected = { id -> id in selectorSelectedEntries },
                             totalSelectedCount = selectorSelectedEntries.size,
+                            selectedCountProvider = { selectorSelectedEntries.size },
                             loading = selectorLoading,
                             confirming = selectorConfirming,
                             hasStorageAccess = sheetHasAccess,

@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -39,6 +40,7 @@ fun Modifier.lobbyPressable(
     val motion = LocalLobbyMotion.current
     val spec = LocalLobbyThemeSpec.current
     val feedback = LocalFeedback.current
+    val currentOnClick by rememberUpdatedState(onClick)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val effectiveShape = shape ?: RoundedCornerShape(spec.shapes.cardRadiusDp.dp)
@@ -61,7 +63,7 @@ fun Modifier.lobbyPressable(
             enabled = enabled,
             onClick = {
                 feedback.selection()
-                onClick()
+                currentOnClick()
             }
         )
 }

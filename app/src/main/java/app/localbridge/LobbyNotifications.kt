@@ -18,7 +18,7 @@ import androidx.core.content.ContextCompat
 
 object LobbyNotifications {
     const val CHANNEL_SERVICE_ID = "lobby_service"
-    private const val CHANNEL_INCOMING_ID = "lobby_incoming_silent"
+    private const val CHANNEL_INCOMING_ID = "lobby_incoming_popup"
     private const val CHANNEL_ID = "lobby_transfers"
 
     data class PreviewCandidate(
@@ -39,11 +39,11 @@ object LobbyNotifications {
                 setSound(null, null)
             }
         )
+        manager.deleteNotificationChannel("lobby_incoming_silent")
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_INCOMING_ID, "Incoming LoBBY popups", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Silent heads-up previews for incoming LoBBY transfers"
-                enableVibration(false)
-                setSound(null, null)
+                description = "Heads-up transfer requests and received file previews"
+                enableVibration(true)
             }
         )
         manager.createNotificationChannel(
@@ -92,7 +92,7 @@ object LobbyNotifications {
             .setContentText(text)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
-            .setSilent(true)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
 

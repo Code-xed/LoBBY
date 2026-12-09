@@ -204,7 +204,6 @@ fun FileSelectorSheet(
 
     LaunchedEffect(currentFolderKey) {
         confirmCloseHint = false
-        searchQuery = ""
     }
 
     LaunchedEffect(searchQuery) {

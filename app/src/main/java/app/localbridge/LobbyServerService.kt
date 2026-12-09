@@ -15,6 +15,8 @@ class LobbyServerService : Service() {
     companion object {
         @Volatile var activeServer: LocalBridgeServer? = null
             private set
+        @Volatile var activeDiscovery: LobbyDiscovery? = null
+            private set
         @Volatile var uiListener: (() -> Unit)? = null
         @Volatile var webdavEnabled: Boolean = false
         private const val NOTIFICATION_ID = 4105
@@ -89,6 +91,7 @@ class LobbyServerService : Service() {
         val advertiser = LobbyDiscovery(this)
         advertiser.advertise(8765, "LoBBY-$profileName", sharePath, LobbyIdentity.get(this).deviceId)
         discovery = advertiser
+        activeDiscovery = advertiser
         uiListener?.invoke()
     }
 
@@ -97,6 +100,7 @@ class LobbyServerService : Service() {
         activeServer = null
         discovery?.stop()
         discovery = null
+        activeDiscovery = null
         uiListener?.invoke()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

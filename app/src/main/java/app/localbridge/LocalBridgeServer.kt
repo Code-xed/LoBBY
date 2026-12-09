@@ -585,7 +585,7 @@ class LocalBridgeServer(
                     "$senderName: ${files.size} file(s) · ${formatBytes(total)}",
                     transferId,
                     openInbox = false,
-                    previewCandidates = files.map { LobbyNotifications.PreviewCandidate("", it.name, it.mime, it.size) }
+                    previewCandidates = files.map { LobbyNotifications.PreviewCandidate("", it.name, it.mimeType, it.size) }
                 )
             } catch (e: Exception) {
                 transfer.state = "failed"
@@ -809,7 +809,7 @@ class LocalBridgeServer(
                 "Received ${transfer.info.files.size} file(s) from ${transfer.info.senderName}",
                 id,
                 previewCandidates = transfer.info.files.mapIndexed { idx, spec ->
-                    LobbyNotifications.PreviewCandidate(destinations.getOrElse(idx) { "" }, spec.name, spec.mime, spec.size)
+                    LobbyNotifications.PreviewCandidate(destinations.getOrElse(idx) { "" }, spec.name, spec.mimeType, spec.size)
                 }
             )
             onTransferChanged?.invoke()

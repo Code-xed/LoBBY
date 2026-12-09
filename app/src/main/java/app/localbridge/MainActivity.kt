@@ -1034,7 +1034,13 @@ class MainActivity : ComponentActivity() {
                                     withContext(Dispatchers.IO) {
                                         FileSelectorRepository.loadThumbnail(
                                             this@MainActivity,
-                                            FileSelectorNode(item.id, item.name, false, item.mimeType, item.size)
+                                            FileSelectorNode(
+                                                id = item.id,
+                                                name = item.name,
+                                                isFolder = false,
+                                                sizeBytes = item.size,
+                                                mimeType = item.mimeType
+                                            )
                                         )
                                     }
                                 }
@@ -1556,7 +1562,7 @@ class MainActivity : ComponentActivity() {
                                         .putString("profile_avatar_id", updated.avatarId)
                                         .apply()
                                     if (running) {
-                                        LobbyServerService.discovery?.advertise(
+                                        LobbyServerService.activeDiscovery?.advertise(
                                             8765,
                                             "LoBBY-${updated.displayName}",
                                             sharePath,

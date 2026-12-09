@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -181,7 +182,7 @@ fun DeviceAvatarV2(
                 .size(tileSize)
                 .clip(RoundedCornerShape(cornerRadius))
                 .background(
-                    Brush.radialGradient(
+                    Brush.linearGradient(
                         colors = listOf(sigilColors.bgTop, sigilColors.bgBottom)
                     )
                 ),
@@ -194,73 +195,121 @@ fun DeviceAvatarV2(
                 val cy = h / 2f
                 val minD = this.size.minDimension
 
-                // Subtle orbital telemetry ring + 4 cardinal ticks
-                drawCircle(
-                    color = sigilColors.primary.copy(alpha = 0.22f),
-                    radius = minD * 0.41f,
-                    center = Offset(cx, cy),
-                    style = Stroke(width = (minD * 0.025f).coerceAtLeast(1f))
-                )
-                val tickR1 = minD * 0.43f
-                val tickR2 = minD * 0.48f
-                val tickStroke = (minD * 0.025f).coerceAtLeast(1f)
-                drawLine(sigilColors.accent.copy(alpha = 0.35f), Offset(cx, cy - tickR1), Offset(cx, cy - tickR2), tickStroke, StrokeCap.Round)
-                drawLine(sigilColors.accent.copy(alpha = 0.35f), Offset(cx, cy + tickR1), Offset(cx, cy + tickR2), tickStroke, StrokeCap.Round)
-                drawLine(sigilColors.accent.copy(alpha = 0.35f), Offset(cx - tickR1, cy), Offset(cx - tickR2, cy), tickStroke, StrokeCap.Round)
-                drawLine(sigilColors.accent.copy(alpha = 0.35f), Offset(cx + tickR1, cy), Offset(cx + tickR2, cy), tickStroke, StrokeCap.Round)
-
-                // Top-left diagonal glass sheen
+                // Soft aurora ambient bloom
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.14f), Color.Transparent),
-                        center = Offset(w * 0.24f, h * 0.22f),
-                        radius = minD * 0.55f
+                        colors = listOf(sigilColors.accent.copy(alpha = 0.28f), Color.Transparent),
+                        center = Offset(w * 0.78f, h * 0.76f),
+                        radius = minD * 0.65f
                     ),
-                    radius = minD * 0.55f,
-                    center = Offset(w * 0.24f, h * 0.22f)
+                    radius = minD * 0.65f,
+                    center = Offset(w * 0.78f, h * 0.76f)
+                )
+
+                // Top-left specular glass sheen
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(w * 0.22f, h * 0.20f),
+                        radius = minD * 0.56f
+                    ),
+                    radius = minD * 0.56f,
+                    center = Offset(w * 0.22f, h * 0.20f)
                 )
 
                 if (avatarPreset == ProfileAvatarPreset.SIGIL) {
-                    // 5x5 Symmetric Space-Bot / Telemetry Sigil
-                    val gridSize = minD * 0.58f
-                    val cell = gridSize / 5f
-                    val corner = CornerRadius(cell * 0.34f, cell * 0.34f)
-                    val gap = cell * 0.15f
-                    val drawSize = (cell - gap).coerceAtLeast(1f)
-                    val ox = (w - gridSize) / 2f + gap / 2f
-                    val oy = (h - gridSize) / 2f + gap / 2f
+                    // Fresh Boring-Avatars / Bauhaus + Cryptographic Radial Crest Sigil
+                    val outerRingR = minD * 0.37f
+                    val ringStroke = (minD * 0.055f).coerceAtLeast(1.5f)
+                    val startRot = ((identiconHash and 0xFFu).toFloat() / 255f) * 360f
+                    val arcSpan = 105f + ((identiconHash shr 8) % 55u).toFloat()
 
-                    for (row in 0 until 5) {
-                        for (col in 0 until 3) {
-                            val bitIdx = row * 3 + col
-                            val isVisor = (row == 1 && col == 1)
-                            val isCore = (row == 2 && col == 2)
-                            val active = isVisor || isCore || (((identiconHash shr bitIdx) and 1u) == 1u)
-                            if (active) {
-                                val cellColor = when {
-                                    isVisor -> sigilColors.visor
-                                    isCore || (((identiconHash shr (bitIdx + 15)) and 1u) == 1u) -> sigilColors.accent
-                                    else -> sigilColors.primary
-                                }
-                                val top = oy + row * cell
-                                drawRoundRect(
-                                    color = cellColor,
-                                    topLeft = Offset(ox + col * cell, top),
-                                    size = Size(drawSize, drawSize),
-                                    cornerRadius = corner
-                                )
-                                val mirrorCol = 4 - col
-                                if (mirrorCol != col) {
-                                    drawRoundRect(
-                                        color = cellColor,
-                                        topLeft = Offset(ox + mirrorCol * cell, top),
-                                        size = Size(drawSize, drawSize),
-                                        cornerRadius = corner
-                                    )
-                                }
-                            }
+                    // Asymmetric orbital arcs
+                    drawArc(
+                        color = sigilColors.primary.copy(alpha = 0.85f),
+                        startAngle = startRot,
+                        sweepAngle = arcSpan,
+                        useCenter = false,
+                        topLeft = Offset(cx - outerRingR, cy - outerRingR),
+                        size = Size(outerRingR * 2f, outerRingR * 2f),
+                        style = Stroke(width = ringStroke, cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        color = sigilColors.accent.copy(alpha = 0.85f),
+                        startAngle = startRot + 180f,
+                        sweepAngle = arcSpan * 0.78f,
+                        useCenter = false,
+                        topLeft = Offset(cx - outerRingR, cy - outerRingR),
+                        size = Size(outerRingR * 2f, outerRingR * 2f),
+                        style = Stroke(width = ringStroke, cap = StrokeCap.Round)
+                    )
+
+                    // Rotated Bauhaus polygon core (4, 5, or 6 sides)
+                    val sides = 4 + ((identiconHash shr 14) % 3u).toInt()
+                    val polyRadius = minD * 0.24f
+                    val polyPath = Path().apply {
+                        val step = (2.0 * PI) / sides
+                        for (i in 0 until sides) {
+                            val angle = i * step - PI / 2.0
+                            val px = cx + (polyRadius * cos(angle)).toFloat()
+                            val py = cy + (polyRadius * sin(angle)).toFloat()
+                            if (i == 0) moveTo(px, py) else lineTo(px, py)
+                        }
+                        close()
+                    }
+                    val coreTilt = (((identiconHash shr 18) % 4u).toFloat() * 15f)
+                    rotate(degrees = coreTilt, pivot = Offset(cx, cy)) {
+                        drawPath(
+                            path = polyPath,
+                            color = sigilColors.primary.copy(alpha = 0.24f)
+                        )
+                        drawPath(
+                            path = polyPath,
+                            color = sigilColors.visor.copy(alpha = 0.92f),
+                            style = Stroke(width = (minD * 0.042f).coerceAtLeast(1.2f), cap = StrokeCap.Round)
+                        )
+                    }
+
+                    // Beam-inspired friendly visor / expressive node pair or core dot
+                    val variant = ((identiconHash shr 22) % 3u).toInt()
+                    when (variant) {
+                        0 -> {
+                            // Twin expressive visor eyes
+                            val eyeOffsetX = minD * 0.075f
+                            val eyeR = (minD * 0.048f).coerceAtLeast(1.4f)
+                            drawCircle(sigilColors.visor, radius = eyeR, center = Offset(cx - eyeOffsetX, cy))
+                            drawCircle(sigilColors.visor, radius = eyeR, center = Offset(cx + eyeOffsetX, cy))
+                        }
+                        1 -> {
+                            // Horizontal Beam visor bar
+                            val barW = minD * 0.22f
+                            val barH = (minD * 0.068f).coerceAtLeast(2f)
+                            drawRoundRect(
+                                color = sigilColors.visor,
+                                topLeft = Offset(cx - barW / 2f, cy - barH / 2f),
+                                size = Size(barW, barH),
+                                cornerRadius = CornerRadius(barH / 2f, barH / 2f)
+                            )
+                        }
+                        else -> {
+                            // Concentric beacon core + satellite node
+                            drawCircle(sigilColors.accent, radius = (minD * 0.075f).coerceAtLeast(2f), center = Offset(cx, cy))
+                            drawCircle(sigilColors.visor, radius = (minD * 0.036f).coerceAtLeast(1.2f), center = Offset(cx, cy))
                         }
                     }
+                } else {
+                    // Subtle frosted inner disc behind Phosphor avatar icon
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.14f),
+                        radius = minD * 0.34f,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.26f),
+                        radius = minD * 0.34f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = (minD * 0.025f).coerceAtLeast(1f))
+                    )
                 }
             }
             if (avatarPreset != ProfileAvatarPreset.SIGIL) {
@@ -278,7 +327,7 @@ fun DeviceAvatarV2(
                     imageVector = avatarIcon,
                     contentDescription = null,
                     tint = sigilColors.visor,
-                    modifier = Modifier.size(tileSize * 0.48f)
+                    modifier = Modifier.size(tileSize * 0.44f)
                 )
             }
         }
@@ -477,33 +526,21 @@ private data class SigilPalette(
 )
 
 private fun deriveSigilPalette(hash: UInt): SigilPalette {
-    val hue = (hash % 360u).toFloat()
-    val accentHue = (hue + 48f + ((hash shr 9) % 45u).toFloat()) % 360f
-    return SigilPalette(
-        bgTop = hslColor(hue, 0.36f, 0.21f),
-        bgBottom = hslColor(hue, 0.42f, 0.12f),
-        primary = hslColor(hue, 0.78f, 0.70f),
-        accent = hslColor(accentHue, 0.84f, 0.74f),
-        visor = Color(0xFFF4FAFF)
+    val curated = listOf(
+        // Electric Indigo -> Cyan Aurora
+        SigilPalette(Color(0xFF1E1B4B), Color(0xFF312E81), Color(0xFF38BDF8), Color(0xFF818CF8), Color(0xFFF8FAFC)),
+        // Emerald -> Teal Aurora
+        SigilPalette(Color(0xFF064E3B), Color(0xFF0F766E), Color(0xFF34D399), Color(0xFF2DD4BF), Color(0xFFF0FDFA)),
+        // Sunset Coral -> Amber
+        SigilPalette(Color(0xFF7C2D12), Color(0xFF9A3412), Color(0xFFFB923C), Color(0xFFFBBF24), Color(0xFFFFFBEB)),
+        // Violet -> Rose Quartz
+        SigilPalette(Color(0xFF4C1D95), Color(0xFF831843), Color(0xFFC084FC), Color(0xFFF472B6), Color(0xFFFDF2F8)),
+        // Cobalt -> Sky
+        SigilPalette(Color(0xFF0C4A6E), Color(0xFF1E3A8A), Color(0xFF38BDF8), Color(0xFF60A5FA), Color(0xFFF0F9FF)),
+        // Crimson -> Peach
+        SigilPalette(Color(0xFF881337), Color(0xFF9F1239), Color(0xFFFB7185), Color(0xFFFDA4AF), Color(0xFFFFF1F2)),
+        // Slate -> Mint
+        SigilPalette(Color(0xFF134E4A), Color(0xFF1E293B), Color(0xFF2DD4BF), Color(0xFFA7F3D0), Color(0xFFF8FAFC))
     )
-}
-
-private fun hslColor(hDeg: Float, s: Float, l: Float): Color {
-    val c = (1f - abs(2f * l - 1f)) * s
-    val x = c * (1f - abs((hDeg / 60f) % 2f - 1f))
-    val m = l - c / 2f
-    val (r1, g1, b1) = when {
-        hDeg < 60f -> Triple(c, x, 0f)
-        hDeg < 120f -> Triple(x, c, 0f)
-        hDeg < 180f -> Triple(0f, c, x)
-        hDeg < 240f -> Triple(0f, x, c)
-        hDeg < 300f -> Triple(x, 0f, c)
-        else -> Triple(c, 0f, x)
-    }
-    return Color(
-        red = (r1 + m).coerceIn(0f, 1f),
-        green = (g1 + m).coerceIn(0f, 1f),
-        blue = (b1 + m).coerceIn(0f, 1f),
-        alpha = 1f
-    )
+    return curated[(hash % curated.size.toUInt()).toInt()]
 }

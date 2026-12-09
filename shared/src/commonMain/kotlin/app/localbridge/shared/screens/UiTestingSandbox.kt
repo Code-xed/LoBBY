@@ -56,6 +56,7 @@ import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.receive.IncomingSheet
+import app.localbridge.shared.receive.IncomingTransferCard
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Bell
@@ -143,7 +144,9 @@ fun UiTestingSandboxPage(
             listOf(
                 TransferFileInfo("IMG_4821.jpg", 6_400_000L, "image/jpeg"),
                 TransferFileInfo("demo-reel.mp4", 48_000_000L, "video/mp4"),
-                TransferFileInfo("notes.pdf", 2_100_000L, "application/pdf")
+                TransferFileInfo("notes.pdf", 2_100_000L, "application/pdf"),
+                TransferFileInfo("ambient-mix.flac", 38_400_000L, "audio/flac"),
+                TransferFileInfo("backup-assets.zip", 64_000_000L, "application/zip")
             )
         } else {
             listOf(TransferFileInfo("release-build.apk", 32_500_000L, "application/vnd.android.package-archive"))
@@ -151,6 +154,12 @@ fun UiTestingSandboxPage(
     }
     val simIncomingTotal = remember(simIncomingFiles) { simIncomingFiles.sumOf { it.size } }
     val simIncomingReceived = (simIncomingTotal * inProgress).toLong()
+    val simPerFileBytes = remember(simIncomingFiles, inProgress) {
+        simIncomingFiles.mapIndexed { idx, f ->
+            val slice = ((inProgress * simIncomingFiles.size) - idx).coerceIn(0f, 1f)
+            (f.size * slice).toLong()
+        }
+    }
 
     SettingsCategoryPage(
         title = "UI Testing Lab",
@@ -164,64 +173,36 @@ fun UiTestingSandboxPage(
         LobbySection(title = "Incoming transfer & progress bar", accent = Color(0xFF25C7B2)) {
             LobbyGroupItem(index = 0, count = 2) {
                 Column(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        DeviceAvatarV2(
-                            name = "LoBBY-Pixel-9",
-                            trusted = inTrusted,
-                            platform = DevicePlatform.ANDROID,
-                            size = 52.dp,
-                            state = when {
-                                inStatusText == "completed" -> AvatarState.Done
-                                inStatusText == "declined" -> AvatarState.Error
-                                inRunning || inProgress > 0f -> AvatarState.Transferring(inProgress)
-                                else -> AvatarState.Waiting
-                            },
-                            showIncomingRipple = inRunning
-                        )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                "Pixel 9 · ${simIncomingFiles.size} file(s)",
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                "${formatFileSize(simIncomingReceived)} / ${formatFileSize(simIncomingTotal)} · ${(inProgress * 100).toInt()}% · $inStatusText",
-                                fontFamily = JetBrainsMonoFamily(),
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    ExpressiveProgressBar(
-                        progress = inProgress,
-                        style = outStyle,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    if (inMultiFile) {
-                        simIncomingFiles.forEachIndexed { idx, f ->
-                            val slice = ((inProgress * simIncomingFiles.size) - idx).coerceIn(0f, 1f)
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(f.name, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
-                                    Text("${(slice * 100).toInt()}%", fontFamily = JetBrainsMonoFamily(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                ExpressiveProgressBar(
-                                    progress = slice,
-                                    style = outStyle,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                    IncomingTransferCard(
+                        request = IncomingTransferUi(
+                            id = "debug-sim-card",
+                            senderName = "LoBBY-Pixel-9",
+                            files = simIncomingFiles,
+                            totalBytes = simIncomingTotal,
+                            receivedBytes = simIncomingReceived,
+                            speedBytesPerSecond = if (inRunning) 68_400_000.0 else 0.0,
+                            etaSeconds = if (inRunning && inProgress < 1f) ((1f - inProgress) * 12f).toLong().coerceAtLeast(1L) else null,
+                            status = inStatusText,
+                            fileReceivedBytes = simPerFileBytes
+                        ),
+                        progressBarStyle = outStyle,
+                        onDecideTransfer = { _, accept ->
+                            if (accept) {
+                                inProgress = 0f
+                                inRunning = true
+                            } else {
+                                inRunning = false
+                                inProgress = 0f
+                                inStatusText = "declined"
                             }
-                        }
-                    }
+                        },
+                        onPreviewFile = { feedback.playHaptic(HapticEvent.LIGHT, preview = true) },
+                        onShareFile = { feedback.playHaptic(HapticEvent.SELECTION, preview = true) },
+                        onDeleteFile = { feedback.playHaptic(HapticEvent.WARNING, preview = true) }
+                    )
 
                     Slider(
                         value = inProgress,
@@ -229,11 +210,12 @@ fun UiTestingSandboxPage(
                             inRunning = false
                             inProgress = it
                             inStatusText = if (it >= 1f) "completed" else "receiving"
-                        }
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
 
                     Row(
-                        Modifier.fillMaxWidth(),
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         LobbyPrimaryButton(

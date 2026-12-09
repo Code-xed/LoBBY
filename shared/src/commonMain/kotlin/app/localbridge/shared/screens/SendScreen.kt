@@ -73,6 +73,7 @@ import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.design.lobbyReveal
 import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
+import app.localbridge.shared.receive.IncomingTransferCard
 import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.formatDuration
 import app.localbridge.shared.formatFileSize
@@ -215,50 +216,19 @@ fun SendScreen(
         LobbySection(title = "Incoming transfers", accent = MaterialTheme.colorScheme.tertiary) {
             incomingTransfers.forEachIndexed { index, request ->
                 LobbyGroupItem(index = index, count = incomingTransfers.size) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val senderColor = deviceSigilPrimaryColor(request.senderName)
-                        val receivedFraction =
-                            if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            DeviceAvatarV2(
-                                name = request.senderName,
-                                trusted = true,
-                                size = 44.dp,
-                                state = if (request.status == "pending") AvatarState.Waiting else AvatarState.Transferring(receivedFraction),
-                                showIncomingRipple = request.status == "pending",
-                                ringColorOverride = senderColor
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(request.senderName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    request.files.joinToString(" · ") { it.name },
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontFamily = ManropeFamily(),
-                                    fontSize = 12.sp,
-                                    maxLines = 2
-                                )
-                            }
+                    IncomingTransferCard(
+                        request = request,
+                        progressBarStyle = progressBarStyle,
+                        onPreviewFile = { file ->
+                            historyEntries.firstOrNull { it.name == file.name }?.let { onOpenHistoryEntry(it, false) }
+                        },
+                        onShareFile = { file ->
+                            historyEntries.firstOrNull { it.name == file.name }?.let { onOpenHistoryEntry(it, true) }
+                        },
+                        onDeleteFile = { file ->
+                            historyEntries.firstOrNull { it.name == file.name }?.let { onDeleteHistoryEntry(it) }
                         }
-                        if (request.status != "pending") {
-                            ExpressiveProgressBar(progress = receivedFraction, style = progressBarStyle, colorOverride = senderColor)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(
-                                    formatSpeed(request.speedBytesPerSecond),
-                                    color = senderColor,
-                                    fontFamily = JetBrainsMonoFamily(),
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    "${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontFamily = JetBrainsMonoFamily(),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
+                    )
                 }
             }
         }

@@ -64,6 +64,7 @@ import app.localbridge.shared.components.SettingsInfoCard
 import app.localbridge.shared.components.deviceSigilPrimaryColor
 import app.localbridge.shared.brand.LobbyActiveLogoMark
 import app.localbridge.shared.brand.LobbyBrandConfig
+import app.localbridge.shared.receive.IncomingTransferCard
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.components.LocalSheetClose
@@ -133,7 +134,9 @@ fun HomeScreen(
     brandConfig: LobbyBrandConfig = LobbyBrandConfig(),
     customLogoBitmap: ImageBitmap? = null,
     pairingInProgress: Boolean = false,
-    onPairDevice: (DiscoveredDevice) -> Unit = {}
+    onPairDevice: (DiscoveredDevice) -> Unit = {},
+    onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit = { _, _ -> },
+    onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
@@ -221,113 +224,20 @@ fun HomeScreen(
         LobbySection(title = "Incoming transfers", accent = MaterialTheme.colorScheme.tertiary) {
             incomingTransfers.forEachIndexed { index, request ->
                 LobbyGroupItem(index = index, count = incomingTransfers.size) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            val senderColor = deviceSigilPrimaryColor(request.senderName)
-                            val avatarState = when (request.status) {
-                                "pending" -> AvatarState.Waiting
-                                "completed" -> AvatarState.Done
-                                "failed", "declined" -> AvatarState.Error
-                                else -> {
-                                    val frac = if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
-                                    AvatarState.Transferring(frac)
-                                }
-                            }
-                            DeviceAvatarV2(
-                                name = request.senderName,
-                                trusted = true,
-                                size = 48.dp,
-                                state = avatarState,
-                                showIncomingRipple = request.status == "pending",
-                                ringColorOverride = senderColor
-                            )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(request.senderName, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "${request.files.size} file(s) · ${formatFileSize(request.totalBytes)}",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp
-                                )
-                            }
+                    IncomingTransferCard(
+                        request = request,
+                        progressBarStyle = progressBarStyle,
+                        onDecideTransfer = onDecideTransfer,
+                        onPreviewFile = { file ->
+                            historyEntries.firstOrNull { it.name == file.name }?.let { onOpenHistoryEntry(it, false) }
+                        },
+                        onShareFile = { file ->
+                            historyEntries.firstOrNull { it.name == file.name }?.let { onOpenHistoryEntry(it, true) }
+                        },
+                        onDeleteFile = { file ->
+                            historyEntries.firstOrNull { it.name == file.name }?.let { onDeleteHistoryEntry(it) }
                         }
-                        Text(request.files.joinToString(" · ") { it.name }, color = MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, maxLines = 2)
-                        if (request.status == "pending") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                LobbyPrimaryButton(
-                                    text = "Accept",
-                                    compact = true,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { onDecideTransfer(request.id, true) }
-                                )
-                                LobbyOutlinedButton(
-                                    onClick = { onDecideTransfer(request.id, false) },
-                                    destructive = true,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Text("Decline")
-                                }
-                            }
-                        } else {
-                            val senderColor = deviceSigilPrimaryColor(request.senderName)
-                            val receivedFraction =
-                                if (request.totalBytes > 0L) (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f) else 0f
-                            Text(
-                                "${request.status.replaceFirstChar { it.uppercase() }} · ${formatFileSize(request.receivedBytes)} / ${formatFileSize(request.totalBytes)}",
-                                color = senderColor,
-                                fontFamily = JetBrainsMonoFamily(),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            ExpressiveProgressBar(
-                                progress = receivedFraction,
-                                style = progressBarStyle,
-                                colorOverride = senderColor
-                            )
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(
-                                    formatSpeed(request.speedBytesPerSecond),
-                                    color = senderColor,
-                                    fontFamily = JetBrainsMonoFamily(),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    request.etaSeconds?.let { "${formatDuration(it)} left" } ?: "Calculating ETA…",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontFamily = JetBrainsMonoFamily(),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                            request.files.forEachIndexed { fileIndex, file ->
-                                val fileReceived = request.fileReceivedBytes.getOrNull(fileIndex) ?: 0L
-                                val fileFraction = if (file.size > 0L) {
-                                    (fileReceived.toFloat() / file.size).coerceIn(0f, 1f)
-                                } else if (request.status == "receiving") 0f else 1f
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(
-                                            file.name,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontFamily = ManropeFamily(),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            "${(fileFraction * 100).toInt()}% · ${formatFileSize(fileReceived)} / ${formatFileSize(file.size)}",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontFamily = JetBrainsMonoFamily(),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                    ExpressiveProgressBar(progress = fileFraction, style = progressBarStyle)
-                                }
-                            }
-                        }
-                    }
+                    )
                 }
             }
         }

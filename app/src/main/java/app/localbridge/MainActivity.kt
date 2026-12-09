@@ -920,7 +920,12 @@ class MainActivity : ComponentActivity() {
                                 brandConfig = brandConfig,
                                 customLogoBitmap = customLogoBitmap,
                                 pairingInProgress = pairingInProgress,
-                                onPairDevice = beginDevicePairing
+                                onPairDevice = beginDevicePairing,
+                                onOpenHistoryEntry = { entry, share -> openHistoryEntry(entry, share) },
+                                onDeleteHistoryEntry = { entry ->
+                                    deleteHistoryEntry(entry)
+                                    historyEntries = TransferHistoryStore.load(this@MainActivity)
+                                }
                             )
                         }
 

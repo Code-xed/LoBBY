@@ -937,7 +937,7 @@ class MainActivity : ComponentActivity() {
                                         fileReceivedBytes = it.fileReceivedBytes
                                     )
                                 },
-                                selectedFiles = selectedFiles.map { QueuedSendFileUi(it.name, it.size, it.mimeType) },
+                                selectedFiles = selectedFiles.map { QueuedSendFileUi(it.name, it.size, it.mimeType, it.uri.toString()) },
                                 sending = sending,
                                 transferProgress = transferProgress,
                                 nearbyDevices = nearbyDevices,
@@ -1029,6 +1029,14 @@ class MainActivity : ComponentActivity() {
                                 onDeleteHistoryEntry = { entry ->
                                     deleteHistoryEntry(entry)
                                     historyEntries = TransferHistoryStore.load(this@MainActivity)
+                                },
+                                thumbnailLoader = { item ->
+                                    withContext(Dispatchers.IO) {
+                                        FileSelectorRepository.loadThumbnail(
+                                            this@MainActivity,
+                                            FileSelectorNode(item.id, item.name, false, item.mimeType, item.size)
+                                        )
+                                    }
                                 }
                             )
                         }

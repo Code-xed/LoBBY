@@ -2,6 +2,7 @@ package app.localbridge.shared.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,12 +30,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -129,7 +133,8 @@ fun SendScreen(
     running: Boolean = true,
     onToggleServer: () -> Unit = {},
     onClearFiles: () -> Unit = {},
-    onOpenQueuedFiles: (() -> Unit)? = null
+    onOpenQueuedFiles: (() -> Unit)? = null,
+    thumbnailLoader: (suspend (QueuedSendFileUi) -> ImageBitmap?)? = null
 ) {
     val dropletController = LocalDropletController.current
     val animationMode = LocalAnimationMode.current
@@ -337,7 +342,7 @@ fun SendScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            FilePreviewStack(files = selectedFiles)
+                            FilePreviewStack(files = selectedFiles, thumbnailLoader = thumbnailLoader)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     "${selectedFiles.size} ${if (selectedFiles.size == 1) "file" else "files"} ready",
@@ -416,11 +421,25 @@ fun SendScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            TonalIconChip(
-                                icon = sendMimeIcon(item.mimeType, item.name),
-                                accent = sendMimeAccent(item.mimeType, item.name),
-                                sizeDp = 42
-                            )
+                            val rowThumb by produceState<ImageBitmap?>(initialValue = null, key1 = item.id, key2 = item.name) {
+                                value = if (thumbnailLoader != null && item.id.isNotBlank()) thumbnailLoader(item) else null
+                            }
+                            if (rowThumb != null) {
+                                Image(
+                                    bitmap = rowThumb!!,
+                                    contentDescription = item.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                )
+                            } else {
+                                TonalIconChip(
+                                    icon = sendMimeIcon(item.mimeType, item.name),
+                                    accent = sendMimeAccent(item.mimeType, item.name),
+                                    sizeDp = 42
+                                )
+                            }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     item.name,

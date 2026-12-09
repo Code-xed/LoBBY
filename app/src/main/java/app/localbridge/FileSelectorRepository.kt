@@ -509,33 +509,40 @@ internal object FileSelectorRepository {
         }
     }
 
+    fun loadBitmap(
+        context: Context,
+        id: String,
+        name: String,
+        mimeType: String,
+        targetPx: Int = 192
+    ): Bitmap? = try {
+        val lower = name.lowercase()
+        val isLocalPath = !id.startsWith("content://") && !id.startsWith("file://")
+        when {
+            mimeType.startsWith("image/") ||
+                lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
+                lower.endsWith(".png") || lower.endsWith(".webp") -> {
+                decodeSampledImage(context, id, isLocalPath, targetPx)
+            }
+            mimeType.startsWith("video/") ||
+                lower.endsWith(".mp4") || lower.endsWith(".mkv") ||
+                lower.endsWith(".mov") || lower.endsWith(".webm") -> {
+                decodeVideoThumbnail(context, id, isLocalPath, targetPx)
+            }
+            lower.endsWith(".apk") && isLocalPath -> {
+                decodeApkIcon(context, id, targetPx)
+            }
+            else -> null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     fun loadThumbnail(context: Context, node: FileSelectorNode, targetPx: Int = 192): ImageBitmap? {
         if (node.isFolder) return null
         thumbnailCache.get(node.id)?.let { return it }
 
-        val bitmap: Bitmap? = try {
-            val lower = node.name.lowercase()
-            val isLocalPath = !node.id.startsWith("content://") && !node.id.startsWith("file://")
-            when {
-                node.mimeType.startsWith("image/") ||
-                    lower.endsWith(".jpg") || lower.endsWith(".jpeg") ||
-                    lower.endsWith(".png") || lower.endsWith(".webp") -> {
-                    decodeSampledImage(context, node.id, isLocalPath, targetPx)
-                }
-                node.mimeType.startsWith("video/") ||
-                    lower.endsWith(".mp4") || lower.endsWith(".mkv") ||
-                    lower.endsWith(".mov") || lower.endsWith(".webm") -> {
-                    decodeVideoThumbnail(context, node.id, isLocalPath, targetPx)
-                }
-                lower.endsWith(".apk") && isLocalPath -> {
-                    decodeApkIcon(context, node.id, targetPx)
-                }
-                else -> null
-            }
-        } catch (_: Exception) {
-            null
-        }
-
+        val bitmap = loadBitmap(context, node.id, node.name, node.mimeType, targetPx)
         val imageBitmap = bitmap?.asImageBitmap()
         if (imageBitmap != null) {
             thumbnailCache.put(node.id, imageBitmap)

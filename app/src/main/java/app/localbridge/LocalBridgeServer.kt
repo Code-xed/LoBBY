@@ -428,9 +428,16 @@ class LocalBridgeServer(
         }
     }
 
-    private fun notify(id: Int, title: String, text: String, transferId: String? = null, openInbox: Boolean = transferId != null) {
+    private fun notify(
+        id: Int,
+        title: String,
+        text: String,
+        transferId: String? = null,
+        openInbox: Boolean = transferId != null,
+        previewCandidates: List<LobbyNotifications.PreviewCandidate> = emptyList()
+    ) {
         if (!suppressNotifications) {
-            LobbyNotifications.show(context, id, title, text, transferId, openInbox)
+            LobbyNotifications.show(context, id, title, text, transferId, openInbox, previewCandidates)
         }
     }
 
@@ -572,7 +579,14 @@ class LocalBridgeServer(
             try {
                 allocateTransferFiles(transfer)
                 persistIncomingTransfer(transfer)
-                notify(transferId.hashCode(), "Receiving LoBBY files", "$senderName: ${files.size} file(s) · ${formatBytes(total)}", transferId, openInbox = false)
+                notify(
+                    transferId.hashCode(),
+                    "Receiving LoBBY files",
+                    "$senderName: ${files.size} file(s) · ${formatBytes(total)}",
+                    transferId,
+                    openInbox = false,
+                    previewCandidates = files.map { LobbyNotifications.PreviewCandidate("", it.name, it.mime, it.size) }
+                )
             } catch (e: Exception) {
                 transfer.state = "failed"
                 appendHistory(transfer, "failed", null)
@@ -583,7 +597,14 @@ class LocalBridgeServer(
             }
         } else {
             persistIncomingTransfer(transfer)
-            notify(transferId.hashCode(), "Incoming LoBBY transfer", "$senderName: ${files.size} file(s) · ${formatBytes(total)}", transferId, openInbox = false)
+            notify(
+                transferId.hashCode(),
+                "Incoming LoBBY transfer",
+                "$senderName: ${files.size} file(s) · ${formatBytes(total)}",
+                transferId,
+                openInbox = false,
+                previewCandidates = files.map { LobbyNotifications.PreviewCandidate("", it.name, it.mime, it.size) }
+            )
         }
         onTransferChanged?.invoke()
         return jsonResponse(JSONObject().put("transferId", transferId).put("status", transfer.state)).apply {
@@ -782,7 +803,15 @@ class LocalBridgeServer(
             transfer.state = "completed"
             appendHistory(transfer, "completed", destinations)
             incomingSessionFolder(id).deleteRecursively()
-            notify(id.hashCode(), "LoBBY transfer complete", "Received ${transfer.info.files.size} file(s) from ${transfer.info.senderName}", id)
+            notify(
+                id.hashCode(),
+                "LoBBY transfer complete",
+                "Received ${transfer.info.files.size} file(s) from ${transfer.info.senderName}",
+                id,
+                previewCandidates = transfer.info.files.mapIndexed { idx, spec ->
+                    LobbyNotifications.PreviewCandidate(destinations.getOrElse(idx) { "" }, spec.name, spec.mime, spec.size)
+                }
+            )
             onTransferChanged?.invoke()
             jsonResponse(JSONObject().put("status", "completed")).apply {
                 addHeader("Connection", "close")
@@ -1212,7 +1241,13 @@ class LocalBridgeServer(
         TransferHistoryStore.add(context, TransferHistoryEntry(
             id, name, "Browser / local network", size, mime, System.currentTimeMillis(), "completed", uri.toString()
         ))
-        notify(id.hashCode(), "LoBBY file received", "$name · ${formatBytes(size)}", id)
+        notify(
+            id.hashCode(),
+            "LoBBY file received",
+            "$name · ${formatBytes(size)}",
+            id,
+            previewCandidates = listOf(LobbyNotifications.PreviewCandidate(uri.toString(), name, mime, size))
+        )
         onTransferChanged?.invoke()
     }
 

@@ -26,7 +26,8 @@ data class IncomingTransferUi(
 data class QueuedSendFileUi(
     val name: String,
     val size: Long,
-    val mimeType: String
+    val mimeType: String,
+    val id: String = ""
 )
 
 /** Platform-neutral summary for a saved or latest benchmark measurement. */

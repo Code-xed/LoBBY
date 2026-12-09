@@ -607,6 +607,48 @@ fun FileSelectorSheet(
                         }
                     }
                 }
+                if (confirming) {
+                    val confirmingCount = selectedCountProvider()
+                    val blockInteraction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.42f))
+                            .clickable(
+                                interactionSource = blockInteraction,
+                                indication = null,
+                                onClick = {}
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            tonalElevation = 6.dp,
+                            modifier = Modifier.padding(horizontal = 28.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                LobbyLoadingBlob(size = 38.dp, color = MaterialTheme.colorScheme.primary)
+                                Text(
+                                    text = "Preparing files…",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Collecting $confirmingCount selected item(s)…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             AnimatedVisibility(visible = confirmCloseHint) {
@@ -1835,7 +1877,7 @@ private fun SelectorBottomBar(
                     LobbyLoadingBlob(size = 16.dp, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
                 Text(
-                    text = if (confirming) "Adding…" else "Done ($selectedCount)",
+                    text = if (confirming) "Preparing…" else "Done ($selectedCount)",
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1

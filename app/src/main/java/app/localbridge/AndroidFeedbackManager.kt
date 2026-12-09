@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -170,10 +171,13 @@ class AndroidFeedbackManager(context: Context) : FeedbackPort {
             if (!cfg.hapticEnabled) return
             if (!cfg.isHapticEventEnabled(event)) return
         }
-        val systemHapticsOn = runCatching {
-            Settings.System.getInt(appContext.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
-        }.getOrDefault(true)
-        if (!systemHapticsOn && !preview) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            val systemHapticsOn = runCatching {
+                @Suppress("DEPRECATION")
+                Settings.System.getInt(appContext.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
+            }.getOrDefault(true)
+            if (!systemHapticsOn && !preview) return
+        }
         val vib = vibrator ?: return
         if (!vib.hasVibrator()) return
 
@@ -206,7 +210,15 @@ class AndroidFeedbackManager(context: Context) : FeedbackPort {
                         if (baseAmps[i] == 0) 0 else VibrationEffect.DEFAULT_AMPLITUDE
                     }
                 }
-                vib.vibrate(VibrationEffect.createWaveform(timings, scaledAmps, -1))
+                val effect = VibrationEffect.createWaveform(timings, scaledAmps, -1)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val attrs = VibrationAttributes.Builder()
+                        .setUsage(VibrationAttributes.USAGE_TOUCH)
+                        .build()
+                    vib.vibrate(effect, attrs)
+                } else {
+                    vib.vibrate(effect)
+                }
             }
         }
     }

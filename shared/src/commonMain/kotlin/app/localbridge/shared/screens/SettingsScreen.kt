@@ -272,7 +272,9 @@ fun SettingsScreen(
     localProfile: LocalProfile = LocalProfile("This device"),
     localPlatform: DevicePlatform = DevicePlatform.ANDROID,
     defaultDeviceName: String = "This device",
-    onUpdateProfile: (LocalProfile) -> Unit = {}
+    onUpdateProfile: (LocalProfile) -> Unit = {},
+    onTriggerTestNotification: (String) -> Unit = {},
+    onLaunchOnboarding: () -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
     val isDebugBuild = rememberPlatformIsDebugBuild()
@@ -1616,7 +1618,9 @@ fun SettingsScreen(
         "debug_ui_lab" -> {
             UiTestingSandboxPage(
                 activeProgressStyle = progressBarStyle,
-                onBack = { onSelectCategory(null) }
+                onBack = { onSelectCategory(null) },
+                onTriggerTestNotification = onTriggerTestNotification,
+                onLaunchOnboarding = onLaunchOnboarding
             )
         }
         "about_diagnostics" -> {

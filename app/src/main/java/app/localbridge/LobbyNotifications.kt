@@ -62,7 +62,8 @@ object LobbyNotifications {
         text: String,
         transferId: String? = null,
         openInbox: Boolean = transferId != null,
-        previewCandidates: List<PreviewCandidate> = emptyList()
+        previewCandidates: List<PreviewCandidate> = emptyList(),
+        overridePreviewBitmap: Bitmap? = null
     ) {
         createChannel(context)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -76,7 +77,7 @@ object LobbyNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
         )
 
-        val previewBitmap = previewCandidates.firstNotNullOfOrNull { candidate ->
+        val previewBitmap = overridePreviewBitmap ?: previewCandidates.firstNotNullOfOrNull { candidate ->
             if (candidate.id.isBlank()) null
             else FileSelectorRepository.loadBitmap(context, candidate.id, candidate.name, candidate.mimeType, 512)
         }

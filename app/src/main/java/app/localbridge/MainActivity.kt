@@ -1570,6 +1570,62 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     status = "Profile saved: ${updated.displayName}"
+                                },
+                                onTriggerTestNotification = { mode ->
+                                    when (mode) {
+                                        "single" -> LobbyNotifications.show(
+                                            context = this@MainActivity,
+                                            id = 9101,
+                                            title = "Incoming LoBBY transfer",
+                                            text = "Pixel 9: release-build.apk · 32.5 MB",
+                                            openInbox = false,
+                                            previewCandidates = listOf(
+                                                LobbyNotifications.PreviewCandidate("", "release-build.apk", "application/vnd.android.package-archive", 34_078_720L)
+                                            )
+                                        )
+                                        "media" -> {
+                                            val bmp = Bitmap.createBitmap(512, 320, Bitmap.Config.ARGB_8888).apply {
+                                                val c = android.graphics.Canvas(this)
+                                                val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                                                p.shader = android.graphics.LinearGradient(
+                                                    0f, 0f, 512f, 320f,
+                                                    intArrayOf(0xFF1E1B4B.toInt(), 0xFF38BDF8.toInt(), 0xFF34D399.toInt()),
+                                                    null,
+                                                    android.graphics.Shader.TileMode.CLAMP
+                                                )
+                                                c.drawRect(0f, 0f, 512f, 320f, p)
+                                                p.shader = null
+                                                p.color = 0x55FFFFFF
+                                                c.drawCircle(380f, 110f, 70f, p)
+                                            }
+                                            LobbyNotifications.show(
+                                                context = this@MainActivity,
+                                                id = 9102,
+                                                title = "LoBBY transfer complete",
+                                                text = "Received vacation-sunset.jpg from Pixel 9",
+                                                openInbox = true,
+                                                previewCandidates = listOf(
+                                                    LobbyNotifications.PreviewCandidate("", "vacation-sunset.jpg", "image/jpeg", 4_820_000L)
+                                                ),
+                                                overridePreviewBitmap = bmp
+                                            )
+                                        }
+                                        else -> LobbyNotifications.show(
+                                            context = this@MainActivity,
+                                            id = 9103,
+                                            title = "Incoming LoBBY transfer",
+                                            text = "Pixel 9: 3 file(s) · 56.5 MB",
+                                            openInbox = false,
+                                            previewCandidates = listOf(
+                                                LobbyNotifications.PreviewCandidate("", "IMG_4821.jpg", "image/jpeg", 6_400_000L),
+                                                LobbyNotifications.PreviewCandidate("", "demo-reel.mp4", "video/mp4", 48_000_000L),
+                                                LobbyNotifications.PreviewCandidate("", "notes.pdf", "application/pdf", 2_100_000L)
+                                            )
+                                        )
+                                    }
+                                },
+                                onLaunchOnboarding = {
+                                    showFirstLaunchGuide = true
                                 }
                             )
                         }

@@ -1,16 +1,22 @@
 package app.localbridge.shared.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
+import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.SendPhase
 import app.localbridge.shared.TransferFileInfo
@@ -51,7 +58,11 @@ import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.receive.IncomingSheet
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.Bell
+import com.adamglin.phosphoricons.bold.File
 import com.adamglin.phosphoricons.bold.Flask
+import com.adamglin.phosphoricons.bold.Image
+import com.adamglin.phosphoricons.bold.Lock
 import com.adamglin.phosphoricons.bold.Play
 import com.adamglin.phosphoricons.bold.ShieldCheck
 import com.adamglin.phosphoricons.bold.Sparkle
@@ -64,7 +75,9 @@ import kotlinx.coroutines.delay
 @Composable
 fun UiTestingSandboxPage(
     activeProgressStyle: ProgressBarStyle,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onTriggerTestNotification: (String) -> Unit = {},
+    onLaunchOnboarding: () -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -85,6 +98,8 @@ fun UiTestingSandboxPage(
     // Modal testers
     var showSampleSheet by remember { mutableStateOf(false) }
     var showSampleDialog by remember { mutableStateOf(false) }
+    var showPairingDialog by remember { mutableStateOf(false) }
+    var notifPreviewMode by remember { mutableStateOf("multi") }
 
     LaunchedEffect(outRunning) {
         if (!outRunning) return@LaunchedEffect
@@ -418,6 +433,133 @@ fun UiTestingSandboxPage(
                             }
                         }
                     }
+                    Text("Revamped Sigils & Avatar Presets", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        ProfileAvatarPreset.values().forEachIndexed { idx, preset ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                DeviceAvatarV2(
+                                    name = "Node-${idx + 1}-${preset.label}",
+                                    trusted = idx % 2 == 0,
+                                    platform = DevicePlatform.ANDROID,
+                                    size = 50.dp,
+                                    avatarId = preset.id
+                                )
+                                Text(preset.label, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Incoming Notification Preview (Silent Popup)
+        LobbySection(title = "Incoming transfer notification preview", accent = Color(0xFF9C6BFF)) {
+            LobbyGroupItem(index = 0, count = 1) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("single" to "Single File", "multi" to "Multi-File", "media" to "Media Preview").forEach { (id, label) ->
+                            LobbyFilterChip(
+                                selected = notifPreviewMode == id,
+                                onClick = { notifPreviewMode = id },
+                                label = label
+                            )
+                        }
+                    }
+
+                    // Live Android heads-up notification card mockup
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = PhosphorIcons.Bold.Bell,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    "LoBBY · Silent Popup · now",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        when (notifPreviewMode) {
+                                            "media" -> "LoBBY transfer complete"
+                                            else -> "Incoming LoBBY transfer"
+                                        },
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        when (notifPreviewMode) {
+                                            "single" -> "Pixel 9: release-build.apk · 32.5 MB"
+                                            "media" -> "Received vacation-sunset.jpg (preview)"
+                                            else -> "Pixel 9: 3 file(s) · 56.5 MB"
+                                        },
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (notifPreviewMode == "media") PhosphorIcons.Bold.Image else PhosphorIcons.Bold.File,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (notifPreviewMode == "multi") {
+                                Text(
+                                    "• IMG_4821.jpg · 6.4 MB\n• demo-reel.mp4 · 48.0 MB\n• notes.pdf · 2.1 MB",
+                                    fontSize = 11.sp,
+                                    fontFamily = JetBrainsMonoFamily(),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    LobbyPrimaryButton(
+                        text = "Send Real Silent Notification",
+                        icon = PhosphorIcons.Bold.Bell,
+                        onClick = {
+                            feedback.selection()
+                            onTriggerTestNotification(notifPreviewMode)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }
@@ -462,6 +604,14 @@ fun UiTestingSandboxPage(
                         }
                         LobbyOutlinedButton(onClick = { showSampleDialog = true }, modifier = Modifier.weight(1f)) {
                             Text("Test Dialog")
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LobbyOutlinedButton(onClick = { showPairingDialog = true }, modifier = Modifier.weight(1f)) {
+                            Text("Pairing Dialog")
+                        }
+                        LobbyOutlinedButton(onClick = onLaunchOnboarding, modifier = Modifier.weight(1f)) {
+                            Text("Onboarding")
                         }
                     }
                 }
@@ -519,6 +669,31 @@ fun UiTestingSandboxPage(
             },
             dismissButton = {
                 LobbyOutlinedButton(onClick = { showSampleDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showPairingDialog) {
+        LobbyDialog(
+            onDismissRequest = { showPairingDialog = false },
+            title = { Text("Pair with LoBBY-Pixel-9") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Confirm the 6-digit verification code matches on both devices:")
+                    Text(
+                        "482 917",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontFamily = JetBrainsMonoFamily(),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                LobbyPrimaryButton(text = "Trust Peer", icon = PhosphorIcons.Bold.Lock, onClick = { showPairingDialog = false })
+            },
+            dismissButton = {
+                LobbyOutlinedButton(onClick = { showPairingDialog = false }) { Text("Cancel") }
             }
         )
     }

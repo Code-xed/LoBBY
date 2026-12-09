@@ -95,6 +95,7 @@ import app.localbridge.shared.design.LobbyThemeRegistry
 import app.localbridge.shared.design.MotionOptions
 import app.localbridge.shared.design.ThemeMode
 import app.localbridge.shared.design.lobbyReveal
+import app.localbridge.shared.design.rememberPlatformIsDebugBuild
 import app.localbridge.shared.design.tokens.ThemeTokenImporter
 import app.localbridge.shared.feedback.FeedbackSettings
 import app.localbridge.shared.feedback.HapticCapability
@@ -114,6 +115,7 @@ import com.adamglin.phosphoricons.bold.Browsers
 import com.adamglin.phosphoricons.bold.CaretRight
 import com.adamglin.phosphoricons.bold.Code
 import com.adamglin.phosphoricons.bold.File
+import com.adamglin.phosphoricons.bold.Flask
 import com.adamglin.phosphoricons.bold.FolderOpen
 import com.adamglin.phosphoricons.bold.Gauge
 import com.adamglin.phosphoricons.bold.Gear
@@ -273,6 +275,7 @@ fun SettingsScreen(
     onUpdateProfile: (LocalProfile) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
+    val isDebugBuild = rememberPlatformIsDebugBuild()
     var showProfileSheet by remember { mutableStateOf(false) }
 
     when (selectedCategory) {
@@ -462,7 +465,20 @@ fun SettingsScreen(
                     icon = PhosphorIcons.Bold.Info,
                     accent = Color(0xFF64B5F6)
                 )
-            )
+            ) + if (isDebugBuild) {
+                listOf(
+                    HubTileSpec(
+                        id = "debug_ui_lab",
+                        title = "UI Testing Lab",
+                        subtitle = "Simulate Rx/Tx progress bars, sheets & badges",
+                        icon = PhosphorIcons.Bold.Flask,
+                        accent = Color(0xFFFF9F43),
+                        badge = "DEBUG"
+                    )
+                )
+            } else {
+                emptyList()
+            }
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1597,6 +1613,12 @@ fun SettingsScreen(
             }
         }
 
+        "debug_ui_lab" -> {
+            UiTestingSandboxPage(
+                activeProgressStyle = progressBarStyle,
+                onBack = { onSelectCategory(null) }
+            )
+        }
         "about_diagnostics" -> {
             var confirmResetDialog by remember { mutableStateOf(false) }
             SettingsCategoryPage(

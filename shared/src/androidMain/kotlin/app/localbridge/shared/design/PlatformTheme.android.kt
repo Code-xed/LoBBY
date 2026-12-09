@@ -34,6 +34,14 @@ import androidx.core.view.WindowCompat
 import kotlin.math.hypot
 
 @Composable
+actual fun rememberPlatformIsDebugBuild(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
+}
+
+@Composable
 actual fun rememberPlatformDynamicScheme(dark: Boolean): ColorScheme? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
     val context = LocalContext.current

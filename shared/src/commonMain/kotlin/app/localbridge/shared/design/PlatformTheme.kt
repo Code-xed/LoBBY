@@ -12,6 +12,10 @@ expect fun rememberPlatformDynamicScheme(dark: Boolean): ColorScheme?
 @Composable
 expect fun PlatformSystemBarsSync(dark: Boolean)
 
+/** Returns true when running in a debuggable build (used to gate developer/UI testing tools). */
+@Composable
+expect fun rememberPlatformIsDebugBuild(): Boolean
+
 /**
  * Animates theme changes: circular reveal from [triggerOffset] on Android,
  * 200 ms crossfade on desktop/iOS, or instant when [animationMode] != FULL.

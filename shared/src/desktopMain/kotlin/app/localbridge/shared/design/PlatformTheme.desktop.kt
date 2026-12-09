@@ -8,6 +8,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 
 @Composable
+actual fun rememberPlatformIsDebugBuild(): Boolean = false
+
+@Composable
 actual fun rememberPlatformDynamicScheme(dark: Boolean): ColorScheme? = null
 
 @Composable

@@ -4,8 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersionCode = providers.gradleProperty("versionCode").orElse("7").get().toInt()
-val appVersionName = providers.gradleProperty("versionName").orElse("0.7.0-alpha").get()
+val appVersionCode = providers.gradleProperty("versionCode").orElse("8").get().toInt()
+val appVersionName = providers.gradleProperty("versionName").orElse("0.8.0-alpha").get()
 
 val releaseKeystorePath = System.getenv("LOBBY_KEYSTORE_PATH")?.let { file(it) }
 val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")

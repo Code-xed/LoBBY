@@ -97,7 +97,6 @@ import app.localbridge.shared.design.LobbyThemeRegistry
 import app.localbridge.shared.design.MotionOptions
 import app.localbridge.shared.design.ThemeMode
 import app.localbridge.shared.design.lobbyReveal
-import app.localbridge.shared.design.rememberPlatformIsDebugBuild
 import app.localbridge.shared.design.tokens.ThemeTokenImporter
 import app.localbridge.shared.feedback.FeedbackSettings
 import app.localbridge.shared.feedback.HapticCapability
@@ -276,10 +275,11 @@ fun SettingsScreen(
     defaultDeviceName: String = "This device",
     onUpdateProfile: (LocalProfile) -> Unit = {},
     onTriggerTestNotification: (String) -> Unit = {},
-    onLaunchOnboarding: () -> Unit = {}
+    onLaunchOnboarding: () -> Unit = {},
+    developerOptionsEnabled: Boolean = false,
+    onToggleDeveloperOptions: (Boolean) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
-    val isDebugBuild = rememberPlatformIsDebugBuild()
     var showProfileSheet by remember { mutableStateOf(false) }
 
     when (selectedCategory) {
@@ -456,22 +456,22 @@ fun SettingsScreen(
                     badge = if (allFilesMode) "All" else "SAF"
                 ),
                 HubTileSpec(
-                    id = "brand_studio",
-                    title = "Brand & assets",
-                    subtitle = "Logo, splash & color debugger",
-                    icon = PhosphorIcons.Bold.PaintBrush,
-                    accent = Color(0xFF25C7B2),
-                    badge = "Debug"
-                ),
-                HubTileSpec(
                     id = "about",
                     title = "About LoBBY",
                     subtitle = "Project, support, licenses & help",
                     icon = PhosphorIcons.Bold.Info,
                     accent = Color(0xFF64B5F6)
                 )
-            ) + if (isDebugBuild) {
+            ) + if (developerOptionsEnabled) {
                 listOf(
+                    HubTileSpec(
+                        id = "brand_studio",
+                        title = "Brand & assets",
+                        subtitle = "Logo, splash & color debugger",
+                        icon = PhosphorIcons.Bold.PaintBrush,
+                        accent = Color(0xFF25C7B2),
+                        badge = "Debug"
+                    ),
                     HubTileSpec(
                         id = "debug_ui_lab",
                         title = "UI Testing Lab",
@@ -752,15 +752,17 @@ fun SettingsScreen(
                     onSelectLauncherIcon = onSelectLauncherIcon
                 )
 
-                LobbySection(title = "Brand & asset debugger", accent = Color(0xFF25C7B2)) {
-                    LobbyGroupItem(index = 0, count = 1) {
-                        SettingsRow(
-                            title = "Open Brand & Asset Studio",
-                            subtitle = "Customize colors, dither engine, custom logo & fullscreen splash",
-                            icon = PhosphorIcons.Bold.PaintBrush,
-                            accent = Color(0xFF25C7B2),
-                            onClick = { onSelectCategory("brand_studio") }
-                        )
+                if (developerOptionsEnabled) {
+                    LobbySection(title = "Brand & asset debugger", accent = Color(0xFF25C7B2)) {
+                        LobbyGroupItem(index = 0, count = 1) {
+                            SettingsRow(
+                                title = "Open Brand & Asset Studio",
+                                subtitle = "Customize colors, dither engine, custom logo & fullscreen splash",
+                                icon = PhosphorIcons.Bold.PaintBrush,
+                                accent = Color(0xFF25C7B2),
+                                onClick = { onSelectCategory("brand_studio") }
+                            )
+                        }
                     }
                 }
             }
@@ -1738,6 +1740,23 @@ fun SettingsScreen(
                             icon = PhosphorIcons.Bold.Lightning,
                             accent = Color(0xFFFF6B6B),
                             onClick = { onSelectCategory("about_diagnostics") }
+                        )
+                    }
+                }
+
+                LobbySection(title = "Developer", accent = Color(0xFFFF9F43)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        SettingsToggle(
+                            title = "Developer options",
+                            subtitle = if (developerOptionsEnabled) {
+                                "Brand & assets and UI Testing Lab are visible in Settings."
+                            } else {
+                                "Reveal Brand & Asset Studio and UI Testing Lab in Settings."
+                            },
+                            checked = developerOptionsEnabled,
+                            onCheckedChange = onToggleDeveloperOptions,
+                            icon = PhosphorIcons.Bold.Code,
+                            accent = Color(0xFFFF9F43)
                         )
                     }
                 }

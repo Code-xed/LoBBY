@@ -198,6 +198,9 @@ class MainActivity : ComponentActivity() {
             var customLogoBitmap by remember {
                 mutableStateOf(loadCustomLogoBitmap())
             }
+            var developerOptionsEnabled by remember {
+                mutableStateOf(prefs.getBoolean("developer_options_enabled", false))
+            }
             var showSplashOverlay by remember {
                 mutableStateOf(brandConfig.showSplashOnLaunch && readSharedItems(intent).isEmpty())
             }
@@ -1634,6 +1637,11 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onLaunchOnboarding = {
                                     showFirstLaunchGuide = true
+                                },
+                                developerOptionsEnabled = developerOptionsEnabled,
+                                onToggleDeveloperOptions = { enabled ->
+                                    developerOptionsEnabled = enabled
+                                    prefs.edit().putBoolean("developer_options_enabled", enabled).apply()
                                 }
                             )
                         }

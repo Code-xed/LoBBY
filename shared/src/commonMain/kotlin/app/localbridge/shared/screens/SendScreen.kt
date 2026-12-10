@@ -65,6 +65,8 @@ fun SendScreen(
     onStartTransfer: (DiscoveredDevice) -> Unit,
     onCancelTransfer: () -> Unit,
     onOpenDeviceInBrowser: (DiscoveredDevice) -> Unit,
+    onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit,
+    onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit,
     onDecideTransfer: (String, Boolean) -> Unit = { _, _ -> },
     onOpenHistory: () -> Unit = {},
     transferAccentColor: Color? = null,

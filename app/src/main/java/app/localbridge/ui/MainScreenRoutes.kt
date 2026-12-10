@@ -318,6 +318,10 @@ internal fun MainScreenRoutes(
                                 transfer.transferStatus = "No browser available to open this device"
                             }
                         },
+                        onOpenHistoryEntry = { entry, share ->
+                            transfer.openHistoryEntry(entry, share) { transfer.transferStatus = it }
+                        },
+                        onDeleteHistoryEntry = { entry -> transfer.deleteHistoryEntry(entry) },
                         onDecideTransfer = { id, accept ->
                             discoveryStorage.status = transfer.decideTransfer(id, accept)
                         },

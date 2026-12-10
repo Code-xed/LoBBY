@@ -48,7 +48,7 @@ internal fun SettingsAboutPage(
 ) {
     SettingsCategoryPage(
         title = "About LoBBY",
-        subtitle = "Local-first file sharing by Code-xed · Apache License 2.0.",
+        subtitle = "Local file sharing · Apache License 2.0",
         eyebrow = "ABOUT",
         icon = PhosphorIcons.Bold.Info,
         accent = Color(0xFF64B5F6),
@@ -64,7 +64,7 @@ internal fun SettingsAboutPage(
             LobbyGroupItem(index = 0, count = 4) {
                 SettingsRow(
                     title = "Help & troubleshooting",
-                    subtitle = "FAQs, connecting phones, and browser fallback tips",
+                    subtitle = "FAQ & connection tips",
                     icon = PhosphorIcons.Bold.Question,
                     accent = Color(0xFF64B5F6),
                     onClick = { onSelectCategory("about_help") }
@@ -73,7 +73,7 @@ internal fun SettingsAboutPage(
             LobbyGroupItem(index = 1, count = 4) {
                 SettingsRow(
                     title = "Licenses & privacy",
-                    subtitle = "Privacy notice, copyright & Apache License 2.0",
+                    subtitle = "Privacy & Apache License 2.0",
                     icon = PhosphorIcons.Bold.ShieldCheck,
                     accent = Color(0xFF5B7CFA),
                     onClick = { onSelectCategory("about_licenses") }
@@ -82,7 +82,7 @@ internal fun SettingsAboutPage(
             LobbyGroupItem(index = 2, count = 4) {
                 SettingsRow(
                     title = "Open-source acknowledgements",
-                    subtitle = "Third-party libraries and licenses used in LoBBY",
+                    subtitle = "Libraries used in LoBBY",
                     icon = PhosphorIcons.Bold.BookOpen,
                     accent = Color(0xFF5B7CFA),
                     onClick = { onSelectCategory("about_acknowledgements") }
@@ -91,7 +91,7 @@ internal fun SettingsAboutPage(
             LobbyGroupItem(index = 3, count = 4) {
                 SettingsRow(
                     title = "Loopback test & reset",
-                    subtitle = "Local 127.0.0.1 transfer self-test and restore defaults",
+                    subtitle = "Self-test, cache & defaults",
                     icon = PhosphorIcons.Bold.Lightning,
                     accent = Color(0xFFFF6B6B),
                     onClick = { onSelectCategory("about_diagnostics") }
@@ -103,11 +103,7 @@ internal fun SettingsAboutPage(
             LobbyGroupItem(index = 0, count = 1) {
                 SettingsToggle(
                     title = "Developer options",
-                    subtitle = if (developerOptionsEnabled) {
-                        "Brand & assets and UI Testing Lab are visible in Settings."
-                    } else {
-                        "Reveal Brand & Asset Studio and UI Testing Lab in Settings."
-                    },
+                    subtitle = "Show Brand Studio & UI Testing Lab in Settings",
                     checked = developerOptionsEnabled,
                     onCheckedChange = onToggleDeveloperOptions,
                     icon = PhosphorIcons.Bold.Code,
@@ -122,12 +118,11 @@ internal fun SettingsAboutPage(
 internal fun SettingsAboutHelpPage(onBack: () -> Unit) {
     SettingsCategoryPage(
         title = "Help & troubleshooting",
-        subtitle = "Frequently asked questions and connection tips.",
+        subtitle = "FAQ & connection tips",
         eyebrow = "HELP",
         icon = PhosphorIcons.Bold.Question,
         accent = Color(0xFF64B5F6),
-        onBack = onBack,
-        footerTip = "Internet access is not required for local Wi-Fi or hotspot transfers."
+        onBack = onBack
     ) {
         HelpFaqSections()
     }
@@ -140,7 +135,7 @@ internal fun SettingsAboutLicensesPage(
 ) {
     SettingsCategoryPage(
         title = "Licenses & privacy",
-        subtitle = "Privacy notice, copyright, and Apache License 2.0.",
+        subtitle = "",
         eyebrow = "LEGAL",
         icon = PhosphorIcons.Bold.Lock,
         accent = Color(0xFF5B7CFA),
@@ -156,8 +151,8 @@ internal fun SettingsAboutAcknowledgementsPage(
     onBack: () -> Unit
 ) {
     SettingsCategoryPage(
-        title = "Open-source acknowledgements",
-        subtitle = "Libraries and third-party notices used inside LoBBY.",
+        title = "Acknowledgements",
+        subtitle = "",
         eyebrow = "CREDITS",
         icon = PhosphorIcons.Bold.BookOpen,
         accent = Color(0xFF5B7CFA),
@@ -185,7 +180,7 @@ internal fun SettingsAboutDiagnosticsPage(
 
     SettingsCategoryPage(
         title = "Loopback & reset",
-        subtitle = "Local 127.0.0.1 transfer self-test and settings reset.",
+        subtitle = "",
         eyebrow = "DIAGNOSTICS",
         icon = PhosphorIcons.Bold.Lightning,
         accent = Color(0xFF64B5F6),
@@ -199,11 +194,11 @@ internal fun SettingsAboutDiagnosticsPage(
             onCopyLoopbackLogs = onCopyLoopbackLogs
         )
 
-        LobbySection(title = "Debug & file selector cache", accent = Color(0xFF25C7B2)) {
+        LobbySection(title = "File selector cache", accent = Color(0xFF25C7B2)) {
             LobbyGroupItem(index = 0, count = 1) {
                 SettingsToggle(
-                    title = "Persist file index & scroll state",
-                    subtitle = "Caches folder listings, thumbnails (~5 MB LRU max), and scroll positions. Turn off to free caches immediately.",
+                    title = "Cache folder index & scroll state",
+                    subtitle = "Save folder listings and thumbnails (up to ~5 MB)",
                     icon = PhosphorIcons.Bold.FolderOpen,
                     accent = Color(0xFF25C7B2),
                     checked = fileSelectorPersistenceEnabled,
@@ -215,8 +210,8 @@ internal fun SettingsAboutDiagnosticsPage(
         LobbySection(title = "Reset settings", accent = Color(0xFFFF6B6B)) {
             LobbyGroupItem(index = 0, count = 1) {
                 SettingsRow(
-                    title = "Reset appearance, sound and haptic settings",
-                    subtitle = "Restores theme, sound, haptic, and motion defaults (keeps Circuit Flash, trust & storage).",
+                    title = "Reset appearance, sound & haptics",
+                    subtitle = "Keeps paired devices, tuning, and folders",
                     icon = PhosphorIcons.Bold.Gear,
                     accent = Color(0xFFFF6B6B),
                     onClick = { confirmResetDialog = true }
@@ -229,7 +224,7 @@ internal fun SettingsAboutDiagnosticsPage(
         LobbyDialog(
             onDismissRequest = { confirmResetDialog = false },
             title = { Text("Reset appearance & feedback?") },
-            text = { Text("Resets theme, progress style, sounds, haptics, and motion toggles to defaults. Your Circuit Flash customizer, paired devices, transfer tuning, and folders will be kept.") },
+            text = { Text("Resets theme, progress style, sounds, haptics, and motion to defaults. Paired devices and folders stay intact.") },
             confirmButton = {
                 Button(onClick = {
                     feedback.playHaptic(HapticEvent.WARNING, preview = true)

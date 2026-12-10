@@ -124,7 +124,7 @@ fun FirstLaunchGuideOverlay(
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ) {
                     Text(
-                        text = "LoBBY Guide · ${pagerState.currentPage + 1}/4",
+                        text = "${pagerState.currentPage + 1} / 4",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -203,7 +203,7 @@ fun FirstLaunchGuideOverlay(
                     text = when {
                         !isLast -> "Next"
                         allGranted -> "Get Started"
-                        else -> "Skip for now & Start"
+                        else -> "Continue"
                     },
                     compact = true,
                     modifier = Modifier.weight(1f),
@@ -296,7 +296,7 @@ private fun WelcomeSlide() {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Share files, photos, APKs, and entire folders at full local Wi-Fi speed — no internet, no cloud, and no size limits.",
+            text = "Fast local Wi-Fi sharing. No internet, accounts, or size limits.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -340,7 +340,7 @@ private fun QuickStartSlide() {
         }
 
         Text(
-            text = "Quick Start in 3 Steps",
+            text = "Quick start",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
@@ -349,24 +349,24 @@ private fun QuickStartSlide() {
 
         QuickStartStepRow(
             step = "1",
-            title = "Turn on Radar",
-            subtitle = "Tap Power on Home so nearby LoBBY devices can discover you.",
+            title = "Turn on LoBBY",
+            subtitle = "Make this device visible on your local network.",
             icon = PhosphorIcons.Bold.Broadcast,
             accent = primary
         )
         Spacer(Modifier.height(8.dp))
         QuickStartStepRow(
             step = "2",
-            title = "Pick Files or Folders",
-            subtitle = "Use the unified picker with thumbnails, sort, grid view, and SAF folders.",
+            title = "Pick files",
+            subtitle = "Select individual files or whole folders to send.",
             icon = PhosphorIcons.Bold.FolderOpen,
             accent = secondary
         )
         Spacer(Modifier.height(8.dp))
         QuickStartStepRow(
             step = "3",
-            title = "Send or Share via QR",
-            subtitle = "Tap a nearby peer to send natively, or turn on Browser & QR for any phone/PC.",
+            title = "Send",
+            subtitle = "Tap a nearby device, or share via Browser & QR.",
             icon = PhosphorIcons.Bold.QrCode,
             accent = tertiary
         )
@@ -465,14 +465,14 @@ private fun SecuritySpeedSlide() {
 
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Private & Blazing Fast",
+            text = "Private & fast",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Native transfers use signed 6-digit pairing, AES-GCM encrypted parallel chunks, and optional 5 GHz Wi-Fi Direct when no router is nearby.",
+            text = "6-digit device verification, AES-GCM encrypted chunks, and optional 5 GHz Wi-Fi Direct.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -499,14 +499,14 @@ private fun PermissionsSlide(permissions: List<GuidePermissionItem>) {
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Permissions (All Optional)",
+            text = "Permissions",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Grant what you need now or skip any permission and enable it later in Settings.",
+            text = "Optional — you can also grant these later in Settings.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center

@@ -194,7 +194,7 @@ fun HomeScreen(
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(request.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Verification code: ${request.code} · Compare this code with the sender before accepting.",
+                            "Code ${request.code} · Match on sender before accepting",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
@@ -346,9 +346,9 @@ fun HomeScreen(
     if (linkNegotiation?.isSuboptimalOn24Ghz == true) {
         SettingsInfoCard(
             title = "Faster ${linkNegotiation.mutualLabel} link available",
-            body = "Both devices support ${linkNegotiation.mutualLabel}, but the active link is 2.4 GHz" +
+            body = "Connected on 2.4 GHz" +
                 (if (linkNegotiation.linkSpeedMbps > 0) " (${linkNegotiation.linkSpeedMbps} Mbps)" else "") +
-                ". Switch Hotspot to 5 GHz for faster transfers, then revert when finished.",
+                ". Switch Hotspot to 5 GHz for faster transfers.",
             icon = PhosphorIcons.Bold.WifiHigh,
             accent = Color(0xFFFFB74D),
             actionLabel = "Hotspot",
@@ -453,9 +453,9 @@ fun HomeScreen(
                         Text("WebDAV & Browser access", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
                             when {
-                                !webdavEnabled -> "Off · Tap to share via browser or WebDAV"
+                                !webdavEnabled -> "Off"
                                 url != null -> url
-                                else -> "Turn on LoBBY above for local browser link"
+                                else -> "Turn on LoBBY to start browser sharing"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -480,7 +480,7 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text("Having problems transferring? Use WebDAV mode instead", fontSize = 12.sp)
+                            Text("Transfer issues? Open WebDAV mode", fontSize = 12.sp)
                             Icon(
                                 imageVector = PhosphorIcons.Bold.ArrowRight,
                                 contentDescription = null,
@@ -520,7 +520,7 @@ fun HomeScreen(
                         }
                     } else {
                         Text(
-                            "Turn on LoBBY above to generate a local HTTP address and QR code.",
+                            "Turn on LoBBY to start browser sharing.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp
                         )
@@ -535,12 +535,12 @@ fun HomeScreen(
             val closeSheet = LocalSheetClose.current
             SheetHeader(
                 title = "Nearby devices",
-                subtitle = if (nearbyDevices.isEmpty()) "Waiting for devices on the same network" else "${nearbyDevices.size} device(s) discovered",
+                subtitle = if (nearbyDevices.isEmpty()) "None found" else "${nearbyDevices.size} found",
                 icon = PhosphorIcons.Bold.Users
             )
             if (nearbyDevices.isEmpty()) {
                 Text(
-                    "Turn on LoBBY on another device connected to the same Wi-Fi or hotspot.",
+                    "Turn on LoBBY on another device on the same Wi-Fi or hotspot.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )

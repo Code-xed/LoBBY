@@ -163,7 +163,7 @@ fun UiTestingSandboxPage(
 
     SettingsCategoryPage(
         title = "UI Testing Lab",
-        subtitle = "Debug-only simulator for outgoing/incoming progress bars, sheets, badges & feedback.",
+        subtitle = "Simulate transfers, sheets & feedback",
         eyebrow = "DEBUG SANDBOX",
         icon = PhosphorIcons.Bold.Flask,
         accent = Color(0xFFFF9F43),

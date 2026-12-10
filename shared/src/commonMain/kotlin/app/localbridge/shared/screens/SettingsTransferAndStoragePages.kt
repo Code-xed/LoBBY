@@ -88,7 +88,7 @@ internal fun SettingsPerformancePage(
 ) {
     SettingsCategoryPage(
         title = "Transfer performance",
-        subtitle = "Speed profiles, parallel worker limits, and live pair throughput benchmarking.",
+        subtitle = "",
         eyebrow = "ENGINE",
         icon = PhosphorIcons.Bold.Gauge,
         accent = Color(0xFF78909C),
@@ -96,11 +96,6 @@ internal fun SettingsPerformancePage(
     ) {
         LobbySection(title = "Speed profile", accent = Color(0xFF78909C)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Choose a speed profile or customize parallel file & chunk connections. No artificial bandwidth cap.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
-                )
                 PerformanceProfileSelector(selectedProfile = performanceProfile, onSelectProfile = onSelectProfile)
             }
         }
@@ -164,15 +159,15 @@ internal fun SettingsPerformancePage(
             LobbyGroupItem(index = 0, count = 2) {
                 SettingsToggle(
                     title = "Adaptive optimization",
-                    subtitle = "Dynamically adjust worker concurrency during transfers.",
+                    subtitle = "Adjust worker concurrency automatically",
                     checked = performanceTuning.adaptive,
                     onCheckedChange = onToggleAdaptive
                 )
             }
             LobbyGroupItem(index = 1, count = 2) {
                 SettingsToggle(
-                    title = "Use saved pair benchmark profiles",
-                    subtitle = "Reuse optimal connection counts measured for each paired device.",
+                    title = "Use saved benchmark profiles",
+                    subtitle = "Reuse measured settings per paired device",
                     checked = performanceTuning.automaticBenchmark,
                     onCheckedChange = onToggleAutoBenchmark
                 )
@@ -184,7 +179,7 @@ internal fun SettingsPerformancePage(
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingsSelectable(
                     title = "This device (Loopback)",
-                    subtitle = "127.0.0.1 · Local storage & crypto pipeline",
+                    subtitle = "127.0.0.1 · Local self-test",
                     selected = benchmarkLoopback,
                     onClick = onSelectBenchmarkLoopback
                 )
@@ -293,7 +288,7 @@ internal fun SettingsTrustPage(
 ) {
     SettingsCategoryPage(
         title = "Receiving & device trust",
-        subtitle = "Control incoming confirmation prompts and manage paired devices.",
+        subtitle = "",
         eyebrow = "SECURITY",
         icon = PhosphorIcons.Bold.ShieldCheck,
         accent = Color(0xFF5B7CFA),
@@ -303,15 +298,15 @@ internal fun SettingsTrustPage(
             LobbyGroupItem(index = 0, count = 2) {
                 SettingsToggle(
                     title = "Receive without confirmation",
-                    subtitle = "Automatically accept transfers from any device on your local network.",
+                    subtitle = "Auto-accept from anyone on your network",
                     checked = receiveWithoutConfirmation,
                     onCheckedChange = onToggleReceiveWithoutConfirmation
                 )
             }
             LobbyGroupItem(index = 1, count = 2) {
                 SettingsToggle(
-                    title = "Automatically accept trusted devices",
-                    subtitle = "Skip confirmation prompts only for explicitly paired devices.",
+                    title = "Auto-accept trusted devices",
+                    subtitle = "Skip prompts for paired devices",
                     checked = autoAcceptTrusted,
                     onCheckedChange = onToggleAutoAcceptTrusted
                 )
@@ -320,7 +315,7 @@ internal fun SettingsTrustPage(
         if (receiveWithoutConfirmation) {
             SettingsInfoCard(
                 title = "Open network warning",
-                body = "Anyone on your local network may send files automatically while this is enabled.",
+                body = "Anyone on your network can send you files without asking.",
                 icon = PhosphorIcons.Bold.Lock,
                 accent = Color(0xFFFFB74D)
             )
@@ -389,19 +384,19 @@ internal fun SettingsStoragePage(
 ) {
     SettingsCategoryPage(
         title = "Storage & WebDAV UI",
-        subtitle = "Shared folder mode, HTTP share path, bundled WebDAV UI selector, and pluggable website.",
+        subtitle = "",
         eyebrow = "STORAGE",
         icon = PhosphorIcons.Bold.HardDrives,
         accent = Color(0xFF7C8CFF),
         onBack = onBack,
-        footerTip = "Stop sharing before changing storage or server settings."
+        footerTip = "Turn off sharing to change folder settings."
     ) {
         LobbySection(title = "Shared folder", accent = Color(0xFF7C8CFF)) {
             val folderCount = if (allFilesMode && allFilesGranted) 4 else 3
             LobbyGroupItem(index = 0, count = folderCount) {
                 SettingsToggle(
                     title = "All Files Access (Android 11+)",
-                    subtitle = "Direct folder access without SAF picker limits.",
+                    subtitle = "Direct folder access without SAF",
                     checked = allFilesMode,
                     enabled = allFilesSupported && !running,
                     onCheckedChange = onToggleAllFilesMode
@@ -421,7 +416,7 @@ internal fun SettingsStoragePage(
                     LobbyGroupItem(index = 2, count = folderCount) {
                         SettingsRow(
                             title = "Change shared folder",
-                            subtitle = "Select which directory is served and receives files.",
+                            subtitle = "Pick where received files are saved",
                             icon = PhosphorIcons.Bold.FolderOpen,
                             accent = Color(0xFF7C8CFF),
                             onClick = if (!running) onBrowseAllFilesFolder else null
@@ -474,7 +469,7 @@ internal fun SettingsStoragePage(
             LobbyGroupItem(index = 1, count = 3) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Select which bundled WebDAV web interface is served to browsers.",
+                        "Browser theme",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -488,14 +483,14 @@ internal fun SettingsStoragePage(
                             )
                         }
                     } else {
-                        Text("No bundled interfaces found in interfaces.json; using fallback.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        Text("No themes found; using default", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
             }
             LobbyGroupItem(index = 2, count = 3) {
                 SettingsRow(
-                    title = "Preview WebDAV UI in WebView",
-                    subtitle = "Test the active browser interface directly inside LoBBY.",
+                    title = "Preview in WebView",
+                    subtitle = "Open the active browser UI in-app",
                     icon = PhosphorIcons.Bold.Globe,
                     accent = Color(0xFF7C8CFF),
                     onClick = onOpenWebviewPreview
@@ -507,7 +502,7 @@ internal fun SettingsStoragePage(
             LobbyGroupItem(index = 0, count = 1) {
                 SettingsToggle(
                     title = "WebDAV browser mode",
-                    subtitle = "Disabled by default to prevent accidental browser file serving when LoBBY is turned on.",
+                    subtitle = "Serve files over unencrypted local HTTP",
                     checked = webdavEnabled,
                     onCheckedChange = onToggleWebdav
                 )
@@ -559,7 +554,7 @@ internal fun SettingsDiscoveryPage(
 ) {
     SettingsCategoryPage(
         title = "Discovery",
-        subtitle = "Nearby mDNS visibility, platform identity, and touch-to-share.",
+        subtitle = "",
         eyebrow = "NETWORK",
         icon = PhosphorIcons.Bold.Broadcast,
         accent = Color(0xFF26A69A),
@@ -581,7 +576,7 @@ internal fun SettingsDiscoveryPage(
             LobbyGroupItem(index = 0, count = if (touchToShareAvailable) 3 else 2) {
                 SettingsToggle(
                     title = "Visible to nearby devices",
-                    subtitle = "Mirrors the active LoBBY discovery and receiving server state.",
+                    subtitle = "Advertise this device on your local network",
                     checked = running,
                     onCheckedChange = { onToggleServer() }
                 )
@@ -590,7 +585,7 @@ internal fun SettingsDiscoveryPage(
                 LobbyGroupItem(index = 1, count = 3) {
                     SettingsToggle(
                         title = "Touch to share",
-                        subtitle = "Allow proximity initiation when holding two LoBBY devices close.",
+                        subtitle = "Hold two LoBBY devices together to start",
                         checked = touchToShareEnabled,
                         onCheckedChange = onToggleTouchToShare
                     )
@@ -599,17 +594,17 @@ internal fun SettingsDiscoveryPage(
             LobbyGroupItem(index = if (touchToShareAvailable) 2 else 1, count = if (touchToShareAvailable) 3 else 2) {
                 SettingsRow(
                     title = "Platform label",
-                    subtitle = "Advertised to nearby devices as Android",
+                    subtitle = "Advertised as Android",
                     icon = PhosphorIcons.Bold.Users,
                     accent = Color(0xFF26A69A)
                 )
             }
         }
-        LobbySection(title = "Wi-Fi capability probe", accent = Color(0xFF26A69A)) {
+        LobbySection(title = "Wi-Fi speed tips", accent = Color(0xFF26A69A)) {
             LobbyGroupItem(index = 0, count = 3) {
                 SettingsToggle(
-                    title = "Probe & advise optimal Wi-Fi band",
-                    subtitle = "Share max Wi-Fi band/standard over mDNS and alert when a faster 5 GHz / Wi-Fi 6 link is available.",
+                    title = "Advise faster Wi-Fi band",
+                    subtitle = "Suggest 5 GHz or Wi-Fi 6 when available",
                     checked = autoAdaptWifiLink,
                     onCheckedChange = onToggleAutoAdaptWifiLink
                 )
@@ -624,8 +619,8 @@ internal fun SettingsDiscoveryPage(
             }
             LobbyGroupItem(index = 2, count = 3) {
                 SettingsRow(
-                    title = "Hotspot & tethering settings",
-                    subtitle = "Android restricts third-party apps from changing hotspot band automatically; tap to switch 2.4 / 5 GHz.",
+                    title = "Hotspot settings",
+                    subtitle = "Switch between 2.4 GHz and 5 GHz",
                     icon = PhosphorIcons.Bold.Sliders,
                     accent = Color(0xFF26A69A),
                     onClick = onOpenHotspotSettings

@@ -125,7 +125,7 @@ internal fun SendQueuedFilesSection(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            "Select mixed files & folders together — or share straight to LoBBY from any app.",
+                            "Mix files and folders, or share straight from another app",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -563,9 +563,9 @@ internal fun SendTargetAndActionsSection(
                     LobbyGroupItem(index = 0, count = 1) {
                         Text(
                             if (running) {
-                                "Looking for nearby devices… Make sure LoBBY is turned on on their phone too."
+                                "Looking for nearby devices…"
                             } else {
-                                "LoBBY is turned off. Turn it on above to find nearby devices."
+                                "Turn on LoBBY to find nearby devices."
                             },
                             modifier = Modifier.padding(16.dp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -680,7 +680,7 @@ internal fun SendTargetAndActionsSection(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Having problems transferring? Use WebDAV mode instead", fontSize = 12.sp)
+                Text("Transfer issues? Open WebDAV mode", fontSize = 12.sp)
             }
 
             selectedDevice?.let { target ->
@@ -716,14 +716,13 @@ internal fun SendHistorySection(
     val feedback = LocalFeedback.current
     Box(Modifier.lobbyReveal(3, key = "sendHistory")) {
         SettingsAccordion(
-            title = "Received & transfer history",
-            subtitle = if (historyEntries.isEmpty()) "No transfers yet" else "${historyEntries.size} transfer(s) · Tap to view, open, share or delete",
+            title = "Transfer history",
+            subtitle = if (historyEntries.isEmpty()) "No transfers yet" else "${historyEntries.size} item(s)",
             expanded = historyExpandedInSend,
             onToggle = onToggleHistory
         ) {
             if (historyEntries.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Completed files are saved in your shared folder.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { feedback.playHaptic(HapticEvent.WARNING); onClearHistory() }) {
                         Icon(PhosphorIcons.Bold.Trash, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
@@ -784,7 +783,7 @@ internal fun SendHistorySection(
                     }
                 }
             } else {
-                Text("No transfers yet. Accepted and completed transfers will appear here.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                Text("No transfers yet", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             }
         }
     }

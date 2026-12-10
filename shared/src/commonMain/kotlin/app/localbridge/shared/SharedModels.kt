@@ -71,20 +71,20 @@ data class PairBenchmark(
 )
 
 enum class ProgressBarStyle(val title: String, val subtitle: String) {
-    WORMY_LINE("Wormy line", "Expressive animated wave"),
-    SMOOTH_PILL("Smooth pill", "Rounded solid capsule"),
-    SEGMENTED("Segmented", "Crisp stepped blocks"),
-    PULSE_TRACK("Pulse glow", "Track with active beacon")
+    WORMY_LINE("Wormy line", "Animated wave"),
+    SMOOTH_PILL("Smooth pill", "Solid bar"),
+    SEGMENTED("Segmented", "Stepped blocks"),
+    PULSE_TRACK("Pulse glow", "Pulsing track")
 }
 
 enum class RadarStyle(val title: String, val subtitle: String) {
-    POND_RADAR("Pond Radar", "Expanding concentric water ripples"),
-    CIRCUIT_FLASH("Circuit Flash", "Dot-matrix field with tracking boxes, rays & coordinates")
+    POND_RADAR("Pond Radar", "Concentric ripples"),
+    CIRCUIT_FLASH("Circuit Flash", "Dot-matrix field")
 }
 
 enum class DiscoveryTransportMode(val title: String, val subtitle: String) {
-    LAN_MDNS("Local Wi-Fi / Hotspot", "Discover devices over mDNS on the same network"),
-    WIFI_DIRECT("Wi-Fi Direct (5 GHz)", "Direct 5 GHz P2P group without a router")
+    LAN_MDNS("Local Wi-Fi / Hotspot", "Discover devices on the same network"),
+    WIFI_DIRECT("Wi-Fi Direct (5 GHz)", "Direct 5 GHz peer-to-peer without a router")
 }
 
 data class WebdavInterfaceInfo(

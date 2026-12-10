@@ -39,7 +39,7 @@ internal fun SettingsSoundsPage(
     val feedback = LocalFeedback.current
     SettingsCategoryPage(
         title = "Sounds",
-        subtitle = "Master volume, sample previews, and per-event audio cues.",
+        subtitle = "",
         eyebrow = "AUDIO",
         icon = PhosphorIcons.Bold.SpeakerHigh,
         accent = Color(0xFF4CD4A9),
@@ -48,7 +48,7 @@ internal fun SettingsSoundsPage(
         if (feedback.isSystemSoundMuted) {
             SettingsInfoCard(
                 title = "System sound is muted",
-                body = "Sounds follow your phone's system sound settings.",
+                body = "Sounds follow your device audio settings.",
                 icon = PhosphorIcons.Bold.SpeakerHigh,
                 accent = Color(0xFFFFB74D)
             )
@@ -57,7 +57,7 @@ internal fun SettingsSoundsPage(
             LobbyGroupItem(index = 0, count = 2) {
                 SettingsToggle(
                     title = "Sound effects",
-                    subtitle = "Play subtle audio cues for discovery, droplet impact, and completion.",
+                    subtitle = "Audio cues for discovery and transfers",
                     checked = feedbackSettings.soundEnabled,
                     onCheckedChange = { enabled ->
                         onUpdateFeedbackSettings(feedbackSettings.copy(soundEnabled = enabled))
@@ -125,7 +125,7 @@ internal fun SettingsHapticsPage(
     val capability = feedback.hapticCapability
     SettingsCategoryPage(
         title = "Haptics",
-        subtitle = "Explicit-amplitude vibration waveforms and category controls.",
+        subtitle = "",
         eyebrow = "TACTILE",
         icon = PhosphorIcons.Bold.Vibrate,
         accent = Color(0xFFFFB74D),
@@ -143,7 +143,7 @@ internal fun SettingsHapticsPage(
                 LobbyGroupItem(index = 0, count = 1) {
                     SettingsToggle(
                         title = "Haptic feedback",
-                        subtitle = "Tactile waveforms for selections, droplet impact, and completion.",
+                        subtitle = "Vibrate on selections and completed transfers",
                         checked = feedbackSettings.hapticEnabled,
                         onCheckedChange = { enabled ->
                             onUpdateFeedbackSettings(feedbackSettings.copy(hapticEnabled = enabled))
@@ -211,7 +211,7 @@ internal fun SettingsMotionPage(
     val fullEnabled = animationMode == AnimationMode.FULL
     SettingsCategoryPage(
         title = "Motion",
-        subtitle = "Spring physics level and optional visual effects.",
+        subtitle = "",
         eyebrow = "ANIMATIONS",
         icon = PhosphorIcons.Bold.Sparkle,
         accent = Color(0xFF9C7CF4),
@@ -234,23 +234,23 @@ internal fun SettingsMotionPage(
             LobbyGroupItem(index = 0, count = 3, modifier = optMod) {
                 SettingsToggle(
                     title = "Ambient ripples",
-                    subtitle = "Expanding discovery rings on Home radar.",
+                    subtitle = "Expanding rings on Home radar",
                     checked = motionOptions.fxAmbient,
                     onCheckedChange = { if (fullEnabled) onUpdateMotionOptions(motionOptions.copy(fxAmbient = it)) }
                 )
             }
             LobbyGroupItem(index = 1, count = 3, modifier = optMod) {
                 SettingsToggle(
-                    title = "Full droplet animation",
-                    subtitle = "Play the travel arc and surface impact ripples on send.",
+                    title = "Send droplet effect",
+                    subtitle = "Launch arc and impact ripples on send",
                     checked = motionOptions.fxDroplet,
                     onCheckedChange = { if (fullEnabled) onUpdateMotionOptions(motionOptions.copy(fxDroplet = it)) }
                 )
             }
             LobbyGroupItem(index = 2, count = 3, modifier = optMod) {
                 SettingsToggle(
-                    title = "Theme change reveal",
-                    subtitle = "Circular reveal sweep when switching Light/Dark theme.",
+                    title = "Theme reveal sweep",
+                    subtitle = "Circular reveal when switching Light/Dark",
                     checked = motionOptions.fxThemeReveal,
                     onCheckedChange = { if (fullEnabled) onUpdateMotionOptions(motionOptions.copy(fxThemeReveal = it)) }
                 )

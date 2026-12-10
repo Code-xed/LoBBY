@@ -106,7 +106,6 @@ fun SendScreen(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text("Transfers", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-        Text("Pick your files and choose someone nearby to send them to.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
     }
 
     AnimatedVisibility(visible = !running) {
@@ -140,7 +139,7 @@ fun SendScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        "Turn it on to find nearby phones and start sending.",
+                        "Turn on to find nearby devices and send files.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                     )

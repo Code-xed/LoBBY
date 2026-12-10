@@ -36,7 +36,7 @@ object LobbyBuiltInThemes {
     val Material3 = LobbyThemeDefinition(
         id = ID_MATERIAL_3,
         name = "Material 3",
-        subtitle = "Warm stone light & pure AMOLED dark with lavender tonal accents",
+        subtitle = "Warm stone light & AMOLED dark",
         family = LobbyDesignFamily.MATERIAL_3,
         lightColors = LobbyColorTokens(
             background = Color(0xFFEFEEE9),
@@ -189,7 +189,7 @@ object LobbyBuiltInThemes {
     val AppleGlass = LobbyThemeDefinition(
         id = ID_APPLE_GLASS,
         name = "Apple Liquid Glass",
-        subtitle = "Translucent frosted glass, specular edges, squircle corners & fluid motion",
+        subtitle = "Frosted translucent glass & squircle corners",
         family = LobbyDesignFamily.APPLE_GLASS,
         lightColors = LobbyColorTokens(
             background = Color(0xFFF2F2F7),
@@ -330,7 +330,7 @@ object LobbyBuiltInThemes {
     val FluentUi = LobbyThemeDefinition(
         id = ID_FLUENT_UI,
         name = "Fluent UI",
-        subtitle = "Mica layers, crisp 6 dp corners, hairline strokes & snappy motion",
+        subtitle = "Mica surfaces, 6 dp corners & crisp strokes",
         family = LobbyDesignFamily.FLUENT_UI,
         lightColors = LobbyColorTokens(
             background = Color(0xFFF3F3F3),

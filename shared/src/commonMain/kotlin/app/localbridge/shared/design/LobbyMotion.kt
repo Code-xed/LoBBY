@@ -17,9 +17,9 @@ import androidx.compose.ui.unit.Dp
 
 /** User-selectable animation level across all LoBBY surfaces. */
 enum class AnimationMode(val title: String, val subtitle: String) {
-    FULL("Full", "Expressive springs, radar rings, and droplet physics"),
-    REDUCED("Reduced", "Gentle fades without scale, travel, or ambient loops"),
-    OFF("Off", "Instant transitions with no motion")
+    FULL("Full", "All springs, radar rings & effects"),
+    REDUCED("Reduced", "Fades only"),
+    OFF("Off", "No animations")
 }
 
 data class MotionOptions(

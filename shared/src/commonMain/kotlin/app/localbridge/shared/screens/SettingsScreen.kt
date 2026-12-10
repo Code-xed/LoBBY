@@ -478,7 +478,6 @@ private fun SettingsHubContent(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text("Settings", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-        Text("Quick controls, theme, transfer engine, trust, and storage.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
     }
 
     LobbyGroupItem(
@@ -591,11 +590,11 @@ private fun SettingsHubContent(
         HubTileSpec("discovery", "Discovery", if (running) "Visible nearby" else "Hidden", PhosphorIcons.Bold.Broadcast, Color(0xFF26A69A), badge = if (running) "Live" else "Off"),
         HubTileSpec("performance", "Transfers", "${performanceProfile.title} · ${performanceTuning.maxConnections} conn", PhosphorIcons.Bold.Gauge, Color(0xFF78909C)),
         HubTileSpec("storage", "Storage", "${if (allFilesMode) "All Files" else "SAF"} · $sharePath", PhosphorIcons.Bold.HardDrives, Color(0xFF7C8CFF), badge = if (allFilesMode) "All" else "SAF"),
-        HubTileSpec("about", "About LoBBY", "Project, support, licenses & help", PhosphorIcons.Bold.Info, Color(0xFF64B5F6))
+        HubTileSpec("about", "About LoBBY", "Help, legal & info", PhosphorIcons.Bold.Info, Color(0xFF64B5F6))
     ) + if (developerOptionsEnabled) {
         listOf(
-            HubTileSpec("brand_studio", "Brand & assets", "Logo, splash & color debugger", PhosphorIcons.Bold.PaintBrush, Color(0xFF25C7B2), badge = "Debug"),
-            HubTileSpec("debug_ui_lab", "UI Testing Lab", "Simulate Rx/Tx progress bars, sheets & badges", PhosphorIcons.Bold.Flask, Color(0xFFFF9F43), badge = "DEBUG")
+            HubTileSpec("brand_studio", "Brand & assets", "Logo, splash & colors", PhosphorIcons.Bold.PaintBrush, Color(0xFF25C7B2), badge = "Debug"),
+            HubTileSpec("debug_ui_lab", "UI Testing Lab", "Simulate Rx/Tx & UI states", PhosphorIcons.Bold.Flask, Color(0xFFFF9F43), badge = "DEBUG")
         )
     } else {
         emptyList()

@@ -129,12 +129,11 @@ internal fun SettingsAppearancePage(
 
     SettingsCategoryPage(
         title = "Appearance",
-        subtitle = "Design system themes, W3C / TailwindThemeMaker imports, radar style & progress bar.",
+        subtitle = "Themes, radar & progress bar",
         eyebrow = "VISUALS",
         icon = PhosphorIcons.Bold.Palette,
         accent = Color(0xFF5B7CFA),
-        onBack = onBack,
-        footerTip = "Themes control shapes, borders, surfaces, typography, motion, and component behavior across every screen."
+        onBack = onBack
     ) {
         LobbySection(title = "Theme & design system", accent = Color(0xFF5B7CFA)) {
             LobbyGroupItem(index = 0, count = 3) {
@@ -252,11 +251,7 @@ internal fun SettingsAppearancePage(
             LobbyGroupItem(index = 1, count = radarGroupCount) {
                 SettingsToggle(
                     title = "Match UI accents to radar",
-                    subtitle = if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
-                        "Apply the configured radar palette across Home, Transfers, Settings & the floating pill."
-                    } else {
-                        "Sync buttons, Transfers, Settings & the floating pill with the active radar palette."
-                    },
+                    subtitle = "Tint controls and cards using the active radar palette",
                     checked = matchRadarAccent,
                     onCheckedChange = onToggleMatchRadarAccent
                 )
@@ -479,12 +474,11 @@ internal fun SettingsBrandStudioPage(
 ) {
     SettingsCategoryPage(
         title = "Brand & asset studio",
-        subtitle = "Switch custom logos & home screen icons, inspect animations, and tune every brand color live.",
+        subtitle = "Logos, icons, splash & brand colors",
         eyebrow = "DEBUGGER",
         icon = PhosphorIcons.Bold.Aperture,
         accent = Color(0xFF25C7B2),
-        onBack = onBack,
-        footerTip = "Changes apply immediately to the launch splash, About showcase, and header emblem."
+        onBack = onBack
     ) {
         LobbyBrandStudioContent(
             config = brandConfig,
@@ -516,7 +510,7 @@ internal fun SettingsProfileSheet(
         SheetHeader(
             title = "My Profile",
             icon = PhosphorIcons.Bold.User,
-            subtitle = "Shown on your radar and to nearby devices when sharing."
+            subtitle = "Shown to nearby devices"
         )
         Row(
             modifier = Modifier.fillMaxWidth(),

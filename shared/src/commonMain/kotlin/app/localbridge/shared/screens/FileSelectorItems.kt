@@ -469,9 +469,9 @@ internal fun SelectorEmptyOrPermissionState(
         )
         Text(
             text = when {
-                hasSearchQuery -> "Try another keyword or clear your search filter."
-                !hasStorageAccess -> "Grant All Files Access to browse device folders directly, or tap Add Folder / System picker below."
-                else -> "Open another folder or use Add Folder to pick any directory."
+                hasSearchQuery -> "Try another search term"
+                !hasStorageAccess -> "Allow storage access to browse folders, or pick below."
+                else -> "Open another folder or pick a folder below"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

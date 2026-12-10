@@ -155,7 +155,7 @@ fun HistoryScreen(
             item {
                 LobbyEmptyState(
                     title = "No transfers yet",
-                    body = "Completed received and sent transfers will appear here."
+                    body = "Sent and received transfers appear here."
                 )
             }
         } else {

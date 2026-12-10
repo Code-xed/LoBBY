@@ -187,7 +187,7 @@ internal fun MainOverlays(
                             letterSpacing = 5.sp
                         )
                         Text(
-                            "The receiving device must show exactly the same six-digit code. Accept on that device only after comparing the codes.",
+                            "Confirm both devices show the same 6-digit code before accepting.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
@@ -360,7 +360,7 @@ internal fun MainOverlays(
                 }
                 Text(currentUrl, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, fontSize = 13.sp)
                 Text(
-                    "Connect the other device to the same Wi-Fi or manually created hotspot first. This QR opens the browser fallback, not a Wi-Fi join QR.",
+                    "Join the same Wi-Fi or hotspot first. Opens the browser UI.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     fontSize = 12.sp
@@ -397,8 +397,8 @@ internal fun MainOverlays(
             title = { Text("Exit LoBBY?") },
             text = {
                 Text(
-                    if (discoveryStorage.running) "LoBBY is currently active for receiving. Closing the app will exit the main window."
-                    else "Are you sure you want to exit LoBBY?"
+                    if (discoveryStorage.running) "LoBBY is still active. Exit anyway?"
+                    else "Exit LoBBY?"
                 )
             },
             confirmButton = {
@@ -422,9 +422,9 @@ internal fun MainOverlays(
             text = {
                 Text(
                     if (isApi30Plus) {
-                        "Grant All Files Access so LoBBY can browse and save received files directly in your shared folder, or pick a folder with SAF."
+                        "Allow All Files Access to browse folders and save transfers directly, or use SAF."
                     } else {
-                        "Choose a folder so LoBBY can save received files and share files over your local network."
+                        "Pick a folder for saving and sharing files."
                     }
                 )
             },
@@ -589,8 +589,8 @@ internal fun MainOverlays(
             add(
                 GuidePermissionItem(
                     id = "storage",
-                    title = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "All Files & Folder Access" else "Shared Folder Access",
-                    description = "Browse device folders directly in the file picker and save received files.",
+                    title = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "Files & folder access" else "Folder access",
+                    description = "Browse folders and save received files",
                     granted = storageGrantedNow,
                     icon = PhosphorIcons.Bold.FolderOpen,
                     accent = MaterialTheme.colorScheme.primary,
@@ -609,8 +609,8 @@ internal fun MainOverlays(
                 add(
                     GuidePermissionItem(
                         id = "notifications",
-                        title = "Transfer Notifications",
-                        description = "Show live upload/download progress and incoming transfer requests.",
+                        title = "Notifications",
+                        description = "Live transfer progress and incoming requests",
                         granted = notificationsGranted,
                         icon = PhosphorIcons.Bold.Broadcast,
                         accent = MaterialTheme.colorScheme.secondary,
@@ -621,8 +621,8 @@ internal fun MainOverlays(
             add(
                 GuidePermissionItem(
                     id = "wifi",
-                    title = "Nearby Wi-Fi Discovery",
-                    description = "Find nearby LoBBY devices over LAN and 5 GHz Wi-Fi Direct.",
+                    title = "Nearby Wi-Fi",
+                    description = "Find nearby devices over LAN & Wi-Fi Direct",
                     granted = nearbyWifiGranted,
                     icon = PhosphorIcons.Bold.WifiHigh,
                     accent = MaterialTheme.colorScheme.tertiary,

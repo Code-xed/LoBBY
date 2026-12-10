@@ -142,19 +142,15 @@ fun SharedInfoPage(
         SettingsCategoryPage(
             title = if (isHelp) "Help & troubleshooting" else "About LoBBY",
             subtitle = if (isHelp) {
-                "Local network setup tips and native 127.0.0.1 loopback diagnostics."
+                "Setup & troubleshooting"
             } else {
-                "Local-first file sharing by Code-xed · Apache License 2.0."
+                "Local file sharing · Apache License 2.0"
             },
             eyebrow = if (isHelp) "HELP" else "ABOUT",
             icon = if (isHelp) PhosphorIcons.Bold.Question else PhosphorIcons.Bold.Info,
             accent = if (isHelp) Color(0xFF64B5F6) else Color(0xFF5B7CFA),
             onBack = onBackToSettings,
-            footerTip = if (isHelp) {
-                "Internet access is not required for local Wi-Fi or hotspot transfers."
-            } else {
-                "See THIRD_PARTY_NOTICES.md for additional dependency notices."
-            }
+            footerTip = if (isHelp) null else "See THIRD_PARTY_NOTICES.md for dependency notices."
         ) {
             if (isHelp) {
                 HelpFaqSections()
@@ -181,27 +177,27 @@ fun HelpFaqSections() {
         Triple(
             "How do I connect two devices?",
             "Same Wi-Fi, hotspot, or Wi-Fi Direct",
-            "Connect both devices to the same Wi-Fi network or to a hotspot created on one phone, then turn on LoBBY using the power icon inside the radar. Internet access is not needed."
+            "Connect both devices to the same Wi-Fi or a phone hotspot, then turn on LoBBY on Home. No internet required."
         ),
         Triple(
             "Why isn't the other phone showing up?",
-            "Checks for nearby discovery & router isolation",
-            "Make sure LoBBY is turned on on both devices, Nearby Devices / Location permission is granted, and you aren't on a public/guest Wi-Fi that blocks device-to-device discovery."
+            "Nearby discovery & router isolation",
+            "Check that LoBBY is turned on on both devices, Nearby Devices permission is allowed, and your Wi-Fi isn't isolating client devices (common on public hotspots)."
         ),
         Triple(
-            "How do I send to someone without the LoBBY app?",
-            "Using Browser & WebDAV mode",
-            "On the Home screen, turn on WebDAV & Browser access. A local address and QR code appear—scan or open that address in the other device's web browser."
+            "How do I send to a device without LoBBY?",
+            "Browser & WebDAV mode",
+            "Enable WebDAV & Browser access on Home, then open the address or scan the QR code in any browser."
         ),
         Triple(
             "How can I get faster transfer speeds?",
             "5 GHz links & direct transfers",
-            "When possible, connect via 5 GHz Wi-Fi or a 5 GHz hotspot instead of 2.4 GHz, or switch the radar mode pill to Wi-Fi Direct 5G. You can also run a speed benchmark under Settings -> Transfers."
+            "Use 5 GHz Wi-Fi or a 5 GHz hotspot instead of 2.4 GHz, or switch the radar pill to Wi-Fi Direct 5G."
         ),
         Triple(
             "Where are received files saved?",
-            "Shared folder & storage permissions",
-            "Completed files go straight into your selected shared folder (usually Downloads/LoBBY) and are listed in Transfer History so you can open or re-share them anytime."
+            "Shared folder & Transfer history",
+            "Completed files are saved to your chosen shared folder (default: Downloads/LoBBY) and listed in Transfer history."
         )
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -238,7 +234,7 @@ fun LoopbackSelfTestSection(
         LobbyGroupItem(index = 0, count = 1) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Test native pairing, encrypted chunked transfer, and benchmark PUT on this device over 127.0.0.1 without needing a second phone.",
+                    "Test pairing, encrypted chunk transfer, and benchmark PUT over 127.0.0.1.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )
@@ -324,7 +320,7 @@ fun AboutProjectAndSupportSections(
                         modifier = Modifier.size(136.dp)
                     )
                     Text(
-                        text = "Touch or drag across the dithered logo to scatter particles",
+                        text = "Drag across the logo",
                         fontSize = 11.sp,
                         color = parseBrandColor(brandConfig.taglineHex, Color(0xFF8B9AA8))
                     )
@@ -335,7 +331,7 @@ fun AboutProjectAndSupportSections(
                         modifier = Modifier.size(110.dp)
                     )
                     Text(
-                        text = "Active logo style: ${brandConfig.logoStyle.title}",
+                        text = brandConfig.logoStyle.title,
                         fontSize = 11.sp,
                         color = parseBrandColor(brandConfig.taglineHex, Color(0xFF8B9AA8))
                     )
@@ -347,9 +343,9 @@ fun AboutProjectAndSupportSections(
     LobbySection(title = "The project", accent = Color(0xFF5B7CFA)) {
         LobbyGroupItem(index = 0, count = 3) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("LoBBY by Code-xed is a local-first file sharing project. Its direction is a shared, cross-platform transfer protocol with platform-specific networking adapters for Android, iOS and desktop systems.")
+                Text("LoBBY by Code-xed is a local-first file sharing app for fast, encrypted LAN transfers.")
                 Text(
-                    "Android builds provide local HTTP and mDNS discovery, secure paired native transfers with receiver approval, parallel chunk scheduling and a browser compatibility interface.",
+                    "Supports local HTTP/WebDAV browser sharing, mDNS & Wi-Fi Direct discovery, 6-digit pairing, and parallel chunk transfers.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )
@@ -357,7 +353,7 @@ fun AboutProjectAndSupportSections(
         }
         LobbyGroupItem(index = 1, count = 3) {
             SettingsRow(
-                title = "View LoBBY on GitHub",
+                title = "GitHub repository",
                 subtitle = "github.com/Code-xed/LoBBY",
                 icon = PhosphorIcons.Bold.Code,
                 accent = Color(0xFF5B7CFA),
@@ -367,7 +363,7 @@ fun AboutProjectAndSupportSections(
         LobbyGroupItem(index = 2, count = 3) {
             SettingsRow(
                 title = "Report a bug",
-                subtitle = "Open github.com/Code-xed/LoBBY/issues",
+                subtitle = "github.com/Code-xed/LoBBY/issues",
                 icon = PhosphorIcons.Bold.Question,
                 accent = Color(0xFFFF6B6B),
                 onClick = { onOpenUrl("https://github.com/Code-xed/LoBBY/issues") }
@@ -379,7 +375,7 @@ fun AboutProjectAndSupportSections(
         LobbyGroupItem(index = 0, count = 1) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "LoBBY is free to use. If you want to support its continued development, contributions are entirely optional and do not unlock features.",
+                    "LoBBY is free and open source. Support is optional.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )

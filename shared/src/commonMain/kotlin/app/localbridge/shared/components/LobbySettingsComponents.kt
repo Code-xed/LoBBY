@@ -797,7 +797,9 @@ fun SettingsCategoryPage(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TonalIconChip(icon = icon, accent = accent, sizeDp = 64)
                 Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (subtitle.isNotBlank()) {
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
         Column(

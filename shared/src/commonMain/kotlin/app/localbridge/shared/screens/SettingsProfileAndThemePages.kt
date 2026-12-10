@@ -1,6 +1,5 @@
 package app.localbridge.shared.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,10 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -258,46 +260,37 @@ internal fun SettingsAppearancePage(
             }
             if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
                 LobbyGroupItem(index = 2, count = radarGroupCount) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        val sigColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex) ?: Color(0xFF96E4CB)
-                        val accColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.accentHex) ?: Color(0xFF88E7EA)
+                    val sigColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex) ?: Color(0xFF96E4CB)
+                    val accColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.accentHex) ?: Color(0xFF88E7EA)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showCircuitCustomizer = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { showCircuitCustomizer = !showCircuitCustomizer }
-                                .padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(Modifier.size(12.dp).clip(CircleShape).background(sigColor))
-                                Box(Modifier.size(12.dp).clip(CircleShape).background(accColor))
-                                Column {
-                                    Text("Customize Circuit Flash", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-                                    Text(
-                                        "${circuitFlashSettings.preset.name} · ${circuitFlashSettings.shape.name} · ${circuitFlashSettings.cellSizeDp.toInt()} dp",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                            Box(Modifier.size(12.dp).clip(CircleShape).background(sigColor))
+                            Box(Modifier.size(12.dp).clip(CircleShape).background(accColor))
+                            Column {
+                                Text("Customize Circuit Flash", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${circuitFlashSettings.preset.name} · ${circuitFlashSettings.shape.name} · ${circuitFlashSettings.cellSizeDp.toInt()} dp",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            Text(
-                                if (showCircuitCustomizer) "Hide" else "Customize",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color(0xFF5B7CFA),
-                                fontWeight = FontWeight.SemiBold
-                            )
                         }
-                        AnimatedVisibility(visible = showCircuitCustomizer) {
-                            CircuitFlashCustomizer(
-                                settings = circuitFlashSettings,
-                                onUpdateSettings = onUpdateCircuitFlashSettings
-                            )
-                        }
+                        Text(
+                            "Customize",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
@@ -389,6 +382,32 @@ internal fun SettingsAppearancePage(
                 }
             }
         )
+    }
+
+    if (showCircuitCustomizer) {
+        LobbySheet(onDismissRequest = { showCircuitCustomizer = false }) {
+            SheetHeader(
+                title = "Circuit Flash",
+                subtitle = "Palette, grid shape, density, and shimmer timing",
+                icon = PhosphorIcons.Bold.Aperture
+            )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                CircuitFlashCustomizer(
+                    settings = circuitFlashSettings,
+                    onUpdateSettings = onUpdateCircuitFlashSettings
+                )
+            }
+            LobbyPrimaryButton(
+                text = "Done",
+                onClick = { showCircuitCustomizer = false },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 

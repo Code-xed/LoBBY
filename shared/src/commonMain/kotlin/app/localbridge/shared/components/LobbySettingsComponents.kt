@@ -78,6 +78,7 @@ import app.localbridge.shared.design.lobbyReveal
 import app.localbridge.shared.design.tonal
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.ArrowLeft
 import com.adamglin.phosphoricons.bold.CaretRight
 import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.bold.X
@@ -776,8 +777,48 @@ fun SettingsCategoryPage(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(MaterialTheme.colorScheme.surface),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val backShape = CircleShape
+            val backBg = MaterialTheme.colorScheme.surfaceContainerHigh
+            Surface(
+                modifier = Modifier
+                    .lobbyPressable(shape = backShape, onClick = onBack)
+                    .let {
+                        if (spec.isGlass) {
+                            it.lobbyGlassSurface(backShape, spec, backBg, fillAlpha = spec.elevatedFillAlpha)
+                        } else {
+                            it
+                        }
+                    },
+                shape = backShape,
+                color = if (spec.isGlass) Color.Transparent else backBg,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = PhosphorIcons.Bold.ArrowLeft,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text("Back", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+            if (eyebrow.isNotBlank()) {
+                SectionLabel(eyebrow)
+            }
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()

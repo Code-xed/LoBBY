@@ -209,7 +209,7 @@ fun HistoryScreen(
             }
         }
 
-        item { Spacer(Modifier.size(120.dp)) }
+        item { Spacer(Modifier.size(136.dp)) }
     }
 
     detailEntry?.let { entry ->

@@ -1,32 +1,26 @@
 package app.localbridge.ui
 
-import android.Manifest
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,9 +44,14 @@ import app.localbridge.FileSelectorRepository
 import app.localbridge.LobbyIdentity
 import app.localbridge.LobbyPreferencesStore
 import app.localbridge.SelectedSelectorEntry
-import app.localbridge.shared.BouncyCard
 import app.localbridge.shared.components.LobbyDialog
+import app.localbridge.shared.components.LobbyGroupItem
+import app.localbridge.shared.components.LobbyOutlinedButton
+import app.localbridge.shared.components.LobbySection
+import app.localbridge.shared.components.LobbySheet
 import app.localbridge.shared.components.LobbyTextField
+import app.localbridge.shared.components.LocalSheetClose
+import app.localbridge.shared.components.SheetHeader
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.receive.IncomingSheet
 import app.localbridge.shared.screens.FileSelectorBreadcrumb
@@ -70,6 +69,8 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.FolderOpen
+import com.adamglin.phosphoricons.bold.QrCode
+import com.adamglin.phosphoricons.bold.Tray
 import com.adamglin.phosphoricons.bold.WifiHigh
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +80,6 @@ import kotlinx.coroutines.withContext
 /**
  * Renders all modal dialogs, bottom sheets, onboarding, and splash overlays hosted above the main shell.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MainOverlays(
     context: Context,
@@ -123,8 +123,8 @@ internal fun MainOverlays(
                 Column(Modifier.heightIn(max = 420.dp)) {
                     Text(folder.absolutePath, color = MaterialTheme.colorScheme.primary, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { folder.parentFile?.let { discoveryStorage.browserFolder = it } }) { Text("Up") }
-                        TextButton(onClick = {
+                        LobbyOutlinedButton(onClick = { folder.parentFile?.let { discoveryStorage.browserFolder = it } }) { Text("Up") }
+                        LobbyOutlinedButton(onClick = {
                             if (discoveryStorage.folderDialogTarget == "webdav") {
                                 discoveryStorage.webdavFileRoot = folder
                                 store.prefs.edit().putString("webdav_file_root", folder.absolutePath).apply()
@@ -142,12 +142,27 @@ internal fun MainOverlays(
                                 discoveryStorage.folderDialog = false
                                 discoveryStorage.status = "Shared folder selected"
                             }
-                        }) { Text("Select this folder") }
+                        }) { Text("Select folder") }
                     }
                     LazyColumn {
                         items(entries.size) { index ->
                             val entry = entries[index]
-                            Text("📁  ${entry.name}", Modifier.fillMaxWidth().clickable { discoveryStorage.browserFolder = entry }.padding(vertical = 10.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { discoveryStorage.browserFolder = entry }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = PhosphorIcons.Bold.FolderOpen,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(entry.name, color = MaterialTheme.colorScheme.onSurface)
+                            }
                         }
                     }
                 }
@@ -215,54 +230,52 @@ internal fun MainOverlays(
     transfer.selectedHistoryTransferId?.let { transferId ->
         val transferEntries = transfer.historyEntries.filter { it.id == transferId }
         if (transferEntries.isNotEmpty()) {
-            ModalBottomSheet(
-                onDismissRequest = { transfer.selectedHistoryTransferId = null },
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-            ) {
+            LobbySheet(onDismissRequest = { transfer.selectedHistoryTransferId = null }) {
+                val closeSheet = LocalSheetClose.current
+                SheetHeader(
+                    title = "Transfer details",
+                    subtitle = "${transferEntries.first().sender} · ${formatFileSize(transferEntries.sumOf { it.size.coerceAtLeast(0L) })} · ${transferEntries.size} file(s)",
+                    icon = PhosphorIcons.Bold.Tray
+                )
                 Column(
                     Modifier
-                        .padding(start = 24.dp, end = 24.dp, bottom = 32.dp)
-                        .heightIn(max = 460.dp)
+                        .heightIn(max = 360.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Transfer details", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        "${transferEntries.first().sender} · ${formatFileSize(transferEntries.sumOf { it.size.coerceAtLeast(0L) })} · ${transferEntries.size} file(s)",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp
-                    )
-                    transferEntries.forEach { entry ->
-                        BouncyCard(containerColor = MaterialTheme.colorScheme.surfaceContainer, cornerRadius = 18.dp, border = null, modifier = Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                                Text("${entry.status.uppercase()} · ${formatFileSize(entry.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (entry.status == "completed" && entry.uri.isNotBlank()) {
-                                        OutlinedButton(
-                                            onClick = { transfer.openHistoryEntry(entry, false) { discoveryStorage.status = it } },
-                                            modifier = Modifier.weight(1f),
-                                            shape = CircleShape
-                                        ) { Text("Open") }
-                                        OutlinedButton(
-                                            onClick = { transfer.openHistoryEntry(entry, true) { discoveryStorage.status = it } },
-                                            modifier = Modifier.weight(1f),
-                                            shape = CircleShape
-                                        ) { Text("Share") }
+                    LobbySection {
+                        transferEntries.forEachIndexed { index, entry ->
+                            LobbyGroupItem(
+                                index = index,
+                                count = transferEntries.size,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                    Text("${entry.status.uppercase()} · ${formatFileSize(entry.size)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (entry.status == "completed" && entry.uri.isNotBlank()) {
+                                            LobbyOutlinedButton(
+                                                onClick = { transfer.openHistoryEntry(entry, false) { discoveryStorage.status = it } },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Open") }
+                                            LobbyOutlinedButton(
+                                                onClick = { transfer.openHistoryEntry(entry, true) { discoveryStorage.status = it } },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text("Share") }
+                                        }
+                                        LobbyOutlinedButton(
+                                            onClick = { transfer.deleteHistoryEntry(entry) },
+                                            destructive = true,
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Delete") }
                                     }
-                                    OutlinedButton(
-                                        onClick = { transfer.deleteHistoryEntry(entry) },
-                                        modifier = Modifier.weight(1f),
-                                        shape = CircleShape,
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                                    ) { Text("Delete") }
                                 }
                             }
                         }
                     }
-                    OutlinedButton(onClick = { transfer.selectedHistoryTransferId = null }, modifier = Modifier.fillMaxWidth(), shape = CircleShape) { Text("Close") }
                 }
+                LobbyOutlinedButton(onClick = closeSheet, modifier = Modifier.fillMaxWidth()) { Text("Close") }
             }
         }
     }
@@ -344,17 +357,17 @@ internal fun MainOverlays(
     if (qrDialog && discoveryStorage.url != null) {
         val currentUrl = discoveryStorage.url!!
         val bitmap = remember(currentUrl) { AndroidPlatformHelpers.createQrBitmap(currentUrl) }
-        ModalBottomSheet(
-            onDismissRequest = onDismissQrDialog,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ) {
+        LobbySheet(onDismissRequest = onDismissQrDialog) {
+            val closeSheet = LocalSheetClose.current
+            SheetHeader(
+                title = "Browser connection QR",
+                icon = PhosphorIcons.Bold.QrCode
+            )
             Column(
-                Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
+                Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text("Browser connection QR", fontWeight = FontWeight.Bold, fontSize = 20.sp)
                 Surface(shape = RoundedCornerShape(22.dp), color = Color.White, tonalElevation = 2.dp) {
                     Image(bitmap.asImageBitmap(), contentDescription = "QR code for $currentUrl", modifier = Modifier.padding(14.dp).size(220.dp))
                 }
@@ -365,13 +378,14 @@ internal fun MainOverlays(
                     textAlign = TextAlign.Center,
                     fontSize = 12.sp
                 )
-                OutlinedButton(onClick = onDismissQrDialog, modifier = Modifier.fillMaxWidth(), shape = CircleShape) { Text("Close") }
+                LobbyOutlinedButton(onClick = closeSheet, modifier = Modifier.fillMaxWidth()) { Text("Close") }
             }
         }
     }
 
     val pendingIncoming = transfer.incomingTransfers.firstOrNull { it.status == "pending" && it.id !in transfer.dismissedIncomingIds }
     if (appActive && pendingIncoming != null) {
+        val senderTrusted = LobbyIdentity.findTrustedPeer(context, pendingIncoming.senderId) != null
         IncomingSheet(
             request = IncomingTransferUi(
                 id = pendingIncoming.id,
@@ -384,7 +398,7 @@ internal fun MainOverlays(
                 status = pendingIncoming.status,
                 fileReceivedBytes = pendingIncoming.fileReceivedBytes
             ),
-            senderTrusted = false,
+            senderTrusted = senderTrusted,
             onAccept = { discoveryStorage.status = transfer.decideTransfer(pendingIncoming.id, true) },
             onDecline = { discoveryStorage.status = transfer.decideTransfer(pendingIncoming.id, false) },
             onDismiss = { transfer.dismissedIncomingIds = transfer.dismissedIncomingIds + pendingIncoming.id }

@@ -1,7 +1,6 @@
 package app.localbridge.shared.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,11 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -42,9 +38,7 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.DiscoveryTransportMode
-import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
-import app.localbridge.shared.ManropeFamily
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.SectionLabel
@@ -61,7 +55,6 @@ import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
 import app.localbridge.shared.components.LobbySwitch
 import app.localbridge.shared.components.SettingsInfoCard
-import app.localbridge.shared.components.deviceSigilPrimaryColor
 import app.localbridge.shared.brand.LobbyActiveLogoMark
 import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.receive.IncomingTransferCard
@@ -71,12 +64,8 @@ import app.localbridge.shared.components.LocalSheetClose
 import app.localbridge.shared.components.SheetHeader
 import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.design.lobbyReveal
-import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
-import app.localbridge.shared.feedback.SoundEvent
-import app.localbridge.shared.formatDuration
 import app.localbridge.shared.formatFileSize
-import app.localbridge.shared.formatSpeed
 import app.localbridge.shared.home.CircuitFlashRadar
 import app.localbridge.shared.home.CircuitFlashSettings
 import app.localbridge.shared.home.DiscoveryUiState
@@ -135,6 +124,7 @@ fun HomeScreen(
     customLogoBitmap: ImageBitmap? = null,
     pairingInProgress: Boolean = false,
     onPairDevice: (DiscoveredDevice) -> Unit = {},
+    onSelectHistoryEntry: (TransferHistoryEntry) -> Unit = {},
     onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit = { _, _ -> },
     onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit = {}
 ) {
@@ -157,7 +147,6 @@ fun HomeScreen(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
             .lobbyReveal(0, key = "homeHeader"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -187,7 +176,7 @@ fun HomeScreen(
     }
 
     // Needs attention: pairing requests
-    AnimatedVisibility(visible = pairingRequests.isNotEmpty(), modifier = Modifier.padding(horizontal = 12.dp)) {
+    AnimatedVisibility(visible = pairingRequests.isNotEmpty()) {
         LobbySection(title = "Pairing requests", accent = MaterialTheme.colorScheme.primary) {
             pairingRequests.forEachIndexed { index, request ->
                 LobbyGroupItem(index = index, count = pairingRequests.size) {
@@ -220,7 +209,7 @@ fun HomeScreen(
     }
 
     // Needs attention: incoming transfers
-    AnimatedVisibility(visible = incomingTransfers.isNotEmpty(), modifier = Modifier.padding(horizontal = 12.dp)) {
+    AnimatedVisibility(visible = incomingTransfers.isNotEmpty()) {
         LobbySection(title = "Incoming transfers", accent = MaterialTheme.colorScheme.tertiary) {
             incomingTransfers.forEachIndexed { index, request ->
                 LobbyGroupItem(index = index, count = incomingTransfers.size) {
@@ -251,9 +240,7 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -352,8 +339,7 @@ fun HomeScreen(
             icon = PhosphorIcons.Bold.WifiHigh,
             accent = Color(0xFFFFB74D),
             actionLabel = "Hotspot",
-            onAction = onOpenHotspotSettings,
-            modifier = Modifier.padding(horizontal = 12.dp)
+            onAction = onOpenHotspotSettings
         )
     }
 
@@ -361,7 +347,6 @@ fun HomeScreen(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
             .lobbyReveal(3, key = "homeRecent"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -399,7 +384,7 @@ fun HomeScreen(
         } else {
             LobbySection {
                 recent.forEachIndexed { index, entry ->
-                    LobbyGroupItem(index = index, count = recent.size, onClick = onOpenHistory) {
+                    LobbyGroupItem(index = index, count = recent.size, onClick = { onSelectHistoryEntry(entry) }) {
                         Row(
                             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -430,7 +415,7 @@ fun HomeScreen(
     // Consolidated WebDAV & Browser QR access card
     val homeThemeSpec = LocalLobbyThemeSpec.current
     val webdavCardShape = RoundedCornerShape(if (homeThemeSpec.isGlass) 20.dp else 18.dp)
-    Box(Modifier.padding(horizontal = 12.dp).lobbyReveal(4, key = "homeBrowser")) {
+    Box(Modifier.lobbyReveal(4, key = "homeBrowser")) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -464,30 +449,6 @@ fun HomeScreen(
                         )
                     }
                     LobbySwitch(checked = webdavEnabled, onCheckedChange = onToggleWebdav)
-                }
-
-                AnimatedVisibility(
-                    visible = !webdavEnabled,
-                    modifier = Modifier.align(Alignment.Start)
-                ) {
-                    TextButton(
-                        onClick = {
-                            feedback.selection()
-                            onUseWebdavFallback()
-                        }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("Transfer issues? Open WebDAV mode", fontSize = 12.sp)
-                            Icon(
-                                imageVector = PhosphorIcons.Bold.ArrowRight,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
                 }
 
                 AnimatedVisibility(visible = webdavEnabled) {

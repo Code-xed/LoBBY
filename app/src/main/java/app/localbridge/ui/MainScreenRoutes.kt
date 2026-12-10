@@ -1,16 +1,16 @@
 package app.localbridge.ui
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.StatFs
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -34,12 +34,9 @@ import app.localbridge.FileSelectorRepository
 import app.localbridge.LobbyIdentity
 import app.localbridge.LobbyPreferencesStore
 import app.localbridge.LoopbackSelfTest
-import app.localbridge.SharedItem
 import app.localbridge.TransferPerformance
 import app.localbridge.WifiCapabilityProbe
-import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.RadarStyle
-import app.localbridge.shared.SharedInfoPage
 import app.localbridge.shared.StorageSpaceInfo
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TrustedPeerInfo
@@ -107,9 +104,24 @@ internal fun MainScreenRoutes(
     AnimatedContent(
         targetState = navigator.currentRoute,
         transitionSpec = {
-            (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                slideInVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) { it / 24 })
-                .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessMedium)))
+            val fromRoot = initialState.isRootTab()
+            val toRoot = targetState.isRootTab()
+            when {
+                fromRoot && toRoot ->
+                    fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                fromRoot && !toRoot ->
+                    (slideInHorizontally(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)) { it / 4 } +
+                        fadeIn(tween(180)))
+                        .togetherWith(slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(140)))
+                !fromRoot && toRoot ->
+                    (slideInHorizontally(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)) { -it / 6 } +
+                        fadeIn(tween(180)))
+                        .togetherWith(slideOutHorizontally(tween(180)) { it / 4 } + fadeOut(tween(140)))
+                else ->
+                    (slideInHorizontally(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)) { it / 5 } +
+                        fadeIn(tween(180)))
+                        .togetherWith(fadeOut(tween(140)))
+            }
         },
         label = "pageTransition"
     ) { activeRoute ->
@@ -123,13 +135,12 @@ internal fun MainScreenRoutes(
         var loopbackCopied by remember { mutableStateOf(false) }
 
         if (currentPage == "home" || currentPage == "settings" || currentPage == "send") {
-            val pageHorizPad = if (currentPage == "home") 0.dp else 12.dp
             Column(
                 Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
                     .verticalScroll(activeScrollState)
-                    .padding(horizontal = pageHorizPad)
+                    .padding(horizontal = 12.dp)
                     .padding(top = 18.dp, bottom = 136.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
@@ -228,6 +239,7 @@ internal fun MainScreenRoutes(
                         onOpenHistoryEntry = { entry, share ->
                             transfer.openHistoryEntry(entry, share) { discoveryStorage.status = it }
                         },
+                        onSelectHistoryEntry = { entry -> transfer.selectedHistoryTransferId = entry.id },
                         onDeleteHistoryEntry = { entry -> transfer.deleteHistoryEntry(entry) }
                     )
                 }
@@ -280,9 +292,7 @@ internal fun MainScreenRoutes(
                         onToggleServer = { discoveryStorage.toggleServer() },
                         onClearFiles = { transfer.selectedFiles = emptyList() },
                         onOpenQueuedFiles = { discoveryStorage.showQueuedFilesSheet = true },
-                        historyExpandedInSend = transfer.historyExpandedInSend,
                         historyEntries = transfer.historyEntries,
-                        formatTimestamp = { ts -> dateFormatter.format(Date(ts)) },
                         onBackHome = { navigator.switchTab(LobbyRoute.Home) },
                         onPickFiles = {
                             if (discoveryStorage.selectorLocation !is BrowseLocation.SafTree) {
@@ -308,17 +318,13 @@ internal fun MainScreenRoutes(
                                 transfer.transferStatus = "No browser available to open this device"
                             }
                         },
-                        onToggleHistory = {
-                            val next = !transfer.historyExpandedInSend
-                            transfer.historyExpandedInSend = next
-                            if (next) transfer.markHistorySeen()
+                        onDecideTransfer = { id, accept ->
+                            discoveryStorage.status = transfer.decideTransfer(id, accept)
                         },
-                        onClearHistory = { transfer.clearHistory() },
-                        onSelectHistoryEntry = { entry -> transfer.selectedHistoryTransferId = entry.id },
-                        onOpenHistoryEntry = { entry, share ->
-                            transfer.openHistoryEntry(entry, share) { transfer.transferStatus = it }
+                        onOpenHistory = {
+                            transfer.markHistorySeen()
+                            navigator.navigate(LobbyRoute.History)
                         },
-                        onDeleteHistoryEntry = { entry -> transfer.deleteHistoryEntry(entry) },
                         thumbnailLoader = { item ->
                             withContext(Dispatchers.IO) {
                                 FileSelectorRepository.loadThumbnail(
@@ -338,12 +344,7 @@ internal fun MainScreenRoutes(
 
                 if (currentPage == "settings") {
                     val trustedPeers = LobbyIdentity.trustedPeers(context)
-                    var expandedSettingsSection by remember { mutableStateOf<String?>(null) }
                     SettingsScreen(
-                        expandedSection = expandedSettingsSection,
-                        onToggleSection = { section ->
-                            expandedSettingsSection = if (expandedSettingsSection == section) null else section
-                        },
                         performanceProfile = transfer.performanceProfile,
                         performanceTuning = transfer.performanceTuning,
                         onSelectProfile = { transfer.selectPerformanceProfile(it) },
@@ -469,9 +470,6 @@ internal fun MainScreenRoutes(
                         onSelectWebdavInterface = { discoveryStorage.selectWebdavInterface(it) },
                         onOpenWebviewPreview = onShowWebviewDialog,
                         onChooseWebsiteFolder = onLaunchWebsitePicker,
-                        onBackHome = { navigator.switchTab(LobbyRoute.Home) },
-                        onOpenHelp = { navigator.navigate(LobbyRoute.Help) },
-                        onOpenAbout = { navigator.navigate(LobbyRoute.About) },
                         themeMode = appearance.themeMode,
                         dynamicColor = appearance.dynamicColor,
                         animationMode = appearance.animationMode,
@@ -613,7 +611,7 @@ internal fun MainScreenRoutes(
                     )
                 }
             }
-        } else if (currentPage == "inbox") {
+        } else {
             HistoryScreen(
                 entries = transfer.historyEntries,
                 formatTimestamp = { ts -> dateFormatter.format(Date(ts)) },
@@ -625,30 +623,9 @@ internal fun MainScreenRoutes(
                 onClearAll = { transfer.clearHistory() },
                 listState = historyListState
             )
-        } else {
-            SharedInfoPage(
-                page = currentPage,
-                onBackToSettings = { navigator.switchTab(LobbyRoute.Settings) },
-                onOpenUrl = { AndroidPlatformHelpers.openExternalUrl(context, it) },
-                loopbackRunning = loopbackState.running,
-                loopbackCopied = loopbackCopied,
-                loopbackSteps = loopbackState.steps,
-                onRunLoopback = {
-                    loopbackCopied = false
-                    LoopbackSelfTest.run(context) { loopbackState = it }
-                },
-                onCopyLoopbackLogs = {
-                    AndroidPlatformHelpers.copyToClipboard(
-                        context,
-                        "LoBBY loopback logs",
-                        loopbackState.steps.joinToString("\n")
-                    )
-                    loopbackCopied = true
-                },
-                brandConfig = appearance.brandConfig,
-                customLogoBitmap = appearance.customLogoBitmap,
-                modifier = Modifier.fillMaxSize()
-            )
         }
     }
 }
+
+private fun LobbyRoute.isRootTab(): Boolean =
+    this is LobbyRoute.Home || this is LobbyRoute.Send || this is LobbyRoute.Settings

@@ -21,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,8 +45,6 @@ import app.localbridge.shared.ManropeFamily
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.SectionLabel
 import app.localbridge.shared.SendPhase
-import app.localbridge.shared.SettingsAccordion
-import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TransferProgress
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
@@ -80,7 +77,9 @@ import com.adamglin.phosphoricons.bold.Image
 import com.adamglin.phosphoricons.bold.MusicNote
 import com.adamglin.phosphoricons.bold.PaperPlaneTilt
 import com.adamglin.phosphoricons.bold.Plus
+import com.adamglin.phosphoricons.bold.QrCode
 import com.adamglin.phosphoricons.bold.Trash
+import com.adamglin.phosphoricons.bold.Tray
 import com.adamglin.phosphoricons.bold.VideoCamera
 import com.adamglin.phosphoricons.bold.X
 
@@ -130,33 +129,14 @@ internal fun SendQueuedFilesSection(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.lobbyPressable(shape = CircleShape, enabled = !sending) {
-                                feedback.selection()
-                                onPickFiles()
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(PhosphorIcons.Bold.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(15.dp))
-                                Text("Select files & folders", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
-                            }
-                        }
                     }
                 }
             }
         } else {
             var showQueuedFilesSheet by remember { mutableStateOf(false) }
-            val hasMoreThanPreviewLimit = selectedFiles.size > 4
-            val displayedFiles = if (hasMoreThanPreviewLimit) selectedFiles.take(4) else selectedFiles
-            val fileRowsCount = displayedFiles.size + 1 + if (hasMoreThanPreviewLimit) 1 else 0
+            val collapseList = selectedFiles.size > 3
+            val displayedFiles = if (collapseList) emptyList() else selectedFiles
+            val fileRowsCount = if (collapseList) 2 else selectedFiles.size + 1
             LobbySection(title = "Files to send", accent = MaterialTheme.colorScheme.primary) {
                 LobbyGroupItem(index = 0, count = fileRowsCount) {
                     Column(
@@ -306,7 +286,7 @@ internal fun SendQueuedFilesSection(
                         }
                     }
                 }
-                if (hasMoreThanPreviewLimit) {
+                if (collapseList) {
                     LobbyGroupItem(
                         index = fileRowsCount - 1,
                         count = fileRowsCount,
@@ -324,7 +304,7 @@ internal fun SendQueuedFilesSection(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "View all ${selectedFiles.size} files (+${selectedFiles.size - displayedFiles.size} more)",
+                                text = "Manage ${selectedFiles.size} queued files",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.primary
@@ -542,6 +522,7 @@ internal fun SendTargetAndActionsSection(
     pairingInProgress: Boolean,
     transferStatus: String,
     isTrustedDevice: (DiscoveredDevice) -> Boolean,
+    onPickFiles: () -> Unit,
     onSelectDevice: (DiscoveredDevice) -> Unit,
     onPairDevice: (DiscoveredDevice) -> Unit,
     onStartTransfer: (DiscoveredDevice) -> Unit,
@@ -636,23 +617,28 @@ internal fun SendTargetAndActionsSection(
             LobbyPrimaryButton(
                 text = when {
                     sending -> "Sending…"
-                    selectedFilesCount == 0 -> "Choose files to send"
+                    selectedFilesCount == 0 -> "Choose files & folders"
                     selectedPeer == null -> "Pick a device above"
                     else -> "Send $selectedFilesCount ${if (selectedFilesCount == 1) "file" else "files"}"
                 },
-                icon = PhosphorIcons.Bold.PaperPlaneTilt,
+                icon = if (selectedFilesCount == 0 && !sending) PhosphorIcons.Bold.FolderOpen else PhosphorIcons.Bold.PaperPlaneTilt,
                 loading = sending,
-                enabled = !sending && selectedFilesCount > 0 && selectedPeer != null,
+                enabled = !sending && (selectedFilesCount == 0 || selectedPeer != null),
                 onClick = {
-                    selectedPeer?.let { target ->
-                        feedback.playHaptic(HapticEvent.MEDIUM)
-                        dropletController?.launch(
-                            sourceKey = "sendButton",
-                            targetKey = "device:${target.baseUrl}",
-                            seedKey = target.deviceId ?: target.name,
-                            mode = animationMode
-                        )
-                        onStartTransfer(target)
+                    if (selectedFilesCount == 0) {
+                        feedback.selection()
+                        onPickFiles()
+                    } else {
+                        selectedPeer?.let { target ->
+                            feedback.playHaptic(HapticEvent.MEDIUM)
+                            dropletController?.launch(
+                                sourceKey = "sendButton",
+                                targetKey = "device:${target.baseUrl}",
+                                seedKey = target.deviceId ?: target.name,
+                                mode = animationMode
+                            )
+                            onStartTransfer(target)
+                        }
                     }
                 },
                 modifier = Modifier.lobbyAnchor("sendButton")
@@ -673,21 +659,26 @@ internal fun SendTargetAndActionsSection(
                 Text(transferStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
 
-            LobbyOutlinedButton(
-                onClick = {
-                    feedback.selection()
-                    onUseWebdavFallback()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Transfer issues? Open WebDAV mode", fontSize = 12.sp)
-            }
-
-            selectedDevice?.let { target ->
-                LobbySection {
-                    LobbyGroupItem(index = 0, count = 1) {
+            val browserRowCount = if (selectedDevice != null) 2 else 1
+            LobbySection(title = "Browser & WebDAV", accent = MaterialTheme.colorScheme.secondary) {
+                LobbyGroupItem(index = 0, count = browserRowCount) {
+                    SettingsRow(
+                        title = "WebDAV & QR fallback",
+                        subtitle = "Share with any device via browser",
+                        icon = PhosphorIcons.Bold.QrCode,
+                        accent = MaterialTheme.colorScheme.secondary,
+                        onClick = if (!sending) {
+                            {
+                                feedback.selection()
+                                onUseWebdavFallback()
+                            }
+                        } else null
+                    )
+                }
+                selectedDevice?.let { target ->
+                    LobbyGroupItem(index = 1, count = browserRowCount) {
                         SettingsRow(
-                            title = "Open this device in browser instead",
+                            title = "Open ${target.name.removePrefix("LoBBY-")} in browser",
                             subtitle = target.baseUrl,
                             icon = PhosphorIcons.Bold.Broadcast,
                             accent = MaterialTheme.colorScheme.secondary,
@@ -703,87 +694,24 @@ internal fun SendTargetAndActionsSection(
 }
 
 @Composable
-internal fun SendHistorySection(
-    historyEntries: List<TransferHistoryEntry>,
-    historyExpandedInSend: Boolean,
-    formatTimestamp: (Long) -> String,
-    onToggleHistory: () -> Unit,
-    onClearHistory: () -> Unit,
-    onSelectHistoryEntry: (TransferHistoryEntry) -> Unit,
-    onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit,
-    onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit
+internal fun SendHistoryLinkSection(
+    historyCount: Int,
+    onOpenHistory: () -> Unit
 ) {
     val feedback = LocalFeedback.current
     Box(Modifier.lobbyReveal(3, key = "sendHistory")) {
-        SettingsAccordion(
-            title = "Transfer history",
-            subtitle = if (historyEntries.isEmpty()) "No transfers yet" else "${historyEntries.size} item(s)",
-            expanded = historyExpandedInSend,
-            onToggle = onToggleHistory
-        ) {
-            if (historyEntries.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { feedback.playHaptic(HapticEvent.WARNING); onClearHistory() }) {
-                        Icon(PhosphorIcons.Bold.Trash, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Clear all", fontSize = 12.sp)
+        LobbySection {
+            LobbyGroupItem(index = 0, count = 1) {
+                SettingsRow(
+                    title = "Transfer history",
+                    subtitle = if (historyCount == 0) "No transfers yet" else "$historyCount recorded transfer(s)",
+                    icon = PhosphorIcons.Bold.Tray,
+                    accent = MaterialTheme.colorScheme.primary,
+                    onClick = {
+                        feedback.selection()
+                        onOpenHistory()
                     }
-                }
-                LobbySection {
-                    historyEntries.forEachIndexed { index, entry ->
-                        LobbyGroupItem(
-                            index = index,
-                            count = historyEntries.size,
-                            onClick = { onSelectHistoryEntry(entry) }
-                        ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    TonalIconChip(
-                                        icon = sendMimeIcon(entry.mimeType, entry.name),
-                                        accent = MaterialTheme.colorScheme.primary,
-                                        sizeDp = 38
-                                    )
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontFamily = ManropeFamily(), fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 2)
-                                        Text(
-                                            "${entry.sender} · ${formatFileSize(entry.size)}",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontFamily = JetBrainsMonoFamily(),
-                                            fontSize = 11.sp
-                                        )
-                                    }
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        "${entry.status.uppercase()} · ${formatTimestamp(entry.timestamp)}",
-                                        color = if (entry.status == "completed") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 10.sp
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        if (entry.status == "completed" && entry.uri.isNotBlank()) {
-                                            LobbyPrimaryButton(
-                                                text = "Open",
-                                                compact = true,
-                                                onClick = { feedback.selection(); onOpenHistoryEntry(entry, false) }
-                                            )
-                                            LobbyOutlinedButton(
-                                                onClick = { feedback.selection(); onOpenHistoryEntry(entry, true) },
-                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                                            ) { Text("Share", fontSize = 11.sp) }
-                                        }
-                                        LobbyOutlinedButton(
-                                            onClick = { feedback.playHaptic(HapticEvent.WARNING); onDeleteHistoryEntry(entry) },
-                                            destructive = true,
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                                        ) { Text("Delete", fontSize = 11.sp) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                Text("No transfers yet", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                )
             }
         }
     }

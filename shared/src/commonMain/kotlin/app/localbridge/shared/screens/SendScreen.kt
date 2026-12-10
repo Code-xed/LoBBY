@@ -56,9 +56,7 @@ fun SendScreen(
     pairingInProgress: Boolean,
     transferStatus: String,
     progressBarStyle: ProgressBarStyle,
-    historyExpandedInSend: Boolean,
     historyEntries: List<TransferHistoryEntry>,
-    formatTimestamp: (Long) -> String,
     onBackHome: () -> Unit,
     onPickFiles: () -> Unit,
     onRemoveFile: (Int) -> Unit,
@@ -67,11 +65,8 @@ fun SendScreen(
     onStartTransfer: (DiscoveredDevice) -> Unit,
     onCancelTransfer: () -> Unit,
     onOpenDeviceInBrowser: (DiscoveredDevice) -> Unit,
-    onToggleHistory: () -> Unit,
-    onClearHistory: () -> Unit,
-    onSelectHistoryEntry: (TransferHistoryEntry) -> Unit,
-    onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit,
-    onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit,
+    onDecideTransfer: (String, Boolean) -> Unit = { _, _ -> },
+    onOpenHistory: () -> Unit = {},
     transferAccentColor: Color? = null,
     transferPaused: Boolean = false,
     onPauseTransfer: () -> Unit = {},
@@ -163,6 +158,7 @@ fun SendScreen(
                     IncomingTransferCard(
                         request = request,
                         progressBarStyle = progressBarStyle,
+                        onDecideTransfer = onDecideTransfer,
                         onPreviewFile = { file ->
                             historyEntries.firstOrNull { it.name == file.name }?.let { onOpenHistoryEntry(it, false) }
                         },
@@ -216,6 +212,7 @@ fun SendScreen(
         pairingInProgress = pairingInProgress,
         transferStatus = transferStatus,
         isTrustedDevice = isTrustedDevice,
+        onPickFiles = onPickFiles,
         onSelectDevice = onSelectDevice,
         onPairDevice = onPairDevice,
         onStartTransfer = onStartTransfer,
@@ -224,14 +221,8 @@ fun SendScreen(
         onOpenDeviceInBrowser = onOpenDeviceInBrowser
     )
 
-    SendHistorySection(
-        historyEntries = historyEntries,
-        historyExpandedInSend = historyExpandedInSend,
-        formatTimestamp = formatTimestamp,
-        onToggleHistory = onToggleHistory,
-        onClearHistory = onClearHistory,
-        onSelectHistoryEntry = onSelectHistoryEntry,
-        onOpenHistoryEntry = onOpenHistoryEntry,
-        onDeleteHistoryEntry = onDeleteHistoryEntry
+    SendHistoryLinkSection(
+        historyCount = historyEntries.size,
+        onOpenHistory = onOpenHistory
     )
 }

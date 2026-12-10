@@ -54,7 +54,6 @@ import com.adamglin.phosphoricons.bold.Lightning
 import com.adamglin.phosphoricons.bold.Lock
 import com.adamglin.phosphoricons.bold.ShieldCheck
 import com.adamglin.phosphoricons.bold.Sliders
-import com.adamglin.phosphoricons.bold.Users
 import com.adamglin.phosphoricons.bold.WifiHigh
 
 @Composable
@@ -84,6 +83,7 @@ internal fun SettingsPerformancePage(
     onClearBenchmarkFile: () -> Unit,
     onRunBenchmark: () -> Unit,
     onCancelBenchmark: () -> Unit,
+    onOpenDiagnostics: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     SettingsCategoryPage(
@@ -178,8 +178,8 @@ internal fun SettingsPerformancePage(
         LobbySection(title = "Benchmark target", accent = Color(0xFF78909C)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SettingsSelectable(
-                    title = "This device (Loopback)",
-                    subtitle = "127.0.0.1 · Local self-test",
+                    title = "This device (Loopback throughput)",
+                    subtitle = "127.0.0.1 · Local speed benchmark",
                     selected = benchmarkLoopback,
                     onClick = onSelectBenchmarkLoopback
                 )
@@ -234,7 +234,9 @@ internal fun SettingsPerformancePage(
         }
 
         LobbySection(title = "Throughput test", accent = Color(0xFF78909C)) {
-            LobbyGroupItem(index = 0, count = if (recentBenchmarkHeadlines.isEmpty()) 1 else 2) {
+            val diagRowCount = if (onOpenDiagnostics != null) 1 else 0
+            val benchGroupCount = (if (recentBenchmarkHeadlines.isEmpty()) 1 else 2) + diagRowCount
+            LobbyGroupItem(index = 0, count = benchGroupCount) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     LobbyPrimaryButton(
                         text = if (benchmarkRunning) "Benchmarking…" else if (benchmarkLoopback) "Run loopback benchmark" else "Run network + storage benchmark",
@@ -256,7 +258,7 @@ internal fun SettingsPerformancePage(
                 }
             }
             if (recentBenchmarkHeadlines.isNotEmpty()) {
-                LobbyGroupItem(index = 1, count = 2) {
+                LobbyGroupItem(index = 1, count = benchGroupCount) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Recent results", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                         recentBenchmarkHeadlines.forEach { headline ->
@@ -268,6 +270,17 @@ internal fun SettingsPerformancePage(
                             )
                         }
                     }
+                }
+            }
+            if (onOpenDiagnostics != null) {
+                LobbyGroupItem(index = if (recentBenchmarkHeadlines.isEmpty()) 1 else 2, count = benchGroupCount) {
+                    SettingsRow(
+                        title = "Protocol self-test & logs",
+                        subtitle = "Verify HTTP/WebDAV loopback handshake",
+                        icon = PhosphorIcons.Bold.ShieldCheck,
+                        accent = Color(0xFF64B5F6),
+                        onClick = onOpenDiagnostics
+                    )
                 }
             }
         }
@@ -573,7 +586,8 @@ internal fun SettingsDiscoveryPage(
             }
         }
         LobbySection(title = "Visibility", accent = Color(0xFF26A69A)) {
-            LobbyGroupItem(index = 0, count = if (touchToShareAvailable) 3 else 2) {
+            val visCount = if (touchToShareAvailable) 2 else 1
+            LobbyGroupItem(index = 0, count = visCount) {
                 SettingsToggle(
                     title = "Visible to nearby devices",
                     subtitle = "Advertise this device on your local network",
@@ -582,7 +596,7 @@ internal fun SettingsDiscoveryPage(
                 )
             }
             if (touchToShareAvailable) {
-                LobbyGroupItem(index = 1, count = 3) {
+                LobbyGroupItem(index = 1, count = visCount) {
                     SettingsToggle(
                         title = "Touch to share",
                         subtitle = "Hold two LoBBY devices together to start",
@@ -590,14 +604,6 @@ internal fun SettingsDiscoveryPage(
                         onCheckedChange = onToggleTouchToShare
                     )
                 }
-            }
-            LobbyGroupItem(index = if (touchToShareAvailable) 2 else 1, count = if (touchToShareAvailable) 3 else 2) {
-                SettingsRow(
-                    title = "Platform label",
-                    subtitle = "Advertised as Android",
-                    icon = PhosphorIcons.Bold.Users,
-                    accent = Color(0xFF26A69A)
-                )
             }
         }
         LobbySection(title = "Wi-Fi speed tips", accent = Color(0xFF26A69A)) {

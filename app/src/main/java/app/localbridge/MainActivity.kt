@@ -86,7 +86,6 @@ class MainActivity : ComponentActivity() {
                     context = this@MainActivity,
                     store = store,
                     initialSelectedFiles = initialShared,
-                    initialOpenInbox = intent.getBooleanExtra("lobby_open_inbox", false),
                     initialTransferId = intent.getStringExtra("lobby_transfer_id")
                 )
             }
@@ -223,7 +222,7 @@ class MainActivity : ComponentActivity() {
                 val navigator = rememberLobbyNavigator(
                     when {
                         transfer.selectedFiles.isNotEmpty() -> LobbyRoute.Send
-                        intent.getBooleanExtra("lobby_open_inbox", false) -> LobbyRoute.Send
+                        intent.getBooleanExtra("lobby_open_inbox", false) -> LobbyRoute.History
                         else -> LobbyRoute.Home
                     }
                 )
@@ -305,8 +304,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(transfer.selectedHistoryTransferId, transfer.historyEntries) {
                     val targetId = transfer.selectedHistoryTransferId
                     if (targetId != null && transfer.historyEntries.any { it.id == targetId }) {
-                        transfer.historyExpandedInSend = true
-                        navigator.switchTab(LobbyRoute.Send)
+                        transfer.markHistorySeen()
                     }
                 }
 

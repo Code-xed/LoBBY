@@ -42,7 +42,6 @@ internal class TransferSessionController(
     private val context: Context,
     private val store: LobbyPreferencesStore,
     initialSelectedFiles: List<SharedItem>,
-    initialOpenInbox: Boolean,
     initialTransferId: String?
 ) {
     private val server: LocalBridgeServer? get() = LobbyServerService.activeServer
@@ -67,7 +66,6 @@ internal class TransferSessionController(
 
     var historyEntries by mutableStateOf(TransferHistoryStore.load(context))
     var hasUnseenHistory by mutableStateOf(TransferHistoryStore.hasUnseen(context, historyEntries))
-    var historyExpandedInSend by mutableStateOf(initialOpenInbox)
     var selectedHistoryTransferId by mutableStateOf(initialTransferId)
     var serverRevision by mutableIntStateOf(0)
 
@@ -100,7 +98,7 @@ internal class TransferSessionController(
 
     fun refreshHistory(currentPage: String) {
         historyEntries = TransferHistoryStore.load(context)
-        hasUnseenHistory = if (currentPage == "send" && historyExpandedInSend) {
+        hasUnseenHistory = if (currentPage == "inbox") {
             TransferHistoryStore.markAllSeen(context)
             false
         } else {

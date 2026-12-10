@@ -78,8 +78,6 @@ import com.adamglin.phosphoricons.bold.Wind
  */
 @Composable
 fun SettingsScreen(
-    expandedSection: String?,
-    onToggleSection: (String) -> Unit,
     performanceProfile: TransferProfile,
     performanceTuning: TransferTuning,
     onSelectProfile: (TransferProfile) -> Unit,
@@ -133,9 +131,6 @@ fun SettingsScreen(
     onSelectWebdavInterface: (String) -> Unit,
     onOpenWebviewPreview: () -> Unit,
     onChooseWebsiteFolder: () -> Unit,
-    onBackHome: () -> Unit,
-    onOpenHelp: () -> Unit,
-    onOpenAbout: () -> Unit,
     themeMode: ThemeMode = ThemeMode.DARK,
     dynamicColor: Boolean = false,
     animationMode: AnimationMode = AnimationMode.FULL,
@@ -307,6 +302,7 @@ fun SettingsScreen(
             onClearBenchmarkFile = onClearBenchmarkFile,
             onRunBenchmark = onRunBenchmark,
             onCancelBenchmark = onCancelBenchmark,
+            onOpenDiagnostics = { onSelectCategory("about_diagnostics") },
             onBack = { onSelectCategory(null) }
         )
 
@@ -351,13 +347,7 @@ fun SettingsScreen(
             onBack = { onSelectCategory(null) }
         )
 
-        "sounds" -> SettingsSoundsPage(
-            feedbackSettings = feedbackSettings,
-            onUpdateFeedbackSettings = onUpdateFeedbackSettings,
-            onBack = { onSelectCategory(null) }
-        )
-
-        "haptics" -> SettingsHapticsPage(
+        "feedback", "sounds", "haptics" -> SettingsFeedbackPage(
             feedbackSettings = feedbackSettings,
             onUpdateFeedbackSettings = onUpdateFeedbackSettings,
             onBack = { onSelectCategory(null) }
@@ -417,7 +407,7 @@ fun SettingsScreen(
             onBack = { onSelectCategory(null) }
         )
 
-        else -> SettingsAboutPage(
+        "about" -> SettingsAboutPage(
             brandConfig = brandConfig,
             customLogoBitmap = customLogoBitmap,
             developerOptionsEnabled = developerOptionsEnabled,
@@ -425,6 +415,29 @@ fun SettingsScreen(
             onOpenUrl = onOpenUrl,
             onSelectCategory = onSelectCategory,
             onBack = { onSelectCategory(null) }
+        )
+
+        else -> SettingsHubContent(
+            localProfile = localProfile,
+            localPlatform = localPlatform,
+            feedbackSettings = feedbackSettings,
+            animationMode = animationMode,
+            activeThemeId = activeThemeId,
+            availableThemes = availableThemes,
+            themeMode = themeMode,
+            receiveWithoutConfirmation = receiveWithoutConfirmation,
+            autoAcceptTrusted = autoAcceptTrusted,
+            trustedPeersCount = trustedPeers.size,
+            running = running,
+            performanceProfile = performanceProfile,
+            performanceTuning = performanceTuning,
+            allFilesMode = allFilesMode,
+            sharePath = sharePath,
+            developerOptionsEnabled = developerOptionsEnabled,
+            onOpenProfileSheet = { showProfileSheet = true },
+            onUpdateFeedbackSettings = onUpdateFeedbackSettings,
+            onSelectAnimationMode = onSelectAnimationMode,
+            onSelectCategory = onSelectCategory
         )
     }
 
@@ -570,10 +583,18 @@ private fun SettingsHubContent(
         activeThemeId,
         availableThemes.filter { it.sourceFormat != "builtin" }
     )
+    val feedbackSubtitle = when {
+        feedbackSettings.soundEnabled && feedbackSettings.hapticEnabled ->
+            "${(feedbackSettings.soundVolume * 100).toInt()}% vol · ${feedbackSettings.hapticIntensity.title}"
+        feedbackSettings.soundEnabled ->
+            "Sounds ${(feedbackSettings.soundVolume * 100).toInt()}% · Haptics off"
+        feedbackSettings.hapticEnabled ->
+            "Muted · ${feedbackSettings.hapticIntensity.title} haptics"
+        else -> "Muted · Haptics off"
+    }
     val hubTiles = listOf(
         HubTileSpec("appearance", "Appearance", "${activeTheme.name} · ${themeMode.title}", PhosphorIcons.Bold.Palette, Color(0xFF5B7CFA)),
-        HubTileSpec("sounds", "Sounds", if (feedbackSettings.soundEnabled) "${(feedbackSettings.soundVolume * 100).toInt()}% volume" else "Muted", PhosphorIcons.Bold.SpeakerHigh, Color(0xFF4CD4A9)),
-        HubTileSpec("haptics", "Haptics", if (feedbackSettings.hapticEnabled) "${feedbackSettings.hapticIntensity.title} pulse" else "Off", PhosphorIcons.Bold.Vibrate, Color(0xFFFFB74D)),
+        HubTileSpec("feedback", "Sounds & haptics", feedbackSubtitle, PhosphorIcons.Bold.SpeakerHigh, Color(0xFF4CD4A9)),
         HubTileSpec("motion", "Motion", "${animationMode.title} springs", PhosphorIcons.Bold.Sparkle, Color(0xFF9C7CF4)),
         HubTileSpec(
             id = "trust",
@@ -589,7 +610,7 @@ private fun SettingsHubContent(
         ),
         HubTileSpec("discovery", "Discovery", if (running) "Visible nearby" else "Hidden", PhosphorIcons.Bold.Broadcast, Color(0xFF26A69A), badge = if (running) "Live" else "Off"),
         HubTileSpec("performance", "Transfers", "${performanceProfile.title} · ${performanceTuning.maxConnections} conn", PhosphorIcons.Bold.Gauge, Color(0xFF78909C)),
-        HubTileSpec("storage", "Storage", "${if (allFilesMode) "All Files" else "SAF"} · $sharePath", PhosphorIcons.Bold.HardDrives, Color(0xFF7C8CFF), badge = if (allFilesMode) "All" else "SAF"),
+        HubTileSpec("storage", "Storage", "${if (allFilesMode) "All Files" else "SAF"} · $sharePath", PhosphorIcons.Bold.HardDrives, Color(0xFF7C8CFF)),
         HubTileSpec("about", "About LoBBY", "Help, legal & info", PhosphorIcons.Bold.Info, Color(0xFF64B5F6))
     ) + if (developerOptionsEnabled) {
         listOf(

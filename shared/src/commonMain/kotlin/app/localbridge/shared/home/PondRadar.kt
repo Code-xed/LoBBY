@@ -169,7 +169,6 @@ fun PondRadar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
             .height(410.dp)
             .clip(radarShape)
             .let {

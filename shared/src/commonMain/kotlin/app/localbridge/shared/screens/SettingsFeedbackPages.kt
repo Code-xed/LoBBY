@@ -27,20 +27,20 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Sparkle
 import com.adamglin.phosphoricons.bold.SpeakerHigh
-import com.adamglin.phosphoricons.bold.Vibrate
 import com.adamglin.phosphoricons.bold.Waveform
 
 @Composable
-internal fun SettingsSoundsPage(
+internal fun SettingsFeedbackPage(
     feedbackSettings: FeedbackSettings,
     onUpdateFeedbackSettings: (FeedbackSettings) -> Unit,
     onBack: () -> Unit
 ) {
     val feedback = LocalFeedback.current
+    val capability = feedback.hapticCapability
     SettingsCategoryPage(
-        title = "Sounds",
+        title = "Sounds & haptics",
         subtitle = "",
-        eyebrow = "AUDIO",
+        eyebrow = "FEEDBACK",
         icon = PhosphorIcons.Bold.SpeakerHigh,
         accent = Color(0xFF4CD4A9),
         onBack = onBack
@@ -53,6 +53,7 @@ internal fun SettingsSoundsPage(
                 accent = Color(0xFFFFB74D)
             )
         }
+
         LobbySection(title = "Sound effects", accent = Color(0xFF4CD4A9)) {
             LobbyGroupItem(index = 0, count = 2) {
                 SettingsToggle(
@@ -85,7 +86,7 @@ internal fun SettingsSoundsPage(
 
         val masterOn = feedbackSettings.soundEnabled
         val eventModifier = Modifier.graphicsLayer { alpha = if (masterOn) 1f else 0.5f }
-        LobbySection(title = "Per-event cues", accent = Color(0xFF4CD4A9)) {
+        LobbySection(title = "Audio cues", accent = Color(0xFF4CD4A9)) {
             val items: List<Triple<String, Boolean, Pair<SoundEvent, (Boolean) -> FeedbackSettings>>> = listOf(
                 Triple("Device found", feedbackSettings.soundDeviceFound, SoundEvent.DEVICE_FOUND to { v -> feedbackSettings.copy(soundDeviceFound = v) }),
                 Triple("Device selected", feedbackSettings.soundDeviceSelect, SoundEvent.DEVICE_SELECT to { v -> feedbackSettings.copy(soundDeviceSelect = v) }),
@@ -112,34 +113,16 @@ internal fun SettingsSoundsPage(
                 }
             }
         }
-    }
-}
 
-@Composable
-internal fun SettingsHapticsPage(
-    feedbackSettings: FeedbackSettings,
-    onUpdateFeedbackSettings: (FeedbackSettings) -> Unit,
-    onBack: () -> Unit
-) {
-    val feedback = LocalFeedback.current
-    val capability = feedback.hapticCapability
-    SettingsCategoryPage(
-        title = "Haptics",
-        subtitle = "",
-        eyebrow = "TACTILE",
-        icon = PhosphorIcons.Bold.Vibrate,
-        accent = Color(0xFFFFB74D),
-        onBack = onBack
-    ) {
         if (capability == HapticCapability.NONE) {
             SettingsInfoCard(
-                title = "Unsupported hardware",
+                title = "Haptics unavailable",
                 body = "This device doesn't support haptic feedback.",
                 icon = PhosphorIcons.Bold.Waveform,
                 accent = Color(0xFFFFB74D)
             )
         } else {
-            LobbySection(title = "Haptic feedback", accent = Color(0xFFFFB74D)) {
+            LobbySection(title = "Haptics", accent = Color(0xFFFFB74D)) {
                 LobbyGroupItem(index = 0, count = 1) {
                     SettingsToggle(
                         title = "Haptic feedback",
@@ -153,7 +136,7 @@ internal fun SettingsHapticsPage(
                 }
             }
             if (capability == HapticCapability.AMPLITUDE_CONTROL) {
-                LobbySection(title = "Intensity", accent = Color(0xFFFFB74D)) {
+                LobbySection(title = "Pulse strength", accent = Color(0xFFFFB74D)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         HapticIntensity.values().forEach { intensity ->
                             SettingsSelectable(
@@ -173,7 +156,7 @@ internal fun SettingsHapticsPage(
             }
             val hMasterOn = feedbackSettings.hapticEnabled
             val hMod = Modifier.graphicsLayer { alpha = if (hMasterOn) 1f else 0.5f }
-            LobbySection(title = "Categories", accent = Color(0xFFFFB74D)) {
+            LobbySection(title = "Tactile cues", accent = Color(0xFFFFB74D)) {
                 val cats: List<Triple<String, Boolean, Pair<HapticEvent, (Boolean) -> FeedbackSettings>>> = listOf(
                     Triple("Taps and selection", feedbackSettings.hapticTaps, HapticEvent.SELECTION to { v -> feedbackSettings.copy(hapticTaps = v) }),
                     Triple("Device selection", feedbackSettings.hapticDeviceSelect, HapticEvent.SELECTION to { v -> feedbackSettings.copy(hapticDeviceSelect = v) }),

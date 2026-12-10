@@ -3,7 +3,6 @@ package app.localbridge.shared
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,13 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,7 +44,6 @@ import app.localbridge.shared.brand.parseBrandColor
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
-import app.localbridge.shared.components.SettingsCategoryPage
 import app.localbridge.shared.components.SettingsRow
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyPressable
@@ -59,7 +54,6 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Code
 import com.adamglin.phosphoricons.bold.Copy
-import com.adamglin.phosphoricons.bold.Info
 import com.adamglin.phosphoricons.bold.Lightning
 import com.adamglin.phosphoricons.bold.Question
 
@@ -107,62 +101,6 @@ fun ProgressStyleSelector(
                 selected = selectedStyle == option,
                 onClick = { onSelectStyle(option) }
             )
-        }
-    }
-}
-
-/**
- * Revamped Help & About subpages styled with [SettingsCategoryPage], [LobbySection],
- * [LobbyGroupItem], and [LobbyPrimaryButton], consistent with the redesigned Settings UI.
- */
-@Composable
-fun SharedInfoPage(
-    page: String,
-    onBackToSettings: () -> Unit,
-    onOpenUrl: (String) -> Unit,
-    loopbackRunning: Boolean,
-    loopbackCopied: Boolean,
-    loopbackSteps: List<String>,
-    onRunLoopback: () -> Unit,
-    onCopyLoopbackLogs: () -> Unit,
-    brandConfig: LobbyBrandConfig = LobbyBrandConfig(),
-    customLogoBitmap: ImageBitmap? = null,
-    modifier: Modifier = Modifier
-) {
-    val feedback = LocalFeedback.current
-    val isHelp = page == "help"
-
-    Column(
-        modifier
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp)
-            .padding(top = 18.dp, bottom = 140.dp)
-    ) {
-        SettingsCategoryPage(
-            title = if (isHelp) "Help & troubleshooting" else "About LoBBY",
-            subtitle = if (isHelp) {
-                "Setup & troubleshooting"
-            } else {
-                "Local file sharing · Apache License 2.0"
-            },
-            eyebrow = if (isHelp) "HELP" else "ABOUT",
-            icon = if (isHelp) PhosphorIcons.Bold.Question else PhosphorIcons.Bold.Info,
-            accent = if (isHelp) Color(0xFF64B5F6) else Color(0xFF5B7CFA),
-            onBack = onBackToSettings,
-            footerTip = if (isHelp) null else "See THIRD_PARTY_NOTICES.md for dependency notices."
-        ) {
-            if (isHelp) {
-                HelpFaqSections()
-            } else {
-                AboutProjectAndSupportSections(
-                    brandConfig = brandConfig,
-                    customLogoBitmap = customLogoBitmap,
-                    onOpenUrl = onOpenUrl
-                )
-                AboutLicensesSections(onOpenUrl = onOpenUrl)
-                AboutAcknowledgementsSection(onOpenUrl = onOpenUrl)
-            }
         }
     }
 }

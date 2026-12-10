@@ -68,6 +68,7 @@ internal class DiscoveryAndStorageController(
     var webdavEnabled by mutableStateOf(
         store.prefs.getBoolean("webdav_enabled", false).also { LobbyServerService.webdavEnabled = it }
     )
+        private set
 
     var allFilesGranted by mutableStateOf(AndroidPlatformHelpers.hasAllFilesAccess())
     var allFilesMode by mutableStateOf(store.loadInitialAllFilesMode(allFilesGranted))
@@ -126,7 +127,7 @@ internal class DiscoveryAndStorageController(
         }
     }
 
-    fun setWebdavEnabled(enabled: Boolean) {
+    fun toggleWebdavEnabled(enabled: Boolean) {
         webdavEnabled = enabled
         LobbyServerService.webdavEnabled = enabled
         store.prefs.edit().putBoolean("webdav_enabled", enabled).apply()

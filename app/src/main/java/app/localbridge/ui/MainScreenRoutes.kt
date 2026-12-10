@@ -216,9 +216,9 @@ internal fun MainScreenRoutes(
                         transportMode = discoveryStorage.transportMode,
                         onSelectTransportMode = { discoveryStorage.selectTransportMode(it, onRequestWifiDirectPermission) },
                         webdavEnabled = discoveryStorage.webdavEnabled,
-                        onToggleWebdav = { discoveryStorage.setWebdavEnabled(it) },
+                        onToggleWebdav = { discoveryStorage.toggleWebdavEnabled(it) },
                         onUseWebdavFallback = {
-                            discoveryStorage.setWebdavEnabled(true)
+                            discoveryStorage.toggleWebdavEnabled(true)
                             onShowQrDialog()
                         },
                         brandConfig = appearance.brandConfig,
@@ -273,7 +273,7 @@ internal fun MainScreenRoutes(
                             transfer.transferStatus = "Sending"
                         },
                         onUseWebdavFallback = {
-                            discoveryStorage.setWebdavEnabled(true)
+                            discoveryStorage.toggleWebdavEnabled(true)
                             onShowQrDialog()
                         },
                         running = discoveryStorage.running,
@@ -553,7 +553,7 @@ internal fun MainScreenRoutes(
                         transportMode = discoveryStorage.transportMode,
                         onSelectTransportMode = { discoveryStorage.selectTransportMode(it, onRequestWifiDirectPermission) },
                         webdavEnabled = discoveryStorage.webdavEnabled,
-                        onToggleWebdav = { discoveryStorage.setWebdavEnabled(it) },
+                        onToggleWebdav = { discoveryStorage.toggleWebdavEnabled(it) },
                         themePack = appearance.themePack,
                         onSelectThemePack = { appearance.selectThemePack(it) },
                         availableThemes = app.localbridge.shared.design.LobbyThemeRegistry.allThemes(appearance.customThemes),

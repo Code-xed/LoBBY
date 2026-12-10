@@ -29,6 +29,7 @@ import app.localbridge.shared.design.MotionOptions
 import app.localbridge.shared.design.ThemeMode
 import app.localbridge.shared.design.presets.LobbyBuiltInThemes
 import app.localbridge.shared.feedback.FeedbackSettings
+import app.localbridge.shared.home.CircuitFlashSettings
 
 /**
  * Owns appearance, theme, radar, brand, feedback, developer-options, and local profile state.

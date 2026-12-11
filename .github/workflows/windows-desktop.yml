@@ -11,6 +11,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'gradle/**'
+      - '.github/workflows/windows-desktop.yml'
   pull_request:
     branches:
       - main
@@ -21,6 +22,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'gradle/**'
+      - '.github/workflows/windows-desktop.yml'
   workflow_dispatch:
 
 permissions:
@@ -48,6 +50,15 @@ jobs:
 
       - name: Compile and test desktop app
         run: gradle --no-daemon :desktopApp:test
+
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-desktop-screenshots
+          path: desktopApp/build/screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 7
 
   package-msi:
     name: Package Windows MSI
@@ -78,4 +89,117 @@ jobs:
           name: lobby-windows-msi
           path: desktopApp/build/compose/binaries/main/msi/*.msi
           if-no-files-found: error
+          retention-days: 7
+
+  install-smoke-test:
+    name: Install, launch and uninstall MSI
+    needs: package-msi
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download MSI artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lobby-windows-msi
+          path: msi
+
+      - name: Install, launch and verify installed app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $msi = Get-ChildItem -Path msi -Filter *.msi | Select-Object -First 1
+          if (-not $msi) { throw 'MSI artifact was not downloaded' }
+
+          $installLog = Join-Path $env:RUNNER_TEMP 'lobby-install.log'
+          $install = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @(
+            '/i', "`"$($msi.FullName)`"", '/qn', '/norestart', '/L*v', "`"$installLog`""
+          )
+          if ($install.ExitCode -notin @(0, 3010)) {
+            throw "MSI install failed with exit code $($install.ExitCode)"
+          }
+
+          $uninstallRoots = @(
+            'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+            'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+            'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          )
+          $entry = Get-ItemProperty -Path $uninstallRoots -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -like 'LoBBY*' } |
+            Select-Object -First 1
+          if (-not $entry) { throw 'MSI did not register LoBBY in the uninstall registry' }
+
+          $exe = $null
+          if ($entry.DisplayIcon) {
+            $iconPath = $entry.DisplayIcon -replace ',\s*-?\d+$', '' -replace '^"|"$', ''
+            if ((Test-Path $iconPath) -and ($iconPath -like '*.exe')) {
+              $exe = Get-Item $iconPath
+            }
+          }
+          if (-not $exe -and $entry.InstallLocation) {
+            $installDir = $entry.InstallLocation -replace '^"|"$', ''
+            $candidate = Join-Path $installDir 'LoBBY.exe'
+            if (Test-Path $candidate) { $exe = Get-Item $candidate }
+          }
+          if (-not $exe) {
+            $exe = Get-ChildItem -Path $env:LOCALAPPDATA -Filter 'LoBBY.exe' -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+          }
+          if (-not $exe) { throw 'Installed LoBBY.exe was not found' }
+          Write-Host "Launching $($exe.FullName)"
+
+          $stdoutLog = Join-Path $env:RUNNER_TEMP 'lobby-stdout.log'
+          $stderrLog = Join-Path $env:RUNNER_TEMP 'lobby-stderr.log'
+          $process = Start-Process -FilePath $exe.FullName -PassThru `
+            -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog
+          Start-Sleep -Seconds 3
+          if ($process.HasExited) {
+            throw "LoBBY exited during startup with code $($process.ExitCode)"
+          }
+
+          $identity = $null
+          for ($attempt = 0; $attempt -lt 60; $attempt++) {
+            try {
+              $identity = Invoke-RestMethod -Uri 'http://127.0.0.1:8765/api/lobby/v1/identity' -TimeoutSec 2
+              break
+            } catch {
+              Start-Sleep -Seconds 1
+            }
+          }
+          if (-not $identity) {
+            throw 'LoBBY did not serve its identity endpoint on port 8765'
+          }
+          if ($identity.deviceId -notmatch '^[0-9a-f]{32}$') {
+            throw "Unexpected deviceId in identity response: $($identity.deviceId)"
+          }
+          if (-not $identity.publicKey) {
+            throw 'Identity response did not contain a public key'
+          }
+          Write-Host "LoBBY is running: device=$($identity.name) id=$($identity.deviceId)"
+
+          if (-not $process.HasExited) {
+            $process.Kill()
+            $process.WaitForExit()
+          }
+
+          $productCode = $entry.PSChildName
+          $uninstall = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @(
+            '/x', $productCode, '/qn', '/norestart'
+          )
+          if ($uninstall.ExitCode -notin @(0, 3010)) {
+            throw "MSI uninstall failed with exit code $($uninstall.ExitCode)"
+          }
+          Write-Host 'Install, launch and uninstall smoke test passed'
+
+      - name: Upload smoke test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-install-smoke-logs
+          path: |
+            ${{ runner.temp }}/lobby-install.log
+            ${{ runner.temp }}/lobby-stdout.log
+            ${{ runner.temp }}/lobby-stderr.log
+          if-no-files-found: ignore
           retention-days: 7

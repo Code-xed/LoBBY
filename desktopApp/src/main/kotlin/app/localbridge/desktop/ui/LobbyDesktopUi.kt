@@ -112,6 +112,11 @@ fun LobbyDesktopApp(controller: DesktopController) {
             delay(200)
         }
     }
+    LobbyDesktopContent(controller)
+}
+
+@Composable
+internal fun LobbyDesktopContent(controller: DesktopController) {
     LobbyExpressiveTheme {
         Box(Modifier.fillMaxSize()) {
             Row(

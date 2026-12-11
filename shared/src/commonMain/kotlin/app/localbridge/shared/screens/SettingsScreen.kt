@@ -208,6 +208,7 @@ fun SettingsScreen(
     onUpdateProfile: (LocalProfile) -> Unit = {},
     onTriggerTestNotification: (String) -> Unit = {},
     onLaunchOnboarding: () -> Unit = {},
+    appVersion: String = "",
     developerOptionsEnabled: Boolean = false,
     onToggleDeveloperOptions: (Boolean) -> Unit = {}
 ) {
@@ -230,6 +231,7 @@ fun SettingsScreen(
             performanceTuning = performanceTuning,
             allFilesMode = allFilesMode,
             sharePath = sharePath,
+            appVersion = appVersion,
             developerOptionsEnabled = developerOptionsEnabled,
             onOpenProfileSheet = { showProfileSheet = true },
             onUpdateFeedbackSettings = onUpdateFeedbackSettings,
@@ -416,6 +418,7 @@ fun SettingsScreen(
         "about" -> SettingsAboutPage(
             brandConfig = brandConfig,
             customLogoBitmap = customLogoBitmap,
+            appVersion = appVersion,
             developerOptionsEnabled = developerOptionsEnabled,
             onToggleDeveloperOptions = onToggleDeveloperOptions,
             onOpenUrl = onOpenUrl,
@@ -439,6 +442,7 @@ fun SettingsScreen(
             performanceTuning = performanceTuning,
             allFilesMode = allFilesMode,
             sharePath = sharePath,
+            appVersion = appVersion,
             developerOptionsEnabled = developerOptionsEnabled,
             onOpenProfileSheet = { showProfileSheet = true },
             onUpdateFeedbackSettings = onUpdateFeedbackSettings,
@@ -485,6 +489,7 @@ private fun SettingsHubContent(
     performanceTuning: TransferTuning,
     allFilesMode: Boolean,
     sharePath: String,
+    appVersion: String = "",
     developerOptionsEnabled: Boolean,
     onOpenProfileSheet: () -> Unit,
     onUpdateFeedbackSettings: (FeedbackSettings) -> Unit,
@@ -665,7 +670,7 @@ private fun SettingsHubContent(
     val aboutTile = HubTileSpec(
         id = "about",
         title = "About LoBBY",
-        subtitle = "Help, legal & info",
+        subtitle = if (appVersion.isNotBlank()) "v${appVersion.trim().removePrefix("v")} · Help & info" else "Help, legal & info",
         icon = PhosphorIcons.Bold.Info,
         accent = Color(0xFF6366F1),
         shape = LobbyExpressiveShape.COOKIE_9

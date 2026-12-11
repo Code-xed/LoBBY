@@ -41,15 +41,21 @@ import com.adamglin.phosphoricons.bold.ShieldCheck
 internal fun SettingsAboutPage(
     brandConfig: LobbyBrandConfig,
     customLogoBitmap: ImageBitmap?,
+    appVersion: String = "",
     developerOptionsEnabled: Boolean,
     onToggleDeveloperOptions: (Boolean) -> Unit,
     onOpenUrl: (String) -> Unit,
     onSelectCategory: (String) -> Unit,
     onBack: () -> Unit
 ) {
+    val heroSubtitle = if (appVersion.isNotBlank()) {
+        "Version ${appVersion.trim().removePrefix("v")} · Apache License 2.0"
+    } else {
+        "Local file sharing · Apache License 2.0"
+    }
     SettingsCategoryPage(
         title = "About LoBBY",
-        subtitle = "Local file sharing · Apache License 2.0",
+        subtitle = heroSubtitle,
         eyebrow = "ABOUT",
         icon = PhosphorIcons.Bold.Info,
         accent = Color(0xFF6366F1),
@@ -59,6 +65,7 @@ internal fun SettingsAboutPage(
         AboutProjectAndSupportSections(
             brandConfig = brandConfig,
             customLogoBitmap = customLogoBitmap,
+            appVersion = appVersion,
             onOpenUrl = onOpenUrl
         )
 

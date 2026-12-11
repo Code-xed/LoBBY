@@ -608,6 +608,11 @@ internal fun MainScreenRoutes(
                         },
                         onTriggerTestNotification = { transfer.triggerTestNotification(it) },
                         onLaunchOnboarding = onLaunchOnboarding,
+                        appVersion = remember(context) {
+                            runCatching {
+                                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                            }.getOrNull().orEmpty()
+                        },
                         developerOptionsEnabled = appearance.developerOptionsEnabled,
                         onToggleDeveloperOptions = { appearance.toggleDeveloperOptions(it) }
                     )

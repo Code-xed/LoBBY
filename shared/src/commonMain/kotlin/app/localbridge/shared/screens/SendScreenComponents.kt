@@ -134,9 +134,17 @@ internal fun SendQueuedFilesSection(
             }
         } else {
             var showQueuedFilesSheet by remember { mutableStateOf(false) }
-            val collapseList = selectedFiles.size > 3
-            val displayedFiles = if (collapseList) emptyList() else selectedFiles
-            val fileRowsCount = if (collapseList) 2 else selectedFiles.size + 1
+            val openManageSheet = {
+                feedback.selection()
+                if (onOpenQueuedFiles != null) {
+                    onOpenQueuedFiles()
+                } else {
+                    showQueuedFilesSheet = true
+                }
+            }
+            val hasOverflow = selectedFiles.size > 3
+            val displayedFiles = if (hasOverflow) selectedFiles.take(3) else selectedFiles
+            val fileRowsCount = 1 + displayedFiles.size + if (hasOverflow) 1 else 0
             LobbySection(title = "Files to send", accent = MaterialTheme.colorScheme.primary) {
                 LobbyGroupItem(index = 0, count = fileRowsCount) {
                     Column(
@@ -148,7 +156,14 @@ internal fun SendQueuedFilesSection(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            FilePreviewStack(files = selectedFiles, thumbnailLoader = thumbnailLoader)
+                            FilePreviewStack(
+                                files = selectedFiles,
+                                thumbnailLoader = thumbnailLoader,
+                                modifier = Modifier.lobbyPressable(
+                                    shape = RoundedCornerShape(14.dp),
+                                    onClick = openManageSheet
+                                )
+                            )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     "${selectedFiles.size} ${if (selectedFiles.size == 1) "file" else "files"} ready",
@@ -227,25 +242,12 @@ internal fun SendQueuedFilesSection(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            val rowThumb by produceState<ImageBitmap?>(initialValue = null, key1 = item.id, key2 = item.name) {
-                                value = if (thumbnailLoader != null && item.id.isNotBlank()) thumbnailLoader(item) else null
-                            }
-                            if (rowThumb != null) {
-                                Image(
-                                    bitmap = rowThumb!!,
-                                    contentDescription = item.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                )
-                            } else {
-                                TonalIconChip(
-                                    icon = sendMimeIcon(item.mimeType, item.name),
-                                    accent = sendMimeAccent(item.mimeType, item.name),
-                                    sizeDp = 42
-                                )
-                            }
+                            QueuedFileThumbnail(
+                                item = item,
+                                thumbnailLoader = thumbnailLoader,
+                                sizeDp = 42,
+                                cornerRadiusDp = 12
+                            )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     item.name,
@@ -286,18 +288,11 @@ internal fun SendQueuedFilesSection(
                         }
                     }
                 }
-                if (collapseList) {
+                if (hasOverflow) {
                     LobbyGroupItem(
                         index = fileRowsCount - 1,
                         count = fileRowsCount,
-                        onClick = {
-                            feedback.selection()
-                            if (onOpenQueuedFiles != null) {
-                                onOpenQueuedFiles()
-                            } else {
-                                showQueuedFilesSheet = true
-                            }
-                        }
+                        onClick = openManageSheet
                     ) {
                         Box(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -323,6 +318,7 @@ internal fun SendQueuedFilesSection(
                         onClearFiles()
                         showQueuedFilesSheet = false
                     },
+                    thumbnailLoader = thumbnailLoader,
                     onDismissRequest = { showQueuedFilesSheet = false }
                 )
             }
@@ -744,12 +740,42 @@ internal fun friendlyFileKind(mimeType: String, name: String): String = when {
 }
 
 @Composable
+private fun QueuedFileThumbnail(
+    item: QueuedSendFileUi,
+    thumbnailLoader: (suspend (QueuedSendFileUi) -> ImageBitmap?)?,
+    sizeDp: Int,
+    cornerRadiusDp: Int
+) {
+    val thumb by produceState<ImageBitmap?>(initialValue = null, key1 = item.id, key2 = item.name) {
+        value = if (thumbnailLoader != null && item.id.isNotBlank()) thumbnailLoader(item) else null
+    }
+    val bmp = thumb
+    if (bmp != null) {
+        Image(
+            bitmap = bmp,
+            contentDescription = item.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(sizeDp.dp)
+                .clip(RoundedCornerShape(cornerRadiusDp.dp))
+        )
+    } else {
+        TonalIconChip(
+            icon = sendMimeIcon(item.mimeType, item.name),
+            accent = sendMimeAccent(item.mimeType, item.name),
+            sizeDp = sizeDp
+        )
+    }
+}
+
+@Composable
 fun QueuedFilesPreviewSheet(
     selectedFiles: List<QueuedSendFileUi>,
     totalBytes: Long,
     sending: Boolean,
     onRemoveFile: (Int) -> Unit,
     onClearFiles: () -> Unit,
+    thumbnailLoader: (suspend (QueuedSendFileUi) -> ImageBitmap?)? = null,
     onDismissRequest: () -> Unit
 ) {
     val feedback = LocalFeedback.current
@@ -782,7 +808,7 @@ fun QueuedFilesPreviewSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)
             ) {
-                itemsIndexed(selectedFiles) { index, item ->
+                itemsIndexed(selectedFiles, key = { index, item -> "${index}_${item.id}_${item.name}" }) { index, item ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -792,10 +818,11 @@ fun QueuedFilesPreviewSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        TonalIconChip(
-                            icon = sendMimeIcon(item.mimeType, item.name),
-                            accent = sendMimeAccent(item.mimeType, item.name),
-                            sizeDp = 38
+                        QueuedFileThumbnail(
+                            item = item,
+                            thumbnailLoader = thumbnailLoader,
+                            sizeDp = 38,
+                            cornerRadiusDp = 10
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(

@@ -55,6 +55,7 @@ import app.localbridge.shared.components.SheetHeader
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.receive.IncomingSheet
 import app.localbridge.shared.screens.FileSelectorBreadcrumb
+import app.localbridge.shared.screens.FileSelectorNode
 import app.localbridge.shared.screens.FileSelectorSheet
 import app.localbridge.shared.screens.FirstLaunchGuideOverlay
 import app.localbridge.shared.screens.GuidePermissionItem
@@ -588,6 +589,20 @@ internal fun MainOverlays(
             onClearFiles = {
                 transfer.selectedFiles = emptyList()
                 discoveryStorage.showQueuedFilesSheet = false
+            },
+            thumbnailLoader = { item ->
+                withContext(Dispatchers.IO) {
+                    FileSelectorRepository.loadThumbnail(
+                        context,
+                        FileSelectorNode(
+                            id = item.id,
+                            name = item.name,
+                            isFolder = false,
+                            sizeBytes = item.size,
+                            mimeType = item.mimeType
+                        )
+                    )
+                }
             },
             onDismissRequest = { discoveryStorage.showQueuedFilesSheet = false }
         )

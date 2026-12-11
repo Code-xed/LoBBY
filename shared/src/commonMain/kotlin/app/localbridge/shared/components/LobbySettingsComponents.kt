@@ -775,9 +775,7 @@ fun SettingsCategoryPage(
     } else 0f
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
@@ -791,14 +789,14 @@ fun SettingsCategoryPage(
                 modifier = Modifier
                     .lobbyPressable(shape = backShape, onClick = onBack)
                     .let {
-                        if (spec.isGlass) {
+                        if (spec.isGlass || spec.hasBorderStroke) {
                             it.lobbyGlassSurface(backShape, spec, backBg, fillAlpha = spec.elevatedFillAlpha)
                         } else {
                             it
                         }
                     },
                 shape = backShape,
-                color = if (spec.isGlass) Color.Transparent else backBg,
+                color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else backBg,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ) {
                 Row(
@@ -823,7 +821,7 @@ fun SettingsCategoryPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(spec.shapes.cardRadiusDp.dp))
-                .background(Brush.verticalGradient(listOf(pair.container.copy(alpha = 0.72f), MaterialTheme.colorScheme.surface)))
+                .background(Brush.verticalGradient(listOf(pair.container.copy(alpha = 0.72f), pair.container.copy(alpha = 0.16f))))
                 .padding(horizontal = 16.dp, vertical = 18.dp)
         ) {
             Canvas(Modifier.matchParentSize()) {

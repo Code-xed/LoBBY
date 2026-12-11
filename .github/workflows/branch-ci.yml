@@ -1,12 +1,30 @@
-name: LoBBY Branch & PR Validation
+name: LoBBY Android Branch & PR Validation
 
 on:
   push:
     branches-ignore:
       - main
+    paths:
+      - 'app/**'
+      - 'shared/**'
+      - 'experimental/**'
+      - 'WebDAV-UI/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
   pull_request:
     branches:
       - main
+    paths:
+      - 'app/**'
+      - 'shared/**'
+      - 'experimental/**'
+      - 'WebDAV-UI/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
 
 permissions:
   contents: read

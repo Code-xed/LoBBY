@@ -105,11 +105,12 @@ class CryptoTest {
         LobbyCrypto.decryptStreamToFile(
             ByteArrayInputStream(encrypted.toByteArray()),
             target,
-            0L,
+            plain.size.toLong(),
             key,
             "transfer",
             0,
-            0
+            0,
+            0L
         )
         assertArrayEquals(plain, target.readBytes())
 
@@ -118,11 +119,12 @@ class CryptoTest {
             LobbyCrypto.decryptStreamToFile(
                 ByteArrayInputStream(tampered),
                 File(temp.toFile(), "tampered.bin"),
-                0L,
+                plain.size.toLong(),
                 key,
                 "transfer",
                 0,
-                0
+                0,
+                0L
             )
         }
     }

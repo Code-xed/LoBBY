@@ -14,8 +14,8 @@ class LobbyNavigatorTest {
         assertEquals(LobbyRoute.Home, nav.currentRoute)
         assertFalse(nav.canGoBack)
 
-        nav.navigate(LobbyRoute.Help)
-        assertEquals(LobbyRoute.Help, nav.currentRoute)
+        nav.navigate(LobbyRoute.History)
+        assertEquals(LobbyRoute.History, nav.currentRoute)
         assertTrue(nav.canGoBack)
 
         assertTrue(nav.pop())
@@ -24,7 +24,7 @@ class LobbyNavigatorTest {
 
         nav.switchTab(LobbyRoute.Send)
         assertTrue(nav.canGoBack)
-        nav.navigate(LobbyRoute.About)
+        nav.navigate(LobbyRoute.SettingsCategory("about"))
         assertTrue(nav.canGoBack)
         nav.switchTab(LobbyRoute.Settings)
         assertEquals(LobbyRoute.Settings, nav.currentRoute)
@@ -44,14 +44,14 @@ class LobbyNavigatorTest {
         assertEquals(LobbyRoute.Send, LobbyRoute.fromLegacyPageId("send"))
         assertEquals(LobbyRoute.History, LobbyRoute.fromLegacyPageId("inbox"))
         assertEquals(LobbyRoute.Settings, LobbyRoute.fromLegacyPageId("settings"))
-        assertEquals(LobbyRoute.About, LobbyRoute.fromLegacyPageId("about"))
-        assertEquals(LobbyRoute.Help, LobbyRoute.fromLegacyPageId("help"))
+        assertEquals(LobbyRoute.SettingsCategory("about"), LobbyRoute.fromLegacyPageId("about"))
+        assertEquals(LobbyRoute.SettingsCategory("about_help"), LobbyRoute.fromLegacyPageId("help"))
 
         assertEquals("home", LobbyRoute.Home.toLegacyPageId())
         assertEquals("send", LobbyRoute.Send.toLegacyPageId())
         assertEquals("inbox", LobbyRoute.History.toLegacyPageId())
         assertEquals("settings", LobbyRoute.Settings.toLegacyPageId())
-        assertEquals("about", LobbyRoute.About.toLegacyPageId())
-        assertEquals("help", LobbyRoute.Help.toLegacyPageId())
+        assertEquals("settings", LobbyRoute.SettingsCategory("about").toLegacyPageId())
+        assertEquals("settings", LobbyRoute.SettingsCategory("about_help").toLegacyPageId())
     }
 }

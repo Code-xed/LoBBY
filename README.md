@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/lobby-banner.svg" alt="LoBBY Brand Banner" width="100%" />
+<img src="docs/assets/lobby-banner.svg" alt="LoBBY Brand Banner" width="100%" />
 
 <br />
 
@@ -39,11 +39,11 @@ LoBBY discovers nearby LoBBY devices over local mDNS (`_lobby._tcp.`) and delive
 <div align="center">
   <table>
     <tr>
-      <td align="center"><img src="assets/lobby-screenshot.jpg" width="175" alt="LoBBY Home" /></td>
-      <td align="center"><img src="assets/lobby-screenshot-1.jpg" width="175" alt="LoBBY Preview 1" /></td>
-      <td align="center"><img src="assets/lobby-screenshot-2.jpg" width="175" alt="LoBBY Preview 2" /></td>
-      <td align="center"><img src="assets/lobby-screenshot-3.jpg" width="175" alt="LoBBY Preview 3" /></td>
-      <td align="center"><img src="assets/lobby-screenshot-4.jpg" width="175" alt="LoBBY Preview 4" /></td>
+      <td align="center"><img src="docs/assets/lobby-screenshot.jpg" width="175" alt="LoBBY Home" /></td>
+      <td align="center"><img src="docs/assets/lobby-screenshot-1.jpg" width="175" alt="LoBBY Preview 1" /></td>
+      <td align="center"><img src="docs/assets/lobby-screenshot-2.jpg" width="175" alt="LoBBY Preview 2" /></td>
+      <td align="center"><img src="docs/assets/lobby-screenshot-3.jpg" width="175" alt="LoBBY Preview 3" /></td>
+      <td align="center"><img src="docs/assets/lobby-screenshot-4.jpg" width="175" alt="LoBBY Preview 4" /></td>
     </tr>
   </table>
 </div>
@@ -85,14 +85,16 @@ LoBBY discovers nearby LoBBY devices over local mDNS (`_lobby._tcp.`) and delive
 
 ### Secure Paired Native Transfers
 - **Device Pairing & Trust:** Persistent Android Keystore P-256 identity with 6-digit ECDH verification-code confirmation and trusted-device management.
-- **Encrypted Parallel Transfers:** Signed session metadata and **AES-GCM** encrypted chunks across parallel multi-file workers with **Pause**, **Resume**, **Cancel**, **Retry**, live queued file thumbnail previews, silent heads-up preview notifications, and a quiet status bar indicator while discoverable.
-- **Safe Staging & History:** Incoming transfers stage privately before finalizing into your selected folder (`Downloads/LobbyShare` by default with All Files Access, or SAF), with full **Transfer History** filtering and open/share/delete actions.
-- **Browser & WebDAV Mode:** Built-in local URL + QR code fallback with an offline-bundled React web interface (`WebDAV-UI/`), custom WebDAV serve folder option, pluggable website folder, and Android Share Sheet intake.
+- **Encrypted Parallel Transfers:** Signed session metadata and **AES-GCM** encrypted chunks across parallel multi-file workers with **Pause**, **Resume**, **Cancel**, **Retry**, silent heads-up request/progress notifications, and a quiet status-bar indicator while discoverable.
+- **Queue & Incoming Card:** Interactive `FilePreviewStack`, live thumbnails across the queue preview and `Manage queued files` sheet, and a tabbed `IncomingTransferCard` with bounded scrolling and per-file open/share/delete actions for completed items.
+- **Unified History & Browser Mode:** Home `Recent transfers` strip (up to 4 entries + `View all` into dedicated `Transfer history` with filters and `LobbySheet` details), plus built-in local URL + QR code fallback with an offline-bundled React web interface (`WebDAV-UI/`), custom WebDAV serve folder option, pluggable website folder, and Android Share Sheet intake.
 
-### Theme Engine, Radars & Feedback
-- **Material Frosted Glass & Theme Presets:** Built-in **Material 3** (dense frosted glass surfaces, buttons, chips, and floating dock), **Apple Liquid Glass**, and **Fluent UI**, plus runtime **W3C Design Tokens JSON** and **TailwindThemeMaker CSS/JSON** preset/bundle import & export.
-- **Home Radar Modes & Customizer:** Switch between **Pond Radar** (animated water ripples) and **Circuit Flash** (real-time FBM domain-warped dot-matrix grid with 5 presets, hex customization, tap bursts, and 19 tuning sliders — optionally syncing app-wide accents to the radar).
-- **Space-Bot Sigils & Audio-Tactile Polish:** Deterministic 5×5 orbital sigil avatars (`DeviceAvatarV2`) with squiggly progress rings, authored `.wav` cues (`SoundPool`), explicit-amplitude haptic waveforms (`VibrationEffect`), circular theme reveal animations, and an interactive **Brand & Asset Studio** with switchable launcher icons.
+### Theme Engine, Radars & Expressive UI
+- **First-Launch Guide:** Skippable onboarding slide flow introducing storage, notifications, and nearby Wi-Fi permissions after the splash animation finishes.
+- **Expressive Bento Settings:** Saturated HSL category tiles with distinct polygon/flower contours, unified `Sounds & haptics` settings, compact category heroes with integrated `Back` pills, live app version display in About, and **Developer Options** gating for the **Brand & Asset Studio** and **UI Testing Lab**.
+- **Material Frosted Glass & Theme Presets:** Built-in **Material 3**, **Apple Liquid Glass**, and **Fluent UI**, plus runtime **W3C Design Tokens JSON** and **TailwindThemeMaker CSS/JSON** preset/bundle import & export.
+- **Home Radar Modes & Customizer:** Switch between **Pond Radar** (animated water ripples) and **Circuit Flash** (real-time FBM domain-warped dot-matrix grid with 5 presets, Dark/Light auto-adapting background counterparts with manual per-mode override, tap bursts, and modal customizer sheet).
+- **Space-Bot Sigils & Audio-Tactile Polish:** Deterministic 5×5 orbital sigil avatars (`DeviceAvatarV2`) with accent-adaptive colors and squiggly progress rings, authored `.wav` cues (`SoundPool`), explicit-amplitude haptic waveforms (`VibrationEffect`), circular theme reveal animations, and switchable launcher icons.
 
 ---
 
@@ -131,6 +133,14 @@ LoBBY discovers nearby LoBBY devices over local mDNS (`_lobby._tcp.`) and delive
 - [ ] Encrypted pre-accept image/video thumbnails & Compose macrobenchmark profiles
 
 </details>
+
+---
+
+## Documentation
+
+- [`docs/NETWORK_ARCHITECTURE.md`](docs/NETWORK_ARCHITECTURE.md) — Discovery, pairing, encrypted chunk transfer protocol, and platform notes
+- [`WebDAV-UI/README.md`](WebDAV-UI/README.md) — Browser WebDAV frontend build & interface workflow
+- [`CHANGELOG.md`](CHANGELOG.md) — Historical milestone summary (GitHub Release notes are auto-generated from commit history in [`android-build.yml`](.github/workflows/android-build.yml))
 
 ---
 

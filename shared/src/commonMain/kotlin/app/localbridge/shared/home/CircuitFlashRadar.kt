@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
@@ -137,13 +138,34 @@ fun CircuitFlashRadar(
     val visibleDevices = devices.take(6)
     val overflowCount = (devices.size - visibleDevices.size).coerceAtLeast(0)
 
-    val surfaceBg = CircuitFlashSettings.parseHexColorOrNull(settings.backgroundHex)
-        ?: MaterialTheme.colorScheme.surfaceContainerLow
-    val signalColor = CircuitFlashSettings.parseHexColorOrNull(settings.signalHex) ?: Color(0xFF96E4CB)
-    val accentColor = CircuitFlashSettings.parseHexColorOrNull(settings.accentHex) ?: Color(0xFF88E7EA)
+    val themeSpec = LocalLobbyThemeSpec.current
+    val surfaceBg = settings.resolveBackground(
+        themeBackground = MaterialTheme.colorScheme.surfaceContainerLow,
+        isDark = themeSpec.isDark
+    )
+    val isSurfaceDark = surfaceBg.luminance() < 0.42f
+    val radarOnSurface = if (isSurfaceDark) Color(0xFFF3F6FC) else Color(0xFF131923)
+    val radarOnSurfaceVariant = if (isSurfaceDark) Color(0xFFB3C0D4) else Color(0xFF475569)
+    val rawSignalColor = CircuitFlashSettings.parseHexColorOrNull(settings.signalHex) ?: Color(0xFF96E4CB)
+    val rawAccentColor = CircuitFlashSettings.parseHexColorOrNull(settings.accentHex) ?: Color(0xFF88E7EA)
+    val signalColor = if (isSurfaceDark || rawSignalColor.luminance() < 0.35f) {
+        rawSignalColor
+    } else {
+        Color(rawSignalColor.red * 0.46f, rawSignalColor.green * 0.46f, rawSignalColor.blue * 0.46f, 1f)
+    }
+    val accentColor = if (isSurfaceDark || rawAccentColor.luminance() < 0.35f) {
+        rawAccentColor
+    } else {
+        Color(rawAccentColor.red * 0.46f, rawAccentColor.green * 0.46f, rawAccentColor.blue * 0.46f, 1f)
+    }
 
-    val config = remember(surfaceBg, isRadarActive, mode, settings) {
-        settings.toConfig(themeBackground = surfaceBg, isRadarActive = isRadarActive, mode = mode)
+    val config = remember(surfaceBg, isRadarActive, mode, settings, themeSpec.isDark) {
+        settings.toConfig(
+            themeBackground = surfaceBg,
+            isRadarActive = isRadarActive,
+            mode = mode,
+            isDark = isSurfaceDark
+        )
     }
 
     val engine = remember { CircuitFlashEngine() }
@@ -190,12 +212,10 @@ fun CircuitFlashRadar(
     val nodeCenters = remember { mutableStateOf<List<Offset>>(emptyList()) }
     val trackingPath = remember { Path() }
 
-    val themeSpec = LocalLobbyThemeSpec.current
     val radarShape = RoundedCornerShape(themeSpec.shapes.cardRadiusDp.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
             .height(410.dp)
             .clip(radarShape)
             .let {
@@ -210,7 +230,7 @@ fun CircuitFlashRadar(
             },
         shape = radarShape,
         color = if (themeSpec.isGlass) Color.Transparent else surfaceBg,
-        contentColor = MaterialTheme.colorScheme.onSurface
+        contentColor = radarOnSurface
     ) {
         Box(Modifier.fillMaxSize()) {
             Canvas(
@@ -286,7 +306,7 @@ fun CircuitFlashRadar(
                         Text(
                             "You",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = radarOnSurfaceVariant,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -327,7 +347,7 @@ fun CircuitFlashRadar(
                                     text = device.name.removePrefix("LoBBY-"),
                                     fontSize = 11.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    color = radarOnSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -335,7 +355,7 @@ fun CircuitFlashRadar(
                                     text = device.host.substringAfterLast('.').let { "NODE .$it" },
                                     fontFamily = monoFamily,
                                     fontSize = 9.sp,
-                                    color = signalColor.copy(alpha = 0.85f)
+                                    color = signalColor.copy(alpha = 0.90f)
                                 )
                             }
                         }

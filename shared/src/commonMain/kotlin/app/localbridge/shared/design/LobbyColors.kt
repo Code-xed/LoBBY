@@ -4,7 +4,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
+import kotlin.math.abs
 
 /** User-selectable theme mode. */
 enum class ThemeMode(val title: String, val subtitle: String) {
@@ -77,23 +77,60 @@ val ObsidianLightColors: ColorScheme = lightColorScheme(
     onError = Color(0xFFFFFFFF)
 )
 
+private fun rgbToHsl(color: Color): FloatArray {
+    val r = color.red
+    val g = color.green
+    val b = color.blue
+    val maxC = maxOf(r, g, b)
+    val minC = minOf(r, g, b)
+    val delta = maxC - minC
+    val l = (maxC + minC) / 2f
+    val s = if (delta == 0f) 0f else delta / (1f - abs(2f * l - 1f))
+    val h = when {
+        delta == 0f -> 0f
+        maxC == r -> 60f * (((g - b) / delta) % 6f)
+        maxC == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }.let { if (it < 0f) it + 360f else it }
+    return floatArrayOf(h, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+}
+
 /**
- * Derives an accessible tonal container and content pair from an arbitrary accent color,
- * blending with the active surface base when provided.
+ * Derives a vibrant HSL tonal container and foreground pair from an accent hue
+ * so category tiles and icon chips stay saturated without washing out.
  */
 fun tonal(
     accent: Color,
     dark: Boolean,
     surfaceBase: Color = if (dark) Color(0xFF191F2C) else Color.White,
     onSurfaceBase: Color = if (dark) Color.White else Color(0xFF111520)
-): TonalPair = if (dark) {
-    TonalPair(
-        container = lerp(surfaceBase, accent, 0.24f),
-        content = lerp(accent, onSurfaceBase, 0.68f)
-    )
-} else {
-    TonalPair(
-        container = lerp(surfaceBase, accent, 0.16f),
-        content = lerp(accent, onSurfaceBase, 0.42f)
-    )
+): TonalPair {
+    val (h, s, _) = rgbToHsl(accent)
+    return if (dark) {
+        TonalPair(
+            container = Color.hsl(
+                hue = h,
+                saturation = (s * 0.80f).coerceIn(0.45f, 0.85f),
+                lightness = 0.27f
+            ),
+            content = Color.hsl(
+                hue = h,
+                saturation = s.coerceAtMost(0.88f),
+                lightness = 0.86f
+            )
+        )
+    } else {
+        TonalPair(
+            container = Color.hsl(
+                hue = h,
+                saturation = (s * 0.78f).coerceIn(0.45f, 0.82f),
+                lightness = 0.83f
+            ),
+            content = Color.hsl(
+                hue = h,
+                saturation = s.coerceAtMost(0.88f),
+                lightness = 0.26f
+            )
+        )
+    }
 }

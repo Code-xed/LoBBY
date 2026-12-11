@@ -1,7 +1,6 @@
 package app.localbridge.shared.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,11 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -42,9 +38,7 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.DiscoveryTransportMode
-import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
-import app.localbridge.shared.ManropeFamily
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.SectionLabel
@@ -61,7 +55,6 @@ import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
 import app.localbridge.shared.components.LobbySwitch
 import app.localbridge.shared.components.SettingsInfoCard
-import app.localbridge.shared.components.deviceSigilPrimaryColor
 import app.localbridge.shared.brand.LobbyActiveLogoMark
 import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.receive.IncomingTransferCard
@@ -71,12 +64,8 @@ import app.localbridge.shared.components.LocalSheetClose
 import app.localbridge.shared.components.SheetHeader
 import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.design.lobbyReveal
-import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
-import app.localbridge.shared.feedback.SoundEvent
-import app.localbridge.shared.formatDuration
 import app.localbridge.shared.formatFileSize
-import app.localbridge.shared.formatSpeed
 import app.localbridge.shared.home.CircuitFlashRadar
 import app.localbridge.shared.home.CircuitFlashSettings
 import app.localbridge.shared.home.DiscoveryUiState
@@ -135,6 +124,7 @@ fun HomeScreen(
     customLogoBitmap: ImageBitmap? = null,
     pairingInProgress: Boolean = false,
     onPairDevice: (DiscoveredDevice) -> Unit = {},
+    onSelectHistoryEntry: (TransferHistoryEntry) -> Unit = {},
     onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit = { _, _ -> },
     onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit = {}
 ) {
@@ -157,7 +147,6 @@ fun HomeScreen(
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
             .lobbyReveal(0, key = "homeHeader"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -187,14 +176,14 @@ fun HomeScreen(
     }
 
     // Needs attention: pairing requests
-    AnimatedVisibility(visible = pairingRequests.isNotEmpty(), modifier = Modifier.padding(horizontal = 12.dp)) {
+    AnimatedVisibility(visible = pairingRequests.isNotEmpty()) {
         LobbySection(title = "Pairing requests", accent = MaterialTheme.colorScheme.primary) {
             pairingRequests.forEachIndexed { index, request ->
                 LobbyGroupItem(index = index, count = pairingRequests.size) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(request.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Verification code: ${request.code} · Compare this code with the sender before accepting.",
+                            "Code ${request.code} · Match on sender before accepting",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
@@ -220,7 +209,7 @@ fun HomeScreen(
     }
 
     // Needs attention: incoming transfers
-    AnimatedVisibility(visible = incomingTransfers.isNotEmpty(), modifier = Modifier.padding(horizontal = 12.dp)) {
+    AnimatedVisibility(visible = incomingTransfers.isNotEmpty()) {
         LobbySection(title = "Incoming transfers", accent = MaterialTheme.colorScheme.tertiary) {
             incomingTransfers.forEachIndexed { index, request ->
                 LobbyGroupItem(index = index, count = incomingTransfers.size) {
@@ -251,9 +240,7 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -346,81 +333,123 @@ fun HomeScreen(
     if (linkNegotiation?.isSuboptimalOn24Ghz == true) {
         SettingsInfoCard(
             title = "Faster ${linkNegotiation.mutualLabel} link available",
-            body = "Both devices support ${linkNegotiation.mutualLabel}, but the active link is 2.4 GHz" +
+            body = "Connected on 2.4 GHz" +
                 (if (linkNegotiation.linkSpeedMbps > 0) " (${linkNegotiation.linkSpeedMbps} Mbps)" else "") +
-                ". Switch Hotspot to 5 GHz for faster transfers, then revert when finished.",
+                ". Switch Hotspot to 5 GHz for faster transfers.",
             icon = PhosphorIcons.Bold.WifiHigh,
             accent = Color(0xFFFFB74D),
             actionLabel = "Hotspot",
-            onAction = onOpenHotspotSettings,
-            modifier = Modifier.padding(horizontal = 12.dp)
+            onAction = onOpenHotspotSettings
         )
     }
 
-    // Recent strip (last 3 entries + See all)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .lobbyReveal(3, key = "homeRecent"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    // Unified recent transfers card (up to 4 compact entries + View all)
+    val recent = historyEntries.take(4)
+    LobbySection(
+        title = "Recent transfers",
+        accent = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.lobbyReveal(3, key = "homeRecent")
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel("RECENT TRANSFERS")
-                if (hasUnseenHistory) {
-                    Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                }
-            }
-            TextButton(onClick = onOpenHistory) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text("See all", fontWeight = FontWeight.SemiBold)
-                    Icon(
-                        imageVector = PhosphorIcons.Bold.ArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
-        val recent = historyEntries.take(3)
         if (recent.isEmpty()) {
-            LobbySection {
-                LobbyGroupItem(index = 0, count = 1, onClick = onOpenHistory) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(PhosphorIcons.Bold.Tray, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Text("No transfers yet · View history", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            LobbyGroupItem(index = 0, count = 1, onClick = onOpenHistory) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(PhosphorIcons.Bold.Tray, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(
+                        "No transfers yet",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("View all", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(PhosphorIcons.Bold.ArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
                     }
                 }
             }
         } else {
-            LobbySection {
-                recent.forEachIndexed { index, entry ->
-                    LobbyGroupItem(index = index, count = recent.size, onClick = onOpenHistory) {
-                        Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium, maxLines = 1)
-                                Text(
-                                    "${entry.sender} · ${formatFileSize(entry.size)}",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontFamily = JetBrainsMonoFamily(),
-                                    fontSize = 11.sp
-                                )
-                            }
+            val rowCount = recent.size + 1
+            recent.forEachIndexed { index, entry ->
+                LobbyGroupItem(index = index, count = rowCount, onClick = { onSelectHistoryEntry(entry) }) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                formatTimestamp(entry.timestamp).ifBlank { entry.status },
-                                color = MaterialTheme.colorScheme.primary,
+                                entry.name,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${entry.sender} · ${formatFileSize(entry.size)}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontFamily = JetBrainsMonoFamily(),
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Text(
+                            formatTimestamp(entry.timestamp).ifBlank { entry.status },
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            LobbyGroupItem(index = rowCount - 1, count = rowCount, onClick = onOpenHistory) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "View all",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (hasUnseenHistory) {
+                            Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "${historyEntries.size}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = JetBrainsMonoFamily(),
+                            fontSize = 12.sp
+                        )
+                        Icon(
+                            imageVector = PhosphorIcons.Bold.ArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
                     }
                 }
             }
@@ -430,7 +459,7 @@ fun HomeScreen(
     // Consolidated WebDAV & Browser QR access card
     val homeThemeSpec = LocalLobbyThemeSpec.current
     val webdavCardShape = RoundedCornerShape(if (homeThemeSpec.isGlass) 20.dp else 18.dp)
-    Box(Modifier.padding(horizontal = 12.dp).lobbyReveal(4, key = "homeBrowser")) {
+    Box(Modifier.lobbyReveal(4, key = "homeBrowser")) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -453,9 +482,9 @@ fun HomeScreen(
                         Text("WebDAV & Browser access", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
                             when {
-                                !webdavEnabled -> "Off · Tap to share via browser or WebDAV"
+                                !webdavEnabled -> "Off"
                                 url != null -> url
-                                else -> "Turn on LoBBY above for local browser link"
+                                else -> "Turn on LoBBY to start browser sharing"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -464,30 +493,6 @@ fun HomeScreen(
                         )
                     }
                     LobbySwitch(checked = webdavEnabled, onCheckedChange = onToggleWebdav)
-                }
-
-                AnimatedVisibility(
-                    visible = !webdavEnabled,
-                    modifier = Modifier.align(Alignment.Start)
-                ) {
-                    TextButton(
-                        onClick = {
-                            feedback.selection()
-                            onUseWebdavFallback()
-                        }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("Having problems transferring? Use WebDAV mode instead", fontSize = 12.sp)
-                            Icon(
-                                imageVector = PhosphorIcons.Bold.ArrowRight,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
                 }
 
                 AnimatedVisibility(visible = webdavEnabled) {
@@ -520,7 +525,7 @@ fun HomeScreen(
                         }
                     } else {
                         Text(
-                            "Turn on LoBBY above to generate a local HTTP address and QR code.",
+                            "Turn on LoBBY to start browser sharing.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp
                         )
@@ -535,12 +540,12 @@ fun HomeScreen(
             val closeSheet = LocalSheetClose.current
             SheetHeader(
                 title = "Nearby devices",
-                subtitle = if (nearbyDevices.isEmpty()) "Waiting for devices on the same network" else "${nearbyDevices.size} device(s) discovered",
+                subtitle = if (nearbyDevices.isEmpty()) "None found" else "${nearbyDevices.size} found",
                 icon = PhosphorIcons.Bold.Users
             )
             if (nearbyDevices.isEmpty()) {
                 Text(
-                    "Turn on LoBBY on another device connected to the same Wi-Fi or hotspot.",
+                    "Turn on LoBBY on another device on the same Wi-Fi or hotspot.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )

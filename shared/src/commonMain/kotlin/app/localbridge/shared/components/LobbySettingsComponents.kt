@@ -15,7 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,9 +54,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,16 +77,13 @@ import app.localbridge.shared.design.lobbyReveal
 import app.localbridge.shared.design.tonal
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.ArrowLeft
 import com.adamglin.phosphoricons.bold.CaretRight
 import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.bold.X
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 @Composable
-private fun isDarkSurface(): Boolean =
-    MaterialTheme.colorScheme.surface.luminance() < 0.5f || isSystemInDarkTheme() && MaterialTheme.colorScheme.background.luminance() < 0.5f
+private fun isDarkSurface(): Boolean = LocalLobbyThemeSpec.current.isDark
 
 @Composable
 fun TonalIconChip(
@@ -651,14 +647,15 @@ fun SettingsHubTile(
     icon: ImageVector,
     accent: Color,
     badgeText: String? = null,
+    tileShape: LobbyExpressiveShape = LobbyExpressiveShape.FLOWER_6,
+    compact: Boolean = false,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    extraContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val pair = tonal(
         accent = accent,
-        dark = isDarkSurface(),
-        surfaceBase = MaterialTheme.colorScheme.surfaceContainer,
-        onSurfaceBase = MaterialTheme.colorScheme.onSurface
+        dark = isDarkSurface()
     )
     val mode = LocalAnimationMode.current
     val rotation = if (mode == AnimationMode.FULL) {
@@ -672,34 +669,34 @@ fun SettingsHubTile(
     } else 0f
 
     val spec = LocalLobbyThemeSpec.current
-    val shape = RoundedCornerShape(spec.shapes.cardRadiusDp.dp)
+    val cardCorner = spec.shapes.cardRadiusDp.coerceAtLeast(24f).dp
+    val shape = RoundedCornerShape(cardCorner)
+    val iconShape: Shape = tileShape.toComposeShape()
+    val cornerSize = if (compact) 118.dp else 156.dp
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .lobbyPressable(shape = shape, onClick = onClick)
-            .let { if (spec.isGlass || spec.hasBorderStroke) it.lobbyGlassSurface(shape, spec, pair.container) else it },
+            .lobbyPressable(shape = shape, onClick = onClick),
         shape = shape,
-        color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else pair.container,
-        contentColor = pair.content
+        color = pair.container,
+        contentColor = pair.content,
+        border = if (spec.isGlass || spec.hasBorderStroke) {
+            BorderStroke(spec.borders.cardStrokeDp.coerceAtLeast(0.85f).dp, pair.content.copy(alpha = 0.22f))
+        } else null
     ) {
         Box(Modifier.fillMaxSize()) {
-            Canvas(
-                Modifier
-                    .size(116.dp)
+            Box(
+                modifier = Modifier
+                    .size(cornerSize)
                     .align(Alignment.BottomEnd)
-            ) {
-                val center = Offset(size.width * 0.85f, size.height * 0.85f)
-                rotate(rotation, pivot = center) {
-                    drawPath(
-                        path = buildStarPolygonPath(center, size.minDimension * 0.55f, lobes = 6),
-                        color = pair.content.copy(alpha = 0.1f)
-                    )
-                }
-            }
+                    .offset(26.dp, 26.dp)
+                    .graphicsLayer { rotationZ = rotation }
+                    .background(pair.content.copy(alpha = 0.16f), iconShape)
+            )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp),
+                    .padding(if (compact) 15.dp else 18.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -707,13 +704,29 @@ fun SettingsHubTile(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TonalIconChip(icon = icon, accent = accent, sizeDp = 42)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(pair.content.copy(alpha = 0.20f), iconShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = pair.content,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                     if (!badgeText.isNullOrBlank()) {
-                        Surface(shape = CircleShape, color = pair.content.copy(alpha = 0.14f)) {
+                        Surface(
+                            shape = CircleShape,
+                            color = pair.content,
+                            contentColor = pair.container
+                        ) {
                             Text(
                                 badgeText,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                color = pair.content,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                color = pair.container,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1
@@ -721,22 +734,25 @@ fun SettingsHubTile(
                         }
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = pair.content,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = pair.content.copy(alpha = 0.80f),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (subtitle.isNotBlank() && extraContent == null) {
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = pair.content.copy(alpha = 0.84f),
+                            maxLines = if (compact) 1 else 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    extraContent?.invoke(this)
                 }
             }
         }
@@ -751,15 +767,14 @@ fun SettingsCategoryPage(
     icon: ImageVector,
     accent: Color,
     onBack: () -> Unit,
+    tileShape: LobbyExpressiveShape = LobbyExpressiveShape.FLOWER_6,
     footerTip: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val pair = tonal(
         accent = accent,
-        dark = isDarkSurface(),
-        surfaceBase = MaterialTheme.colorScheme.surfaceContainer,
-        onSurfaceBase = MaterialTheme.colorScheme.onSurface
+        dark = isDarkSurface()
     )
     val spec = LocalLobbyThemeSpec.current
     val mode = LocalAnimationMode.current
@@ -772,32 +787,101 @@ fun SettingsCategoryPage(
             label = "catRot"
         ).value
     } else 0f
+    val heroComposeShape = tileShape.toComposeShape()
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(spec.shapes.cardRadiusDp.dp))
-                .background(Brush.verticalGradient(listOf(pair.container.copy(alpha = 0.72f), MaterialTheme.colorScheme.surface)))
-                .padding(horizontal = 16.dp, vertical = 18.dp)
+                .background(Brush.verticalGradient(listOf(pair.container.copy(alpha = 0.82f), pair.container.copy(alpha = 0.18f))))
+                .padding(horizontal = 16.dp, vertical = 16.dp)
         ) {
             Canvas(Modifier.matchParentSize()) {
-                val cornerCenter = Offset(size.width * 0.92f, size.height * 0.2f)
+                val cornerCenter = Offset(size.width * 0.90f, size.height * 0.22f)
                 rotate(slowSpin, pivot = cornerCenter) {
                     drawPath(
-                        path = buildStarPolygonPath(cornerCenter, 130.dp.toPx(), lobes = 6),
-                        color = pair.content.copy(alpha = 0.08f)
+                        path = tileShape.buildPath(cornerCenter, 118.dp.toPx()),
+                        color = pair.content.copy(alpha = 0.09f)
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TonalIconChip(icon = icon, accent = accent, sizeDp = 64)
-                Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val backShape = CircleShape
+                    val backBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)
+                    Surface(
+                        modifier = Modifier
+                            .lobbyPressable(shape = backShape, onClick = onBack)
+                            .let {
+                                if (spec.isGlass || spec.hasBorderStroke) {
+                                    it.lobbyGlassSurface(backShape, spec, backBg, fillAlpha = 0.68f)
+                                } else {
+                                    it
+                                }
+                            },
+                        shape = backShape,
+                        color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else backBg,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = PhosphorIcons.Bold.ArrowLeft,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text("Back", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    if (eyebrow.isNotBlank()) {
+                        SectionLabel(eyebrow)
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(58.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { rotationZ = -slowSpin * 1.5f }
+                                .background(pair.content.copy(alpha = 0.18f), heroComposeShape)
+                        )
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = pair.content,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (subtitle.isNotBlank()) {
+                            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
         }
         Column(
@@ -818,18 +902,4 @@ fun SettingsCategoryPage(
             }
         }
     }
-}
-
-private fun buildStarPolygonPath(center: Offset, radius: Float, lobes: Int): Path {
-    val path = Path()
-    val steps = lobes * 12
-    for (i in 0..steps) {
-        val angle = (i.toFloat() / steps) * (2f * PI.toFloat())
-        val r = radius * (0.86f + 0.14f * cos(lobes * angle))
-        val x = center.x + r * cos(angle)
-        val y = center.y + r * sin(angle)
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-    path.close()
-    return path
 }

@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +54,7 @@ import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbySwitch
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LocalAnimationMode
+import app.localbridge.shared.design.LocalLobbyThemeSpec
 import kotlin.math.roundToInt
 
 private val SIGNAL_SWATCHES = listOf(
@@ -63,13 +65,20 @@ private val ACCENT_SWATCHES = listOf(
     "#88E7EA", "#FF8F4D", "#6E8BFF", "#8B5CF6", "#A3A3A3", "#8C9EFF", "#38BDF8", "#F472B6"
 )
 
-private val BACKGROUND_SWATCHES = listOf(
-    "" to "Theme",
+private val BACKGROUND_SWATCHES_DARK = listOf(
+    "" to "Auto",
     "#0A0A0A" to "Obsidian",
     "#0B0D12" to "Night",
     "#131720" to "Slate",
-    "#111827" to "Deep",
-    "#F6F7FB" to "Day"
+    "#111827" to "Deep"
+)
+
+private val BACKGROUND_SWATCHES_LIGHT = listOf(
+    "" to "Auto",
+    "#F6F7FB" to "Day",
+    "#EAEFF8" to "Mist",
+    "#F6F3EC" to "Paper",
+    "#E7EEF9" to "Ice"
 )
 
 @Composable
@@ -79,12 +88,19 @@ fun CircuitFlashCustomizer(
     modifier: Modifier = Modifier
 ) {
     val mode = LocalAnimationMode.current
+    val themeSpec = LocalLobbyThemeSpec.current
+    val isDark = themeSpec.isDark
     val mono = JetBrainsMonoFamily()
     val textMeasurer = rememberTextMeasurer()
     val themeBg = MaterialTheme.colorScheme.surfaceContainerLow
-    val previewBg = CircuitFlashSettings.parseHexColorOrNull(settings.backgroundHex) ?: themeBg
-    val previewConfig = remember(settings, previewBg, mode) {
-        settings.toConfig(themeBackground = previewBg, isRadarActive = true, mode = mode)
+    val previewBg = settings.resolveBackground(themeBackground = themeBg, isDark = isDark)
+    val previewConfig = remember(settings, previewBg, mode, isDark) {
+        settings.toConfig(
+            themeBackground = previewBg,
+            isRadarActive = true,
+            mode = mode,
+            isDark = previewBg.luminance() < 0.42f
+        )
     }
     val previewEngine = remember { CircuitFlashEngine() }
     var frameTick by remember { mutableIntStateOf(0) }
@@ -176,7 +192,9 @@ fun CircuitFlashCustomizer(
                     selected = settings.preset == preset,
                     onClick = {
                         val next = CircuitFlashSettings.fromPreset(preset).copy(
-                            backgroundHex = settings.backgroundHex
+                            backgroundHex = settings.backgroundHex,
+                            lightBackgroundHex = settings.lightBackgroundHex,
+                            autoAdaptBackground = settings.autoAdaptBackground
                         )
                         onUpdateSettings(next)
                     },
@@ -198,10 +216,38 @@ fun CircuitFlashCustomizer(
             swatches = ACCENT_SWATCHES,
             onSelectHex = { onUpdateSettings(settings.copy(accentHex = it)) }
         )
+        val activeBgHex = if (isDark) settings.backgroundHex else settings.lightBackgroundHex
+        val swatches = if (isDark) {
+            BACKGROUND_SWATCHES_DARK + BACKGROUND_SWATCHES_LIGHT.drop(1)
+        } else {
+            BACKGROUND_SWATCHES_LIGHT + BACKGROUND_SWATCHES_DARK.drop(1)
+        }
         BackgroundSwatchRow(
-            selectedHex = settings.backgroundHex,
-            onSelectHex = { onUpdateSettings(settings.copy(backgroundHex = it)) }
+            modeLabel = if (isDark) "Dark" else "Light",
+            selectedHex = activeBgHex,
+            swatches = swatches,
+            previewAutoColor = if (settings.autoAdaptBackground) previewBg else themeBg,
+            onSelectHex = { hex ->
+                val isOppositePolarity = hex.isNotBlank() &&
+                    (CircuitFlashSettings.parseHexColorOrNull(hex)?.luminance() ?: 0f)
+                        .let { lum -> if (isDark) lum >= 0.45f else lum < 0.42f }
+                val updated = if (isDark) {
+                    settings.copy(
+                        backgroundHex = hex,
+                        autoAdaptBackground = if (isOppositePolarity) false else settings.autoAdaptBackground
+                    )
+                } else {
+                    settings.copy(
+                        lightBackgroundHex = hex,
+                        autoAdaptBackground = if (isOppositePolarity) false else settings.autoAdaptBackground
+                    )
+                }
+                onUpdateSettings(updated)
+            }
         )
+        ToggleRow("Auto-adapt Dark & Light background", settings.autoAdaptBackground) {
+            onUpdateSettings(settings.copy(autoAdaptBackground = it))
+        }
 
         // Shape
         Text("Cell shape", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -377,20 +423,27 @@ private fun ColorSwatchRow(
 
 @Composable
 private fun BackgroundSwatchRow(
+    modeLabel: String,
     selectedHex: String,
+    swatches: List<Pair<String, String>>,
+    previewAutoColor: Color,
     onSelectHex: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Background", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Background ($modeLabel mode)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            BACKGROUND_SWATCHES.forEach { (hex, label) ->
+            swatches.forEach { (hex, label) ->
                 val selected = selectedHex.equals(hex, ignoreCase = true)
-                val dotColor = CircuitFlashSettings.parseHexColorOrNull(hex) ?: MaterialTheme.colorScheme.surfaceContainerLow
+                val dotColor = CircuitFlashSettings.parseHexColorOrNull(hex) ?: previewAutoColor
                 Surface(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))

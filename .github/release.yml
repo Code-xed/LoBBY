@@ -10,7 +10,7 @@ changelog:
       labels:
         - feature
         - enhancement
-    - title: "🎨 UI & UX"
+    - title: "🎨 UI and UX"
       labels:
         - ui
         - design
@@ -18,7 +18,7 @@ changelog:
       labels:
         - bug
         - fix
-    - title: "⚡ Performance & Security"
+    - title: "⚡ Performance and Security"
       labels:
         - performance
         - security

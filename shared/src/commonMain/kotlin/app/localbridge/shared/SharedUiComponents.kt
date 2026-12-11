@@ -106,13 +106,12 @@ import app.localbridge.shared.resources.jetbrains_mono_regular
 import app.localbridge.shared.resources.manrope_wght
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
-import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.CaretDown
 import com.adamglin.phosphoricons.bold.Gear
 import com.adamglin.phosphoricons.bold.House
+import com.adamglin.phosphoricons.bold.PaperPlaneTilt
 import com.adamglin.phosphoricons.bold.ShieldCheck
-import com.adamglin.phosphoricons.regular.PaperPlane
 import org.jetbrains.compose.resources.Font
 import kotlin.math.PI
 import kotlin.math.abs
@@ -745,7 +744,7 @@ fun ExpressiveNavBar(
     val feedback = LocalFeedback.current
     val items = listOf(
         NavTab("home", "Home", "Home", PhosphorIcons.Bold.House, PhosphorIcons.Bold.House),
-        NavTab("send", null, "Transfer and Files", PhosphorIcons.Regular.PaperPlane, PhosphorIcons.Regular.PaperPlane),
+        NavTab("send", null, "Transfers", PhosphorIcons.Bold.PaperPlaneTilt, PhosphorIcons.Bold.PaperPlaneTilt),
         NavTab("settings", "Settings", "Settings", PhosphorIcons.Bold.Gear, PhosphorIcons.Bold.Gear)
     )
     val spec = LocalLobbyThemeSpec.current
@@ -799,7 +798,7 @@ fun ExpressiveNavBar(
                 val selected = when (tab.id) {
                     "home" -> currentPage == "home" || currentPage == "inbox"
                     "send" -> currentPage == "send"
-                    "settings" -> currentPage == "settings" || currentPage == "about" || currentPage == "help"
+                    "settings" -> currentPage == "settings"
                     else -> currentPage == tab.id
                 }
                 val interactionSource = remember { MutableInteractionSource() }

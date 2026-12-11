@@ -1,5 +1,16 @@
 # Changelog
 
+> Note: Automated GitHub Release changelogs are generated directly from commit messages in [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml). This file tracks high-level milestone summaries.
+
+## 0.8.0-alpha (in development)
+
+- Modularized Android shell (`MainActivity`, state controllers, route host, and modal overlays) and added type-safe `LobbyRoute` / `LobbyNavigator` navigation with directional transitions.
+- Added skippable **First-Launch Guide** onboarding slides after the splash animation.
+- Redesigned Settings Hub with a colorful **Bento grid** (`LobbyExpressiveShape` silhouettes and saturated HSL tonal fills), merged **Sounds & haptics**, compact hero `Back` headers, **Developer Options** gating for Brand Studio & UI Testing Lab, and a merged About showcase with live version pill.
+- Updated **Circuit Flash** radar with automatic Dark/Light background counterparts (plus manual per-mode override) and moved its customizer into a modal sheet.
+- Redesigned `IncomingTransferCard` with Completed/Active tabs and file actions, added thumbnails to `QueuedFilesPreviewSheet`, merged Home `Recent transfers` (up to 4 entries + `View all`), and dynamically synced queued file status.
+- Moved project documentation and branding screenshots under `docs/`.
+
 ## 0.7.x-alpha
 
 - Rebranded app and repository to **LoBBY** (`com.codexed.lobby`) with animated brand splash, Floyd-Steinberg dithered logo options, and Brand Studio debugger.
@@ -45,7 +56,7 @@
 - Added Android NSD/mDNS advertisement and discovery for `_lobby._tcp.`.
 - Added native device selection and Android Share Sheet intake for one or multiple files.
 - Preserved the existing browser transfer path and QR/link fallback.
-- Added `NETWORK_ARCHITECTURE.md` documenting the protocol direction and iOS constraints.
+- Added `docs/NETWORK_ARCHITECTURE.md` documenting the protocol direction and iOS constraints.
 - Kept Wi-Fi Direct out of the connection strategy.
 
 ## Known alpha limitations

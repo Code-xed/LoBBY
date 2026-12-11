@@ -42,6 +42,7 @@ import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.FilePreviewStack
 import app.localbridge.shared.components.LobbyDialog
+import app.localbridge.shared.components.LobbyExpressiveShape
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyOutlinedButton
@@ -163,10 +164,11 @@ fun UiTestingSandboxPage(
 
     SettingsCategoryPage(
         title = "UI Testing Lab",
-        subtitle = "Debug-only simulator for outgoing/incoming progress bars, sheets, badges & feedback.",
+        subtitle = "Simulate transfers, sheets & feedback",
         eyebrow = "DEBUG SANDBOX",
         icon = PhosphorIcons.Bold.Flask,
-        accent = Color(0xFFFF9F43),
+        accent = Color(0xFFEAB308),
+        tileShape = LobbyExpressiveShape.SOFT_BURST,
         onBack = onBack
     ) {
         // 1. Incoming Transfer & Progress Bar Simulator

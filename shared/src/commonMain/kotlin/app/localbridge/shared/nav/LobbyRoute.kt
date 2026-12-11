@@ -6,20 +6,15 @@ package app.localbridge.shared.nav
 sealed interface LobbyRoute {
     data object Home : LobbyRoute
     data object Send : LobbyRoute
-    data class Transfer(val id: String? = null) : LobbyRoute
     data object History : LobbyRoute
     data object Settings : LobbyRoute
     data class SettingsCategory(val id: String) : LobbyRoute
-    data object About : LobbyRoute
-    data object Help : LobbyRoute
 
     fun toLegacyPageId(): String = when (this) {
         Home -> "home"
-        Send, is Transfer -> "send"
+        Send -> "send"
         History -> "inbox"
         Settings, is SettingsCategory -> "settings"
-        About -> "about"
-        Help -> "help"
     }
 
     companion object {
@@ -27,8 +22,8 @@ sealed interface LobbyRoute {
             "send" -> Send
             "inbox" -> History
             "settings" -> Settings
-            "about" -> About
-            "help" -> Help
+            "about" -> SettingsCategory("about")
+            "help" -> SettingsCategory("about_help")
             else -> Home
         }
     }

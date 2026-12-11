@@ -651,7 +651,9 @@ internal fun SendTargetAndActionsSection(
                 ) { Text("Cancel transfer") }
             }
 
-            if (transferStatus.isNotBlank()) {
+            val showTransferStatus = transferStatus.isNotBlank() &&
+                (selectedFilesCount > 0 || sending || !transferStatus.contains("ready", ignoreCase = true))
+            if (showTransferStatus) {
                 Text(transferStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
 

@@ -201,10 +201,10 @@ internal fun MainScreenRoutes(
                                 }
                             } else {
                                 transfer.selectedDevice = device
-                                transfer.transferStatus = if (transfer.selectedFiles.isEmpty()) {
-                                    "Choose files to send to ${device.name}"
+                                if (transfer.selectedFiles.isEmpty()) {
+                                    transfer.transferStatus = "Choose files to send to ${device.name.removePrefix("LoBBY-")}"
                                 } else {
-                                    "${transfer.selectedFiles.size} file(s) ready for ${device.name}"
+                                    transfer.syncQueueStatus()
                                 }
                                 navigator.switchTab(LobbyRoute.Send)
                             }
@@ -290,7 +290,7 @@ internal fun MainScreenRoutes(
                         },
                         running = discoveryStorage.running,
                         onToggleServer = { discoveryStorage.toggleServer() },
-                        onClearFiles = { transfer.selectedFiles = emptyList() },
+                        onClearFiles = { transfer.clearSelectedFiles() },
                         onOpenQueuedFiles = { discoveryStorage.showQueuedFilesSheet = true },
                         historyEntries = transfer.historyEntries,
                         onBackHome = { navigator.switchTab(LobbyRoute.Home) },
@@ -300,12 +300,10 @@ internal fun MainScreenRoutes(
                             }
                             discoveryStorage.showFileSelectorSheet = true
                         },
-                        onRemoveFile = { index ->
-                            transfer.selectedFiles = transfer.selectedFiles.filterIndexed { i, _ -> i != index }
-                        },
+                        onRemoveFile = { index -> transfer.removeSelectedFileAt(index) },
                         onSelectDevice = { device ->
                             transfer.selectedDevice = device
-                            transfer.transferStatus = "Ready to send to ${device.name.removePrefix("LoBBY-")}"
+                            transfer.syncQueueStatus()
                         },
                         onPairDevice = beginDevicePairing,
                         onStartTransfer = { target -> transfer.startTransfer(target, runOnUi) },

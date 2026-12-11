@@ -262,7 +262,28 @@ internal class TransferSessionController(
         }
         selectedFiles = (selectedFiles + uris.map { AndroidPlatformHelpers.describeSharedItem(context, it) })
             .distinctBy { it.uri.toString() }
-        transferStatus = "${selectedFiles.size} file(s) ready"
+        syncQueueStatus()
+    }
+
+    fun removeSelectedFileAt(index: Int) {
+        selectedFiles = selectedFiles.filterIndexed { i, _ -> i != index }
+        syncQueueStatus()
+    }
+
+    fun clearSelectedFiles() {
+        selectedFiles = emptyList()
+        syncQueueStatus()
+    }
+
+    fun syncQueueStatus() {
+        if (sending) return
+        val count = selectedFiles.size
+        val peerName = selectedDevice?.name?.removePrefix("LoBBY-")
+        transferStatus = when {
+            count == 0 -> ""
+            peerName != null -> "$count ${if (count == 1) "file" else "files"} ready for $peerName"
+            else -> "$count ${if (count == 1) "file" else "files"} ready"
+        }
     }
 
     fun triggerTestNotification(mode: String) {

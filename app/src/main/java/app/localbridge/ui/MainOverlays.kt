@@ -568,7 +568,7 @@ internal fun MainOverlays(
                 selectorScope.launch {
                     val resolved = discoveryStorage.confirmSelectorEntries() ?: return@launch
                     transfer.selectedFiles = (transfer.selectedFiles + resolved).distinctBy { it.uri.toString() }
-                    transfer.transferStatus = "${transfer.selectedFiles.size} file(s) ready"
+                    transfer.syncQueueStatus()
                 }
             },
             onDismissRequest = {
@@ -583,11 +583,11 @@ internal fun MainOverlays(
             totalBytes = transfer.selectedFiles.sumOf { it.size.coerceAtLeast(0L) },
             sending = transfer.sending,
             onRemoveFile = { index ->
-                transfer.selectedFiles = transfer.selectedFiles.filterIndexed { i, _ -> i != index }
+                transfer.removeSelectedFileAt(index)
                 if (transfer.selectedFiles.isEmpty()) discoveryStorage.showQueuedFilesSheet = false
             },
             onClearFiles = {
-                transfer.selectedFiles = emptyList()
+                transfer.clearSelectedFiles()
                 discoveryStorage.showQueuedFilesSheet = false
             },
             thumbnailLoader = { item ->

@@ -46,6 +46,7 @@ import app.localbridge.shared.brand.LobbyBrandStudioContent
 import app.localbridge.shared.brand.LobbyLauncherIcon
 import app.localbridge.shared.brand.LobbyLogoAndIconSwitcherSection
 import app.localbridge.shared.components.DeviceAvatarV2
+import app.localbridge.shared.components.LobbyExpressiveShape
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyOutlinedButton
@@ -134,7 +135,8 @@ internal fun SettingsAppearancePage(
         subtitle = "Themes, radar & progress bar",
         eyebrow = "VISUALS",
         icon = PhosphorIcons.Bold.Palette,
-        accent = Color(0xFF5B7CFA),
+        accent = Color(0xFFA855F7),
+        tileShape = LobbyExpressiveShape.FLOWER_6,
         onBack = onBack
     ) {
         LobbySection(title = "Theme & design system", accent = Color(0xFF5B7CFA)) {
@@ -496,7 +498,8 @@ internal fun SettingsBrandStudioPage(
         subtitle = "Logos, icons, splash & brand colors",
         eyebrow = "DEBUGGER",
         icon = PhosphorIcons.Bold.Aperture,
-        accent = Color(0xFF25C7B2),
+        accent = Color(0xFFEC4899),
+        tileShape = LobbyExpressiveShape.COOKIE_12,
         onBack = onBack
     ) {
         LobbyBrandStudioContent(

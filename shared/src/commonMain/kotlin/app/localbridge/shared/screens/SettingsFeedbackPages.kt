@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import app.localbridge.shared.components.LobbyExpressiveShape
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.SettingsCategoryPage
@@ -42,7 +43,8 @@ internal fun SettingsFeedbackPage(
         subtitle = "",
         eyebrow = "FEEDBACK",
         icon = PhosphorIcons.Bold.SpeakerHigh,
-        accent = Color(0xFF4CD4A9),
+        accent = Color(0xFFD946EF),
+        tileShape = LobbyExpressiveShape.BURST_10,
         onBack = onBack
     ) {
         if (feedback.isSystemSoundMuted) {
@@ -197,7 +199,8 @@ internal fun SettingsMotionPage(
         subtitle = "",
         eyebrow = "ANIMATIONS",
         icon = PhosphorIcons.Bold.Sparkle,
-        accent = Color(0xFF9C7CF4),
+        accent = Color(0xFF06B6D4),
+        tileShape = LobbyExpressiveShape.CLOVER_4,
         onBack = onBack
     ) {
         LobbySection(title = "Animations", accent = Color(0xFF9C7CF4)) {

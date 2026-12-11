@@ -17,6 +17,7 @@ import app.localbridge.shared.HelpFaqSections
 import app.localbridge.shared.LoopbackSelfTestSection
 import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.components.LobbyDialog
+import app.localbridge.shared.components.LobbyExpressiveShape
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.SettingsCategoryPage
@@ -51,7 +52,8 @@ internal fun SettingsAboutPage(
         subtitle = "Local file sharing · Apache License 2.0",
         eyebrow = "ABOUT",
         icon = PhosphorIcons.Bold.Info,
-        accent = Color(0xFF64B5F6),
+        accent = Color(0xFF6366F1),
+        tileShape = LobbyExpressiveShape.COOKIE_9,
         onBack = onBack
     ) {
         AboutProjectAndSupportSections(

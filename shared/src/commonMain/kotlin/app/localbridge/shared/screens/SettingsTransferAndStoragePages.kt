@@ -27,6 +27,7 @@ import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.WebdavInterfaceInfo
 import app.localbridge.shared.WifiCapabilityInfo
+import app.localbridge.shared.components.LobbyExpressiveShape
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyOutlinedButton
@@ -91,7 +92,8 @@ internal fun SettingsPerformancePage(
         subtitle = "",
         eyebrow = "ENGINE",
         icon = PhosphorIcons.Bold.Gauge,
-        accent = Color(0xFF78909C),
+        accent = Color(0xFF14B8A6),
+        tileShape = LobbyExpressiveShape.COOKIE_7,
         onBack = onBack
     ) {
         LobbySection(title = "Speed profile", accent = Color(0xFF78909C)) {
@@ -304,7 +306,8 @@ internal fun SettingsTrustPage(
         subtitle = "",
         eyebrow = "SECURITY",
         icon = PhosphorIcons.Bold.ShieldCheck,
-        accent = Color(0xFF5B7CFA),
+        accent = Color(0xFF22C55E),
+        tileShape = LobbyExpressiveShape.COOKIE_4,
         onBack = onBack
     ) {
         LobbySection(title = "Acceptance policy", accent = Color(0xFF5B7CFA)) {
@@ -400,7 +403,8 @@ internal fun SettingsStoragePage(
         subtitle = "",
         eyebrow = "STORAGE",
         icon = PhosphorIcons.Bold.HardDrives,
-        accent = Color(0xFF7C8CFF),
+        accent = Color(0xFFF97316),
+        tileShape = LobbyExpressiveShape.SUNNY,
         onBack = onBack,
         footerTip = "Turn off sharing to change folder settings."
     ) {
@@ -570,7 +574,8 @@ internal fun SettingsDiscoveryPage(
         subtitle = "",
         eyebrow = "NETWORK",
         icon = PhosphorIcons.Bold.Broadcast,
-        accent = Color(0xFF26A69A),
+        accent = Color(0xFF38BDF8),
+        tileShape = LobbyExpressiveShape.COOKIE_10,
         onBack = onBack
     ) {
         LobbySection(title = "Transport mode", accent = Color(0xFF26A69A)) {

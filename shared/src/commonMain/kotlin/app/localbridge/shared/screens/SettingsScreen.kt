@@ -1,14 +1,19 @@
 package app.localbridge.shared.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +45,7 @@ import app.localbridge.shared.WifiCapabilityInfo
 import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.brand.LobbyLauncherIcon
 import app.localbridge.shared.components.DeviceAvatarV2
+import app.localbridge.shared.components.LobbyExpressiveShape
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.QuickToggleTile
 import app.localbridge.shared.components.SettingsHubTile
@@ -458,6 +464,7 @@ private data class HubTileSpec(
     val subtitle: String,
     val icon: ImageVector,
     val accent: Color,
+    val shape: LobbyExpressiveShape,
     val badge: String? = null
 )
 
@@ -592,33 +599,130 @@ private fun SettingsHubContent(
             "Muted · ${feedbackSettings.hapticIntensity.title} haptics"
         else -> "Muted · Haptics off"
     }
-    val hubTiles = listOf(
-        HubTileSpec("appearance", "Appearance", "${activeTheme.name} · ${themeMode.title}", PhosphorIcons.Bold.Palette, Color(0xFF5B7CFA)),
-        HubTileSpec("feedback", "Sounds & haptics", feedbackSubtitle, PhosphorIcons.Bold.SpeakerHigh, Color(0xFF4CD4A9)),
-        HubTileSpec("motion", "Motion", "${animationMode.title} springs", PhosphorIcons.Bold.Sparkle, Color(0xFF9C7CF4)),
-        HubTileSpec(
-            id = "trust",
-            title = "Sharing",
-            subtitle = when {
-                receiveWithoutConfirmation -> "Auto-accept all"
-                autoAcceptTrusted -> "Auto-accept trusted"
-                else -> "Ask every time"
-            },
-            icon = PhosphorIcons.Bold.ShieldCheck,
-            accent = Color(0xFF5B7CFA),
-            badge = "$trustedPeersCount"
-        ),
-        HubTileSpec("discovery", "Discovery", if (running) "Visible nearby" else "Hidden", PhosphorIcons.Bold.Broadcast, Color(0xFF26A69A), badge = if (running) "Live" else "Off"),
-        HubTileSpec("performance", "Transfers", "${performanceProfile.title} · ${performanceTuning.maxConnections} conn", PhosphorIcons.Bold.Gauge, Color(0xFF78909C)),
-        HubTileSpec("storage", "Storage", "${if (allFilesMode) "All Files" else "SAF"} · $sharePath", PhosphorIcons.Bold.HardDrives, Color(0xFF7C8CFF)),
-        HubTileSpec("about", "About LoBBY", "Help, legal & info", PhosphorIcons.Bold.Info, Color(0xFF64B5F6))
-    ) + if (developerOptionsEnabled) {
+    val cs = MaterialTheme.colorScheme
+    val appearanceTile = HubTileSpec(
+        id = "appearance",
+        title = "Appearance",
+        subtitle = "${activeTheme.name} · ${themeMode.title}",
+        icon = PhosphorIcons.Bold.Palette,
+        accent = Color(0xFFA855F7),
+        shape = LobbyExpressiveShape.FLOWER_6
+    )
+    val trustTile = HubTileSpec(
+        id = "trust",
+        title = "Sharing",
+        subtitle = when {
+            receiveWithoutConfirmation -> "Auto-accept all"
+            autoAcceptTrusted -> "Auto-accept trusted"
+            else -> "Ask every time"
+        },
+        icon = PhosphorIcons.Bold.ShieldCheck,
+        accent = Color(0xFF22C55E),
+        shape = LobbyExpressiveShape.COOKIE_4,
+        badge = if (trustedPeersCount > 0) "$trustedPeersCount" else null
+    )
+    val feedbackTile = HubTileSpec(
+        id = "feedback",
+        title = "Sounds & haptics",
+        subtitle = feedbackSubtitle,
+        icon = PhosphorIcons.Bold.SpeakerHigh,
+        accent = Color(0xFFD946EF),
+        shape = LobbyExpressiveShape.BURST_10
+    )
+    val motionTile = HubTileSpec(
+        id = "motion",
+        title = "Motion",
+        subtitle = "${animationMode.title} springs",
+        icon = PhosphorIcons.Bold.Sparkle,
+        accent = Color(0xFF06B6D4),
+        shape = LobbyExpressiveShape.CLOVER_4
+    )
+    val discoveryTile = HubTileSpec(
+        id = "discovery",
+        title = "Discovery",
+        subtitle = if (running) "Visible nearby" else "Hidden",
+        icon = PhosphorIcons.Bold.Broadcast,
+        accent = Color(0xFF38BDF8),
+        shape = LobbyExpressiveShape.COOKIE_10,
+        badge = if (running) "Live" else "Off"
+    )
+    val performanceTile = HubTileSpec(
+        id = "performance",
+        title = "Transfers",
+        subtitle = "${performanceProfile.title} · ${performanceTuning.maxConnections} conn",
+        icon = PhosphorIcons.Bold.Gauge,
+        accent = Color(0xFF14B8A6),
+        shape = LobbyExpressiveShape.COOKIE_7
+    )
+    val storageTile = HubTileSpec(
+        id = "storage",
+        title = "Storage",
+        subtitle = "${if (allFilesMode) "All Files" else "SAF"} · $sharePath",
+        icon = PhosphorIcons.Bold.HardDrives,
+        accent = Color(0xFFF97316),
+        shape = LobbyExpressiveShape.SUNNY
+    )
+    val aboutTile = HubTileSpec(
+        id = "about",
+        title = "About LoBBY",
+        subtitle = "Help, legal & info",
+        icon = PhosphorIcons.Bold.Info,
+        accent = Color(0xFF6366F1),
+        shape = LobbyExpressiveShape.COOKIE_9
+    )
+    val devTiles = if (developerOptionsEnabled) {
         listOf(
-            HubTileSpec("brand_studio", "Brand & assets", "Logo, splash & colors", PhosphorIcons.Bold.PaintBrush, Color(0xFF25C7B2), badge = "Debug"),
-            HubTileSpec("debug_ui_lab", "UI Testing Lab", "Simulate Rx/Tx & UI states", PhosphorIcons.Bold.Flask, Color(0xFFFF9F43), badge = "DEBUG")
+            HubTileSpec("brand_studio", "Brand & assets", "Logo, splash & colors", PhosphorIcons.Bold.PaintBrush, Color(0xFFEC4899), LobbyExpressiveShape.COOKIE_12, badge = "Debug"),
+            HubTileSpec("debug_ui_lab", "UI Testing Lab", "Simulate Rx/Tx & UI states", PhosphorIcons.Bold.Flask, Color(0xFFEAB308), LobbyExpressiveShape.SOFT_BURST, badge = "DEBUG")
         )
     } else {
         emptyList()
+    }
+
+    @Composable
+    fun RenderTile(
+        tile: HubTileSpec,
+        modifier: Modifier,
+        compact: Boolean = false
+    ) {
+        SettingsHubTile(
+            title = tile.title,
+            subtitle = tile.subtitle,
+            icon = tile.icon,
+            accent = tile.accent,
+            badgeText = tile.badge,
+            tileShape = tile.shape,
+            compact = compact,
+            onClick = { onSelectCategory(tile.id) },
+            modifier = modifier,
+            extraContent = if (!compact && tile.id == "appearance") {
+                {
+                    Row(
+                        modifier = Modifier.padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy((-8).dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(cs.primary, cs.secondary, cs.tertiary).forEach { swatch ->
+                            Box(
+                                Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(cs.surface)
+                                    .padding(2.dp)
+                                    .clip(CircleShape)
+                                    .background(swatch)
+                            )
+                        }
+                        Spacer(Modifier.size(14.dp))
+                        Text(
+                            text = "${activeTheme.name} · ${themeMode.title}",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1
+                        )
+                    }
+                }
+            } else null
+        )
     }
 
     BoxWithConstraints(
@@ -626,28 +730,62 @@ private fun SettingsHubContent(
             .fillMaxWidth()
             .lobbyReveal(3, key = "settingsHubGrid")
     ) {
-        val cols = if (maxWidth >= 600.dp) 3 else 2
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            hubTiles.chunked(cols).forEach { rowTiles ->
+        if (maxWidth >= 600.dp) {
+            val allTiles = listOf(appearanceTile, trustTile, feedbackTile, motionTile, discoveryTile, performanceTile, storageTile, aboutTile) + devTiles
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                allTiles.chunked(3).forEach { rowTiles ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(148.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowTiles.forEach { tile ->
+                            RenderTile(tile, Modifier.weight(1f).fillMaxHeight())
+                        }
+                        repeat(3 - rowTiles.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        } else {
+            // Expressive Bento rhythm: wide featured tile -> 1 tall + 2 stacked -> compact pairs
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                RenderTile(appearanceTile, Modifier.fillMaxWidth().height(150.dp), compact = false)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(256.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    rowTiles.forEach { tile ->
-                        SettingsHubTile(
-                            title = tile.title,
-                            subtitle = tile.subtitle,
-                            icon = tile.icon,
-                            accent = tile.accent,
-                            badgeText = tile.badge,
-                            onClick = { onSelectCategory(tile.id) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f)
-                        )
+                    RenderTile(trustTile, Modifier.weight(1f).fillMaxHeight(), compact = false)
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        RenderTile(feedbackTile, Modifier.fillMaxWidth().weight(1f), compact = true)
+                        RenderTile(motionTile, Modifier.fillMaxWidth().weight(1f), compact = true)
                     }
-                    repeat(cols - rowTiles.size) {
-                        Spacer(Modifier.weight(1f))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(136.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RenderTile(discoveryTile, Modifier.weight(1f).fillMaxHeight(), compact = true)
+                    RenderTile(performanceTile, Modifier.weight(1f).fillMaxHeight(), compact = true)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(136.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RenderTile(storageTile, Modifier.weight(1f).fillMaxHeight(), compact = true)
+                    RenderTile(aboutTile, Modifier.weight(1f).fillMaxHeight(), compact = true)
+                }
+                if (devTiles.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(118.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        devTiles.forEach { tile ->
+                            RenderTile(tile, Modifier.weight(1f).fillMaxHeight(), compact = true)
+                        }
                     }
                 }
             }

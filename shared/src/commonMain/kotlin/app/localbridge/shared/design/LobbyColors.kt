@@ -110,26 +110,26 @@ fun tonal(
         TonalPair(
             container = Color.hsl(
                 hue = h,
-                saturation = (s * 0.72f).coerceAtMost(0.75f),
-                lightness = 0.25f
+                saturation = (s * 0.80f).coerceIn(0.45f, 0.85f),
+                lightness = 0.27f
             ),
             content = Color.hsl(
                 hue = h,
-                saturation = s.coerceAtMost(0.84f),
-                lightness = 0.82f
+                saturation = s.coerceAtMost(0.88f),
+                lightness = 0.86f
             )
         )
     } else {
         TonalPair(
             container = Color.hsl(
                 hue = h,
-                saturation = (s * 0.72f).coerceAtMost(0.75f),
-                lightness = 0.88f
+                saturation = (s * 0.78f).coerceIn(0.45f, 0.82f),
+                lightness = 0.83f
             ),
             content = Color.hsl(
                 hue = h,
-                saturation = s.coerceAtMost(0.84f),
-                lightness = 0.28f
+                saturation = s.coerceAtMost(0.88f),
+                lightness = 0.26f
             )
         )
     }

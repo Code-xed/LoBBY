@@ -15,7 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,7 +57,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,8 +83,7 @@ import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.bold.X
 
 @Composable
-private fun isDarkSurface(): Boolean =
-    MaterialTheme.colorScheme.surface.luminance() < 0.5f || isSystemInDarkTheme() && MaterialTheme.colorScheme.background.luminance() < 0.5f
+private fun isDarkSurface(): Boolean = LocalLobbyThemeSpec.current.isDark
 
 @Composable
 fun TonalIconChip(
@@ -679,31 +676,22 @@ fun SettingsHubTile(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .lobbyPressable(shape = shape, onClick = onClick)
-            .let {
-                if (spec.isGlass || spec.hasBorderStroke) {
-                    it.lobbyGlassSurface(
-                        shape = shape,
-                        spec = spec,
-                        baseColor = pair.container,
-                        fillAlpha = 0.90f,
-                        frostedTint = accent,
-                        frostedTintStrength = 0.14f
-                    )
-                } else it
-            },
+            .lobbyPressable(shape = shape, onClick = onClick),
         shape = shape,
-        color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else pair.container,
-        contentColor = pair.content
+        color = pair.container,
+        contentColor = pair.content,
+        border = if (spec.isGlass || spec.hasBorderStroke) {
+            BorderStroke(spec.borders.cardStrokeDp.coerceAtLeast(0.85f).dp, pair.content.copy(alpha = 0.22f))
+        } else null
     ) {
         Box(Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .size(cornerSize)
                     .align(Alignment.BottomEnd)
-                    .offset(28.dp, 28.dp)
+                    .offset(26.dp, 26.dp)
                     .graphicsLayer { rotationZ = rotation }
-                    .background(pair.content.copy(alpha = 0.12f), iconShape)
+                    .background(pair.content.copy(alpha = 0.16f), iconShape)
             )
             Column(
                 modifier = Modifier
@@ -719,7 +707,7 @@ fun SettingsHubTile(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .background(pair.content.copy(alpha = 0.16f), iconShape),
+                            .background(pair.content.copy(alpha = 0.20f), iconShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(

@@ -135,10 +135,10 @@ jobs:
 
           groups = {
               "feat": ("✨ Features", []),
-              "ui": ("🎨 UI & UX", []),
+              "ui": ("🎨 UI and UX", []),
               "fix": ("🐛 Bug Fixes", []),
-              "perf": ("⚡ Performance & Security", []),
-              "other": ("🔧 Maintenance & Other", []),
+              "perf": ("⚡ Performance and Security", []),
+              "other": ("🔧 Maintenance and Other", []),
           }
 
           pattern = re.compile(r"^([a-zA-Z]+)(?:\(([^)]+)\))?:\s*(.+)$")

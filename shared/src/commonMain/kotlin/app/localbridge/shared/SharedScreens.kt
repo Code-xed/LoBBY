@@ -3,7 +3,6 @@ package app.localbridge.shared
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -244,74 +243,88 @@ fun AboutProjectAndSupportSections(
 
     LobbySection(title = "The project", accent = Color(0xFF6366F1)) {
         LobbyGroupItem(index = 0, count = 3) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                // Full-width interactive logo playground
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(parseBrandColor(brandConfig.backgroundHex, Color(0xFF0B1119)))
+                        .padding(horizontal = 16.dp, vertical = 26.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(parseBrandColor(brandConfig.backgroundHex, Color(0xFF0B1119)))
-                            .padding(10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (brandConfig.logoStyle == LobbyLogoStyle.DITHERED) {
-                            LobbyActiveLogoMark(
-                                config = brandConfig,
-                                customLogoBitmap = customLogoBitmap,
-                                interactive = true,
-                                customCornerRadiusDp = 16,
-                                modifier = Modifier.size(72.dp)
-                            )
-                        } else {
-                            LobbyAnimatedLogoMark(
-                                config = brandConfig,
-                                customLogoBitmap = customLogoBitmap,
-                                modifier = Modifier.size(72.dp)
-                            )
-                        }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "LoBBY",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            versionTag?.let { tag ->
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ) {
-                                    Text(
-                                        text = tag,
-                                        fontFamily = JetBrainsMonoFamily(),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                        }
+                    if (brandConfig.logoStyle == LobbyLogoStyle.DITHERED) {
+                        LobbyActiveLogoMark(
+                            config = brandConfig,
+                            customLogoBitmap = customLogoBitmap,
+                            interactive = true,
+                            customCornerRadiusDp = 26,
+                            modifier = Modifier.size(144.dp)
+                        )
                         Text(
-                            text = "by Code-xed · Apache 2.0",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp
+                            text = "Drag across the logo",
+                            fontSize = 11.sp,
+                            color = parseBrandColor(brandConfig.taglineHex, Color(0xFF8B9AA8))
+                        )
+                    } else {
+                        LobbyAnimatedLogoMark(
+                            config = brandConfig,
+                            customLogoBitmap = customLogoBitmap,
+                            modifier = Modifier.size(124.dp)
+                        )
+                        Text(
+                            text = brandConfig.logoStyle.title,
+                            fontSize = 11.sp,
+                            color = parseBrandColor(brandConfig.taglineHex, Color(0xFF8B9AA8))
                         )
                     }
                 }
-                Text(
-                    "Local-first file sharing over Wi-Fi and Wi-Fi Direct, with browser WebDAV access, 6-digit pairing, and parallel transfers.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
-                )
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "LoBBY",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        versionTag?.let { tag ->
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ) {
+                                Text(
+                                    text = tag,
+                                    fontFamily = JetBrainsMonoFamily(),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "by Code-xed · Apache License 2.0",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Local-first file sharing over Wi-Fi and Wi-Fi Direct, with browser WebDAV access, 6-digit pairing, and parallel transfers.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp
+                    )
+                }
             }
         }
         LobbyGroupItem(index = 1, count = 3) {

@@ -343,69 +343,113 @@ fun HomeScreen(
         )
     }
 
-    // Recent strip (last 3 entries + See all)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .lobbyReveal(3, key = "homeRecent"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    // Unified recent transfers card (up to 4 compact entries + View all)
+    val recent = historyEntries.take(4)
+    LobbySection(
+        title = "Recent transfers",
+        accent = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.lobbyReveal(3, key = "homeRecent")
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel("RECENT TRANSFERS")
-                if (hasUnseenHistory) {
-                    Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                }
-            }
-            TextButton(onClick = onOpenHistory) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text("See all", fontWeight = FontWeight.SemiBold)
-                    Icon(
-                        imageVector = PhosphorIcons.Bold.ArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
-        val recent = historyEntries.take(3)
         if (recent.isEmpty()) {
-            LobbySection {
-                LobbyGroupItem(index = 0, count = 1, onClick = onOpenHistory) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(PhosphorIcons.Bold.Tray, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Text("No transfers yet · View history", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            LobbyGroupItem(index = 0, count = 1, onClick = onOpenHistory) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(PhosphorIcons.Bold.Tray, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Text(
+                        "No transfers yet",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text("View all", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(PhosphorIcons.Bold.ArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
                     }
                 }
             }
         } else {
-            LobbySection {
-                recent.forEachIndexed { index, entry ->
-                    LobbyGroupItem(index = index, count = recent.size, onClick = { onSelectHistoryEntry(entry) }) {
-                        Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium, maxLines = 1)
-                                Text(
-                                    "${entry.sender} · ${formatFileSize(entry.size)}",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontFamily = JetBrainsMonoFamily(),
-                                    fontSize = 11.sp
-                                )
-                            }
+            val rowCount = recent.size + 1
+            recent.forEachIndexed { index, entry ->
+                LobbyGroupItem(index = index, count = rowCount, onClick = { onSelectHistoryEntry(entry) }) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                formatTimestamp(entry.timestamp).ifBlank { entry.status },
-                                color = MaterialTheme.colorScheme.primary,
+                                entry.name,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${entry.sender} · ${formatFileSize(entry.size)}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontFamily = JetBrainsMonoFamily(),
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Text(
+                            formatTimestamp(entry.timestamp).ifBlank { entry.status },
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            LobbyGroupItem(index = rowCount - 1, count = rowCount, onClick = onOpenHistory) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "View all",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (hasUnseenHistory) {
+                            Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            "${historyEntries.size}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = JetBrainsMonoFamily(),
+                            fontSize = 12.sp
+                        )
+                        Icon(
+                            imageVector = PhosphorIcons.Bold.ArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(13.dp)
+                        )
                     }
                 }
             }

@@ -776,53 +776,14 @@ fun SettingsCategoryPage(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val backShape = CircleShape
-            val backBg = MaterialTheme.colorScheme.surfaceContainerHigh
-            Surface(
-                modifier = Modifier
-                    .lobbyPressable(shape = backShape, onClick = onBack)
-                    .let {
-                        if (spec.isGlass || spec.hasBorderStroke) {
-                            it.lobbyGlassSurface(backShape, spec, backBg, fillAlpha = spec.elevatedFillAlpha)
-                        } else {
-                            it
-                        }
-                    },
-                shape = backShape,
-                color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else backBg,
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = PhosphorIcons.Bold.ArrowLeft,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text("Back", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                }
-            }
-            if (eyebrow.isNotBlank()) {
-                SectionLabel(eyebrow)
-            }
-        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(spec.shapes.cardRadiusDp.dp))
                 .background(Brush.verticalGradient(listOf(pair.container.copy(alpha = 0.72f), pair.container.copy(alpha = 0.16f))))
-                .padding(horizontal = 16.dp, vertical = 18.dp)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
         ) {
             Canvas(Modifier.matchParentSize()) {
                 val cornerCenter = Offset(size.width * 0.92f, size.height * 0.2f)
@@ -833,11 +794,62 @@ fun SettingsCategoryPage(
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TonalIconChip(icon = icon, accent = accent, sizeDp = 64)
-                Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                if (subtitle.isNotBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val backShape = CircleShape
+                    val backBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)
+                    Surface(
+                        modifier = Modifier
+                            .lobbyPressable(shape = backShape, onClick = onBack)
+                            .let {
+                                if (spec.isGlass || spec.hasBorderStroke) {
+                                    it.lobbyGlassSurface(backShape, spec, backBg, fillAlpha = 0.68f)
+                                } else {
+                                    it
+                                }
+                            },
+                        shape = backShape,
+                        color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else backBg,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = PhosphorIcons.Bold.ArrowLeft,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text("Back", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    if (eyebrow.isNotBlank()) {
+                        SectionLabel(eyebrow)
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    TonalIconChip(icon = icon, accent = accent, sizeDp = 56)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (subtitle.isNotBlank()) {
+                            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }

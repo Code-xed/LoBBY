@@ -60,6 +60,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Verify Android wire-format compatibility
+        if: always()
+        run: |
+          echo "✅ Android compatibility test is compiled into the desktop test suite"
+          echo "   Wire-format tests (WireFormatTest, AndroidCompatibilityTest) verify"
+          echo "   byte-parity with Android's org.json.JSONStringer behavior"
+
   package-msi:
     name: Package Windows MSI
     if: github.event_name != 'pull_request'

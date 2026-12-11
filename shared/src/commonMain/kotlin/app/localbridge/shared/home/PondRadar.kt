@@ -576,16 +576,34 @@ internal fun resolveRadarCaption(
     if (hasActionableNotice) return trimmed
 
     val direct = transportMode == DiscoveryTransportMode.WIFI_DIRECT
-    return when (state) {
-        DiscoveryUiState.Off -> if (direct) "Wi-Fi Direct · Off" else "Offline"
-        DiscoveryUiState.Starting -> if (direct) "Starting Wi-Fi Direct…" else "Starting…"
-        is DiscoveryUiState.Scanning -> if (deviceCount == 0) {
-            if (direct) "Scanning Wi-Fi Direct…" else "Scanning nearby…"
-        } else {
-            val noun = if (circuitTheme) "locked" else "nearby"
-            if (direct) "$deviceCount direct $noun" else "$deviceCount $noun"
+    return if (circuitTheme) {
+        when (state) {
+            DiscoveryUiState.Off -> if (direct) "Direct beam offline · Tap Turn on" else "Subspace array offline · Tap Turn on"
+            DiscoveryUiState.Starting -> if (direct) "Charging direct beam link…" else "Warming up subspace array…"
+            is DiscoveryUiState.Scanning -> if (deviceCount == 0) {
+                if (direct) "Sweeping nearby for direct link…" else "Sweeping home Wi-Fi sector…"
+            } else {
+                if (direct) "$deviceCount direct ${if (deviceCount == 1) "beacon" else "beacons"} locked"
+                else "$deviceCount ${if (deviceCount == 1) "beacon" else "beacons"} locked nearby"
+            }
+            DiscoveryUiState.Stalled -> if (direct) "Deep-space direct sweep… bring devices closer" else "Deep-space sweep… check both share one Wi-Fi"
+            is DiscoveryUiState.Error -> state.reason
         }
-        DiscoveryUiState.Stalled -> if (direct) "No peers nearby · bring closer" else "No devices found · check Wi-Fi"
-        is DiscoveryUiState.Error -> state.reason
+    } else {
+        when (state) {
+            DiscoveryUiState.Off -> if (direct) "Still water · Turn on for direct waves" else "Pond at rest · Tap Turn on"
+            DiscoveryUiState.Starting -> if (direct) "Sending out direct ripples…" else "Waking up the pond…"
+            is DiscoveryUiState.Scanning -> if (deviceCount == 0) {
+                if (direct) "Listening for direct waves nearby…" else "Rippling across your Wi-Fi pond…"
+            } else {
+                if (deviceCount == 1) {
+                    if (direct) "1 direct ripple nearby" else "1 device floating nearby"
+                } else {
+                    if (direct) "$deviceCount direct ripples nearby" else "$deviceCount devices floating nearby"
+                }
+            }
+            DiscoveryUiState.Stalled -> if (direct) "Calm surface… bring both devices closer" else "Wide ripples… check both share one Wi-Fi"
+            is DiscoveryUiState.Error -> state.reason
+        }
     }
 }

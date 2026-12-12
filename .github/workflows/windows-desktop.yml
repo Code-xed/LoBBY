@@ -24,6 +24,18 @@ on:
       - 'gradle/**'
       - '.github/workflows/windows-desktop.yml'
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional version name for the MSI (for example 0.8.108-alpha)'
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        description: 'Version name for the MSI (for example 0.8.108-alpha)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -51,21 +63,32 @@ jobs:
       - name: Compile and test desktop app
         run: gradle --no-daemon :desktopApp:test
 
-      - name: Upload UI screenshots
+      - name: Upload devices screenshot
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: windows-desktop-screenshots
-          path: desktopApp/build/screenshots/*.png
+          path: desktopApp/build/screenshots/devices.png
+          archive: false
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Verify Android wire-format compatibility
+      - name: Upload transfers screenshot
         if: always()
-        run: |
-          echo "✅ Android compatibility test is compiled into the desktop test suite"
-          echo "   Wire-format tests (WireFormatTest, AndroidCompatibilityTest) verify"
-          echo "   byte-parity with Android's org.json.JSONStringer behavior"
+        uses: actions/upload-artifact@v7
+        with:
+          path: desktopApp/build/screenshots/transfers.png
+          archive: false
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload settings screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          path: desktopApp/build/screenshots/settings.png
+          archive: false
+          if-no-files-found: warn
+          retention-days: 7
 
   package-msi:
     name: Package Windows MSI
@@ -88,13 +111,29 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build MSI installer
-        run: gradle --no-daemon :desktopApp:packageMsi
+        shell: pwsh
+        env:
+          LOBBY_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:LOBBY_VERSION) {
+            gradle --no-daemon :desktopApp:packageMsi "-PversionName=$env:LOBBY_VERSION"
+          } else {
+            gradle --no-daemon :desktopApp:packageMsi
+          }
+
+      - name: Prepare MSI artifact
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem -Path desktopApp/build/compose/binaries/main/msi -Filter *.msi | Select-Object -First 1
+          if (-not $msi) { throw 'MSI was not produced' }
+          New-Item -ItemType Directory -Force -Path release-files | Out-Null
+          Copy-Item $msi.FullName release-files/LoBBY-Windows.msi
 
       - name: Upload MSI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: lobby-windows-msi
-          path: desktopApp/build/compose/binaries/main/msi/*.msi
+          path: release-files/LoBBY-Windows.msi
+          archive: false
           if-no-files-found: error
           retention-days: 7
 
@@ -106,9 +145,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Download MSI artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
-          name: lobby-windows-msi
+          name: LoBBY-Windows.msi
           path: msi
 
       - name: Install, launch and verify installed app
@@ -201,7 +240,7 @@ jobs:
 
       - name: Upload smoke test logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-install-smoke-logs
           path: |

@@ -77,9 +77,13 @@ jobs:
           -PversionCode=${{ steps.version.outputs.version_code }}
           -PversionName=${{ steps.version.outputs.version_name }}
 
+      - name: Prepare debug APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk LoBBY-debug.apk
+
       - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: lobby-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: LoBBY-debug.apk
+          archive: false
+          if-no-files-found: error
           retention-days: 7

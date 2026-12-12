@@ -1,0 +1,288 @@
+name: LoBBY Release
+
+# Deliberate prerelease: builds the Android APK and the Windows MSI from the
+# same commit with the same version, verifies both, and publishes one GitHub
+# prerelease containing both assets. Normal merges never publish.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, for example 0.8.108-alpha'
+        required: true
+        type: string
+      publish:
+        description: 'Publish the GitHub prerelease after both builds succeed'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lobby-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Validate version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      msi_version: ${{ steps.version.outputs.msi_version }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate version and compute build numbers
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+
+          VERSION="$INPUT_VERSION"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
+            echo "Invalid version '$VERSION'."
+            echo "Expected MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-suffix, for example 0.8.108-alpha."
+            exit 1
+          fi
+
+          CORE="${VERSION%%-*}"
+          IFS=. read -r MAJOR MINOR PATCH <<< "$CORE"
+          MAJOR=$((10#$MAJOR))
+          MINOR=$((10#$MINOR))
+          PATCH=$((10#$PATCH))
+
+          if (( MAJOR > 255 || MINOR > 255 || PATCH > 65535 )); then
+            echo "MSI requires MAJOR and MINOR <= 255 and PATCH <= 65535."
+            exit 1
+          fi
+
+          MSI_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+
+          if git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
+            echo "Tag v${VERSION} already exists. Choose a new version."
+            exit 1
+          fi
+
+          RELEASES_JSON="$(
+            gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100"
+          )"
+          RELEASE_COUNT="$(printf '%s' "$RELEASES_JSON" | jq 'add | length')"
+
+          if (( RELEASE_COUNT > 0 )); then
+            LATEST_TAG="$(printf '%s' "$RELEASES_JSON" | jq -r 'add | .[0].tag_name // empty')"
+            LATEST_VERSION="${LATEST_TAG#v}"
+            if [[ -n "$LATEST_VERSION" ]] && [[ "$(printf '%s\n%s\n' "$LATEST_VERSION" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]]; then
+              echo "Version $VERSION is older than the latest release $LATEST_VERSION."
+              exit 1
+            fi
+          fi
+
+          LATEST_BUILD="$(
+            printf '%s' "$RELEASES_JSON" | jq -r 'add | .[].body // ""' \
+              | grep -oE 'build `[0-9]+`' \
+              | grep -oE '[0-9]+' \
+              | sort -n \
+              | tail -n 1 || true
+          )"
+          if (( RELEASE_COUNT > 0 )) && [[ -z "$LATEST_BUILD" ]]; then
+            echo "Could not determine the latest published versionCode from release notes."
+            exit 1
+          fi
+          LATEST_BUILD="${LATEST_BUILD:-0}"
+          VERSION_CODE=$((LATEST_BUILD + 1))
+          echo "Latest published versionCode: ${LATEST_BUILD}; this release: ${VERSION_CODE}"
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "msi_version=${MSI_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Releasing ${VERSION} (versionCode ${VERSION_CODE}, MSI ${MSI_VERSION})"
+
+  android:
+    name: Build Android release
+    needs: prepare
+    uses: ./.github/workflows/android-build.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      version_code: ${{ needs.prepare.outputs.version_code }}
+    secrets: inherit
+
+  windows:
+    name: Build Windows release
+    needs: prepare
+    uses: ./.github/workflows/windows-desktop.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
+  publish:
+    name: Publish GitHub prerelease
+    needs: [prepare, android, windows]
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Android APK
+        uses: actions/download-artifact@v8
+        with:
+          name: LoBBY-${{ needs.prepare.outputs.version }}.apk
+          path: artifacts/apk
+
+      - name: Download Windows MSI
+        uses: actions/download-artifact@v8
+        with:
+          name: LoBBY-Windows.msi
+          path: artifacts/msi
+
+      - name: Assemble release files
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-files
+          cp artifacts/apk/*.apk release-files/
+
+          MSI="$(find artifacts/msi -name '*.msi' -print -quit)"
+          if [[ -z "$MSI" ]]; then
+            echo "Windows MSI artifact not found"
+            exit 1
+          fi
+          cp "$MSI" "release-files/LoBBY-${VERSION}.msi"
+
+          ls -lh release-files
+
+      - name: Generate structured release notes
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
+          MSI_VERSION: ${{ needs.prepare.outputs.msi_version }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import glob
+          import hashlib
+          import os
+          import re
+          import subprocess
+
+          version = os.environ["VERSION"]
+          version_code = os.environ["VERSION_CODE"]
+          msi_version = os.environ["MSI_VERSION"]
+          repo = os.environ["REPO"]
+
+          def file_info(pattern, label):
+              matches = glob.glob(pattern)
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one {label} file for {pattern}, found {matches}")
+              path = matches[0]
+              with open(path, "rb") as f:
+                  digest = hashlib.sha256(f.read()).hexdigest()
+              size_mb = os.path.getsize(path) / (1024 * 1024)
+              return os.path.basename(path), digest, size_mb
+
+          apk_name, apk_sha, apk_size = file_info("release-files/*.apk", "APK")
+          msi_name, msi_sha, msi_size = file_info("release-files/*.msi", "MSI")
+
+          def run_git(*args):
+              return subprocess.check_output(["git", *args], text=True, stderr=subprocess.DEVNULL).strip()
+
+          try:
+              prev_tag = run_git("describe", "--tags", "--abbrev=0")
+              log_range = f"{prev_tag}..HEAD"
+          except Exception:
+              prev_tag = None
+              log_range = "-n 25"
+
+          raw_lines = run_git("log", *log_range.split(), "--no-merges", "--pretty=format:%s||%h").splitlines()
+
+          groups = {
+              "feat": ("✨ Features", []),
+              "ui": ("🎨 UI and UX", []),
+              "fix": ("🐛 Bug Fixes", []),
+              "perf": ("⚡ Performance and Security", []),
+              "other": ("🔧 Maintenance and Other", []),
+          }
+
+          pattern = re.compile(r"^([a-zA-Z]+)(?:\(([^)]+)\))?:\s*(.+)$")
+          for line in raw_lines:
+              if "||" not in line:
+                  continue
+              subject, short_sha = line.split("||", 1)
+              m = pattern.match(subject.strip())
+              if m:
+                  kind = m.group(1).lower()
+                  scope = m.group(2)
+                  msg = m.group(3).strip()
+                  entry = f"- **{scope}:** {msg} (`{short_sha}`)" if scope else f"- {msg} (`{short_sha}`)"
+                  if kind == "feat" and scope and any(k in scope.lower() for k in ("ui", "theme", "brand", "radar", "send")):
+                      groups["ui"][1].append(entry)
+                  elif kind == "feat":
+                      groups["feat"][1].append(entry)
+                  elif kind in ("ui", "style"):
+                      groups["ui"][1].append(entry)
+                  elif kind == "fix":
+                      groups["fix"][1].append(entry)
+                  elif kind in ("perf", "security"):
+                      groups["perf"][1].append(entry)
+                  else:
+                      groups["other"][1].append(entry)
+              else:
+                  groups["other"][1].append(f"- {subject.strip()} (`{short_sha}`)")
+
+          out = [
+              f"## LoBBY `v{version}` (build `{version_code}`)",
+              "",
+              "Local-first file sharing for Android and Windows over your local network.",
+              "",
+              "### 📦 Downloads",
+              f"- **Android:** `{apk_name}` ({apk_size:.2f} MB) — SHA-256: `{apk_sha}`",
+              f"- **Windows:** `{msi_name}` ({msi_size:.2f} MB) — SHA-256: `{msi_sha}`",
+              f"- **Windows MSI version:** `{msi_version}` (64-bit, per-user install)",
+              "",
+              "### ✅ Verification",
+              "- Android APK built and signed with the release key; shared unit tests passed.",
+              "- Windows MSI installed, launched, served its identity endpoint, and uninstalled in CI.",
+              "",
+          ]
+
+          if prev_tag:
+              out.append(f"**Changes since `{prev_tag}`:**")
+              out.append("")
+
+          for key in ("feat", "ui", "fix", "perf", "other"):
+              title, items = groups[key]
+              if items:
+                  out.append(f"### {title}")
+                  out.extend(items)
+                  out.append("")
+
+          out.append(f"**Full Changelog:** https://github.com/{repo}/compare/{prev_tag}...v{version}" if prev_tag else "")
+
+          with open("release-notes.md", "w", encoding="utf-8") as f:
+              f.write("\n".join(out).strip() + "\n")
+          PY
+
+      - name: Publish GitHub prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.prepare.outputs.version }}
+          name: LoBBY v${{ needs.prepare.outputs.version }}
+          body_path: release-notes.md
+          generate_release_notes: false
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: release-files/*
+          fail_on_unmatched_files: true

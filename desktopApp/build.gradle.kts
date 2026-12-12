@@ -6,6 +6,9 @@ plugins {
     id("org.jetbrains.compose")
 }
 
+val desktopVersionName = providers.gradleProperty("versionName").orElse("0.8.0-alpha").get()
+val desktopPackageVersion = desktopVersionName.substringBefore('-')
+
 kotlin {
     jvmToolchain(17)
 }
@@ -39,13 +42,14 @@ compose.desktop {
             targetFormats(TargetFormat.Msi)
             modules("jdk.httpserver", "jdk.crypto.ec")
             packageName = "LoBBY"
-            packageVersion = "0.8.0"
+            packageVersion = desktopPackageVersion
             description = "Local-first Android and Windows file sharing"
             vendor = "Code-xed"
             windows {
                 menuGroup = "LoBBY"
                 shortcut = true
                 perUserInstall = true
+                upgradeUuid = "061712b5-f572-52c2-a8d1-00a12cc805bb"
             }
         }
     }

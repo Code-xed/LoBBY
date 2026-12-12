@@ -1,38 +1,39 @@
-name: LoBBY Android CI/CD
+name: LoBBY Android Release Build
 
+# Reusable release build. The release workflow calls this with the version
+# selected for the combined Android + Windows prerelease.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'app/**'
-      - 'shared/**'
-      - 'experimental/**'
-      - 'WebDAV-UI/**'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Release version, for example 0.8.108-alpha'
+        required: true
+        type: string
+      version_code:
+        description: 'Monotonic Android version code'
+        required: true
+        type: string
+    secrets:
+      SIGNING_KEY:
+        required: true
+      KEYSTORE_PASSWORD:
+        required: true
+      KEY_ALIAS:
+        required: true
+      KEY_PASSWORD:
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  publish-release:
-    name: Build and publish signed release
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+  build-android:
+    name: Build signed release APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: write
-
     steps:
       - name: Check out source
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
@@ -55,19 +56,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
-      - name: Calculate release version
-        id: version
-        shell: bash
-        run: |
-          VERSION_PATCH=$((GITHUB_RUN_NUMBER + 1))
-          VERSION_NAME="0.8.${VERSION_PATCH}-alpha"
-          VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))
-
-          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
-
-          echo "Building LoBBY ${VERSION_NAME} (versionCode ${VERSION_CODE})"
 
       - name: Restore release signing key
         shell: bash
@@ -96,123 +84,24 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_NAME: ${{ inputs.version }}
+          VERSION_CODE: ${{ inputs.version_code }}
         run: >-
           gradle --no-daemon clean :shared:testDebugUnitTest :app:assembleRelease
-          -PversionCode=${{ steps.version.outputs.version_code }}
-          -PversionName=${{ steps.version.outputs.version_name }}
+          -PversionCode="$VERSION_CODE"
+          -PversionName="$VERSION_NAME"
 
       - name: Prepare release APK
         env:
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_NAME: ${{ inputs.version }}
         run: |
           mkdir -p release-files
           cp app/build/outputs/apk/release/app-release.apk "release-files/LoBBY-${VERSION_NAME}.apk"
 
-      - name: Generate structured release notes
-        env:
-          VERSION_NAME: ${{ steps.version.outputs.version_name }}
-          VERSION_CODE: ${{ steps.version.outputs.version_code }}
-          REPO: ${{ github.repository }}
-        run: |
-          python3 - <<'PY'
-          import hashlib
-          import os
-          import re
-          import subprocess
-
-          version = os.environ["VERSION_NAME"]
-          version_code = os.environ["VERSION_CODE"]
-          repo = os.environ["REPO"]
-          apk_path = f"release-files/LoBBY-{version}.apk"
-
-          with open(apk_path, "rb") as f:
-              sha256 = hashlib.sha256(f.read()).hexdigest()
-          size_mb = os.path.getsize(apk_path) / (1024 * 1024)
-
-          def run_git(*args):
-              return subprocess.check_output(["git", *args], text=True, stderr=subprocess.DEVNULL).strip()
-
-          try:
-              prev_tag = run_git("describe", "--tags", "--abbrev=0", "HEAD^")
-              log_range = f"{prev_tag}..HEAD"
-          except Exception:
-              prev_tag = None
-              log_range = "-n 25"
-
-          raw_lines = run_git("log", *log_range.split(), "--no-merges", "--pretty=format:%s||%h").splitlines()
-
-          groups = {
-              "feat": ("✨ Features", []),
-              "ui": ("🎨 UI and UX", []),
-              "fix": ("🐛 Bug Fixes", []),
-              "perf": ("⚡ Performance and Security", []),
-              "other": ("🔧 Maintenance and Other", []),
-          }
-
-          pattern = re.compile(r"^([a-zA-Z]+)(?:\(([^)]+)\))?:\s*(.+)$")
-          for line in raw_lines:
-              if "||" not in line:
-                  continue
-              subject, short_sha = line.split("||", 1)
-              m = pattern.match(subject.strip())
-              if m:
-                  kind = m.group(1).lower()
-                  scope = m.group(2)
-                  msg = m.group(3).strip()
-                  entry = f"- **{scope}:** {msg} (`{short_sha}`)" if scope else f"- {msg} (`{short_sha}`)"
-                  if kind == "feat" and scope and any(k in scope.lower() for k in ("ui", "theme", "brand", "radar", "send")):
-                      groups["ui"][1].append(entry)
-                  elif kind == "feat":
-                      groups["feat"][1].append(entry)
-                  elif kind in ("ui", "style"):
-                      groups["ui"][1].append(entry)
-                  elif kind == "fix":
-                      groups["fix"][1].append(entry)
-                  elif kind in ("perf", "security"):
-                      groups["perf"][1].append(entry)
-                  else:
-                      groups["other"][1].append(entry)
-              else:
-                  groups["other"][1].append(f"- {subject.strip()} (`{short_sha}`)")
-
-          out = [
-              f"## LoBBY `v{version}` (build `{version_code}`)",
-              "",
-              f"Local-first Android file sharing over LAN & Wi-Fi Direct 5 GHz.",
-              "",
-          ]
-          if prev_tag:
-              out.append(f"**Changes since `{prev_tag}`:**")
-              out.append("")
-
-          for key in ("feat", "ui", "fix", "perf", "other"):
-              title, items = groups[key]
-              if items:
-                  out.append(f"### {title}")
-                  out.extend(items)
-                  out.append("")
-
-          out.extend([
-              "### 📦 APK Verification",
-              f"- **File:** `LoBBY-{version}.apk` ({size_mb:.2f} MB)",
-              f"- **SHA-256:** `{sha256}`",
-              "",
-              f"**Full Changelog:** https://github.com/{repo}/compare/{prev_tag}...v{version}" if prev_tag else "",
-          ])
-
-          with open("release-notes.md", "w", encoding="utf-8") as f:
-              f.write("\n".join(out).strip() + "\n")
-          PY
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Upload release APK
+        uses: actions/upload-artifact@v7
         with:
-          tag_name: v${{ steps.version.outputs.version_name }}
-          name: LoBBY v${{ steps.version.outputs.version_name }}
-          body_path: release-notes.md
-          generate_release_notes: false
-          prerelease: true
-          make_latest: false
-          overwrite_files: true
-          files: release-files/*.apk
-          fail_on_unmatched_files: true
+          path: release-files/LoBBY-${{ inputs.version }}.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

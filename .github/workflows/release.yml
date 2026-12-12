@@ -1,8 +1,9 @@
 name: LoBBY Release
 
-# Deliberate prerelease: builds the Android APK and the Windows MSI from the
-# same commit with the same version, verifies both, and publishes one GitHub
-# prerelease containing both assets. Normal merges never publish.
+# Deliberate prerelease: builds the Android APK, Windows MSI, and Linux DEB/RPM
+# packages from the same commit with the same version, verifies them, and
+# publishes one GitHub prerelease containing all assets. Normal merges never
+# publish.
 # GitHub only dispatches workflows that exist on the default branch, so this
 # workflow becomes runnable once it is merged to main.
 on:
@@ -33,7 +34,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       version_code: ${{ steps.version.outputs.version_code }}
-      msi_version: ${{ steps.version.outputs.msi_version }}
+      package_version: ${{ steps.version.outputs.package_version }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -67,7 +68,7 @@ jobs:
             exit 1
           fi
 
-          MSI_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+          PACKAGE_VERSION="${MAJOR}.${MINOR}.${PATCH}"
 
           if git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
             echo "Tag v${VERSION} already exists. Choose a new version."
@@ -105,8 +106,8 @@ jobs:
 
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
-          echo "msi_version=${MSI_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Releasing ${VERSION} (versionCode ${VERSION_CODE}, MSI ${MSI_VERSION})"
+          echo "package_version=${PACKAGE_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Releasing ${VERSION} (versionCode ${VERSION_CODE}, desktop packages ${PACKAGE_VERSION})"
 
   android:
     name: Build Android release
@@ -117,16 +118,16 @@ jobs:
       version_code: ${{ needs.prepare.outputs.version_code }}
     secrets: inherit
 
-  windows:
-    name: Build Windows release
+  desktop:
+    name: Build desktop releases
     needs: prepare
-    uses: ./.github/workflows/windows-desktop.yml
+    uses: ./.github/workflows/desktop.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
 
   publish:
     name: Assemble release files
-    needs: [prepare, android, windows]
+    needs: [prepare, android, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -147,6 +148,12 @@ jobs:
           name: LoBBY-${{ needs.prepare.outputs.version }}.msi
           path: artifacts/msi
 
+      - name: Download Linux packages
+        uses: actions/download-artifact@v8
+        with:
+          name: LoBBY-${{ needs.prepare.outputs.version }}-linux
+          path: artifacts/linux
+
       - name: Assemble release files
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -162,13 +169,27 @@ jobs:
           fi
           cp "$MSI" "release-files/LoBBY-${VERSION}.msi"
 
+          DEB="$(find artifacts/linux -name '*.deb' -print -quit)"
+          if [[ -z "$DEB" ]]; then
+            echo "Linux DEB artifact not found"
+            exit 1
+          fi
+          cp "$DEB" "release-files/LoBBY-${VERSION}.deb"
+
+          RPM="$(find artifacts/linux -name '*.rpm' -print -quit)"
+          if [[ -z "$RPM" ]]; then
+            echo "Linux RPM artifact not found"
+            exit 1
+          fi
+          cp "$RPM" "release-files/LoBBY-${VERSION}.rpm"
+
           ls -lh release-files
 
       - name: Generate structured release notes
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
-          MSI_VERSION: ${{ needs.prepare.outputs.msi_version }}
+          PACKAGE_VERSION: ${{ needs.prepare.outputs.package_version }}
           REPO: ${{ github.repository }}
         run: |
           python3 - <<'PY'
@@ -180,7 +201,7 @@ jobs:
 
           version = os.environ["VERSION"]
           version_code = os.environ["VERSION_CODE"]
-          msi_version = os.environ["MSI_VERSION"]
+          package_version = os.environ["PACKAGE_VERSION"]
           repo = os.environ["REPO"]
 
           def file_info(pattern, label):
@@ -195,6 +216,8 @@ jobs:
 
           apk_name, apk_sha, apk_size = file_info("release-files/*.apk", "APK")
           msi_name, msi_sha, msi_size = file_info("release-files/*.msi", "MSI")
+          deb_name, deb_sha, deb_size = file_info("release-files/*.deb", "DEB")
+          rpm_name, rpm_sha, rpm_size = file_info("release-files/*.rpm", "RPM")
 
           def run_git(*args):
               return subprocess.check_output(["git", *args], text=True, stderr=subprocess.DEVNULL).strip()
@@ -245,16 +268,20 @@ jobs:
           out = [
               f"## LoBBY `v{version}` (build `{version_code}`)",
               "",
-              "Local-first file sharing for Android and Windows over your local network.",
+              "Local-first file sharing for Android, Windows, and Linux over your local network.",
               "",
               "### 📦 Downloads",
               f"- **Android:** `{apk_name}` ({apk_size:.2f} MB) — SHA-256: `{apk_sha}`",
               f"- **Windows:** `{msi_name}` ({msi_size:.2f} MB) — SHA-256: `{msi_sha}`",
-              f"- **Windows MSI version:** `{msi_version}` (64-bit, per-user install)",
+              f"- **Linux DEB:** `{deb_name}` ({deb_size:.2f} MB) — SHA-256: `{deb_sha}`",
+              f"- **Linux RPM:** `{rpm_name}` ({rpm_size:.2f} MB) — SHA-256: `{rpm_sha}`",
+              f"- **Desktop package version:** `{package_version}` (Windows x64; Linux x86_64)",
               "",
               "### ✅ Verification",
               "- Android APK built and signed with the release key; shared unit tests passed.",
               "- Windows MSI installed, launched, served its identity endpoint, and uninstalled in CI.",
+              "- Linux DEB installed, launched, served its identity endpoint, and uninstalled in CI.",
+              "- Linux RPM metadata and payload verified in CI.",
               "",
           ]
 

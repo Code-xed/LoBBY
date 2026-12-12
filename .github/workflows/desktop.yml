@@ -1,4 +1,4 @@
-name: LoBBY Windows Desktop CI
+name: LoBBY Desktop CI
 
 on:
   push:
@@ -11,7 +11,7 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'gradle/**'
-      - '.github/workflows/windows-desktop.yml'
+      - '.github/workflows/desktop.yml'
   pull_request:
     branches:
       - main
@@ -22,17 +22,17 @@ on:
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'gradle/**'
-      - '.github/workflows/windows-desktop.yml'
+      - '.github/workflows/desktop.yml'
   workflow_dispatch:
     inputs:
       version:
-        description: 'Optional version name for the MSI (for example 0.8.108-alpha)'
+        description: 'Optional version name for desktop packages (for example 0.8.108-alpha)'
         required: false
         type: string
   workflow_call:
     inputs:
       version:
-        description: 'Version name for the MSI (for example 0.8.108-alpha)'
+        description: 'Version name for desktop packages (for example 0.8.108-alpha)'
         required: false
         type: string
         default: ''
@@ -67,6 +67,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
+          name: desktop-devices-screenshot
           path: desktopApp/build/screenshots/devices.png
           archive: false
           if-no-files-found: warn
@@ -76,6 +77,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
+          name: desktop-transfers-screenshot
           path: desktopApp/build/screenshots/transfers.png
           archive: false
           if-no-files-found: warn
@@ -85,12 +87,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
+          name: desktop-settings-screenshot
           path: desktopApp/build/screenshots/settings.png
           archive: false
           if-no-files-found: warn
           retention-days: 7
 
-  package-msi:
+  package-windows:
     name: Package Windows MSI
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
@@ -131,14 +134,15 @@ jobs:
       - name: Upload MSI artifact
         uses: actions/upload-artifact@v7
         with:
+          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}.msi
           path: release-files/LoBBY-${{ inputs.version || '0.8.0-alpha' }}.msi
           archive: false
           if-no-files-found: error
           retention-days: 7
 
-  install-smoke-test:
+  smoke-windows:
     name: Install, launch and uninstall MSI
-    needs: package-msi
+    needs: package-windows
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 15
@@ -246,5 +250,223 @@ jobs:
             ${{ runner.temp }}/lobby-install.log
             ${{ runner.temp }}/lobby-stdout.log
             ${{ runner.temp }}/lobby-stderr.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  package-linux:
+    name: Package Linux DEB and RPM
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Install Linux packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot rpm
+
+      - name: Build DEB and RPM packages
+        env:
+          LOBBY_VERSION: ${{ inputs.version || '0.8.0-alpha' }}
+        run: |
+          gradle --no-daemon :desktopApp:packageDeb :desktopApp:packageRpm "-PversionName=$LOBBY_VERSION"
+
+      - name: Prepare Linux artifacts
+        env:
+          LOBBY_VERSION: ${{ inputs.version || '0.8.0-alpha' }}
+        run: |
+          set -euo pipefail
+          DEB="$(find desktopApp/build/compose/binaries/main/deb -maxdepth 1 -name '*.deb' -print -quit)"
+          RPM="$(find desktopApp/build/compose/binaries/main/rpm -maxdepth 1 -name '*.rpm' -print -quit)"
+          if [[ -z "$DEB" ]]; then
+            echo 'DEB was not produced'
+            exit 1
+          fi
+          if [[ -z "$RPM" ]]; then
+            echo 'RPM was not produced'
+            exit 1
+          fi
+          mkdir -p release-files
+          cp "$DEB" "release-files/LoBBY-${LOBBY_VERSION}.deb"
+          cp "$RPM" "release-files/LoBBY-${LOBBY_VERSION}.rpm"
+          ls -lh release-files
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}-linux
+          path: release-files/*
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke-linux:
+    name: Install, launch and uninstall DEB
+    needs: package-linux
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}-linux
+          path: linux
+
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1 libfontconfig1 libx11-6 libxext6 libxrender1 libxtst6 libxi6 libxcursor1 libxrandr2 rpm
+
+      - name: Verify package metadata
+        run: |
+          set -euo pipefail
+          DEB="$(find linux -maxdepth 1 -name '*.deb' -print -quit)"
+          RPM="$(find linux -maxdepth 1 -name '*.rpm' -print -quit)"
+          if [[ -z "$DEB" ]]; then
+            echo 'DEB artifact was not downloaded'
+            exit 1
+          fi
+          if [[ -z "$RPM" ]]; then
+            echo 'RPM artifact was not downloaded'
+            exit 1
+          fi
+
+          DEB_PACKAGE="$(dpkg-deb -f "$DEB" Package)"
+          DEB_VERSION="$(dpkg-deb -f "$DEB" Version)"
+          echo "DEB: ${DEB_PACKAGE} ${DEB_VERSION}"
+
+          RPM_INFO="$(rpm -qp --qf '%{NAME} %{VERSION} %{LICENSE}\n' "$RPM" 2>/dev/null)"
+          echo "RPM: ${RPM_INFO}"
+          if [[ "$RPM_INFO" != lobby\ *Apache-2.0 ]]; then
+            echo 'Unexpected RPM package metadata'
+            exit 1
+          fi
+          rpm -qlp "$RPM" 2>/dev/null | grep -qE '/bin/LoBBY$'
+
+          echo "DEB_PACKAGE=${DEB_PACKAGE}" >> "$GITHUB_ENV"
+          echo "DEB_PATH=${PWD}/${DEB}" >> "$GITHUB_ENV"
+
+      - name: Install DEB and verify desktop integration
+        run: |
+          set -euo pipefail
+          sudo dpkg -i "$DEB_PATH"
+          FILES="$(dpkg -L "$DEB_PACKAGE")"
+          printf '%s\n' "$FILES" | grep -E '/bin/LoBBY$'
+          printf '%s\n' "$FILES" | grep -E '\.desktop$'
+
+      - name: Launch under Xvfb and verify identity endpoint
+        run: |
+          set -euo pipefail
+
+          Xvfb :99 -screen 0 1280x800x24 > xvfb.log 2>&1 &
+          XVFB_PID=$!
+          APP_PID=''
+          trap '[[ -n "${APP_PID:-}" ]] && kill "$APP_PID" 2>/dev/null || true; [[ -n "${XVFB_PID:-}" ]] && kill "$XVFB_PID" 2>/dev/null || true' EXIT
+
+          export DISPLAY=:99
+          for _ in $(seq 1 20); do
+            if [[ -S /tmp/.X11-unix/X99 ]]; then
+              break
+            fi
+            sleep 0.5
+          done
+          if ! kill -0 "$XVFB_PID" 2>/dev/null; then
+            echo 'Xvfb failed to start'
+            cat xvfb.log
+            exit 1
+          fi
+
+          BIN="$(dpkg -L "$DEB_PACKAGE" | grep -E '/bin/LoBBY$' | head -n 1)"
+          if [[ -z "$BIN" ]]; then
+            echo 'Installed LoBBY launcher was not found'
+            exit 1
+          fi
+          echo "Launching $BIN"
+
+          export JAVA_TOOL_OPTIONS='-Dskiko.renderApi=SOFTWARE'
+          "$BIN" > lobby-stdout.log 2> lobby-stderr.log &
+          APP_PID=$!
+
+          IDENTITY=''
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              echo 'LoBBY exited during startup'
+              cat lobby-stdout.log lobby-stderr.log
+              exit 1
+            fi
+            if IDENTITY="$(curl -fsS --max-time 2 http://127.0.0.1:8765/api/lobby/v1/identity)"; then
+              break
+            fi
+            IDENTITY=''
+            sleep 1
+          done
+
+          if [[ -z "$IDENTITY" ]]; then
+            echo 'LoBBY did not serve its identity endpoint on port 8765'
+            cat lobby-stdout.log lobby-stderr.log
+            exit 1
+          fi
+          printf '%s' "$IDENTITY" > identity.json
+
+          python3 - <<'PY'
+          import json
+          import re
+
+          with open('identity.json', encoding='utf-8') as f:
+              identity = json.load(f)
+
+          device_id = identity.get('deviceId', '')
+          if not re.fullmatch(r'[0-9a-f]{32}', device_id):
+              raise SystemExit(f'Unexpected deviceId in identity response: {device_id}')
+          if not identity.get('publicKey'):
+              raise SystemExit('Identity response did not contain a public key')
+          print(f"LoBBY is running: device={identity.get('name')} id={device_id}")
+          PY
+
+          kill "$APP_PID"
+          for _ in $(seq 1 20); do
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          kill -9 "$APP_PID" 2>/dev/null || true
+          wait "$APP_PID" 2>/dev/null || true
+          APP_PID=''
+
+      - name: Uninstall DEB
+        run: |
+          set -euo pipefail
+          sudo dpkg -r "$DEB_PACKAGE"
+          if dpkg-query -W -f='${Status}' "$DEB_PACKAGE" 2>/dev/null | grep -q 'install ok installed'; then
+            echo 'DEB package is still installed'
+            exit 1
+          fi
+          echo 'Linux install, launch and uninstall smoke test passed'
+
+      - name: Upload smoke test logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-install-smoke-logs
+          path: |
+            lobby-stdout.log
+            lobby-stderr.log
+            xvfb.log
+            identity.json
           if-no-files-found: ignore
           retention-days: 7

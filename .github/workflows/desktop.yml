@@ -487,10 +487,10 @@ jobs:
       - name: Install DEB and verify desktop integration
         run: |
           set -euo pipefail
-          # jpackage's post-install script calls xdg-desktop-menu, which needs
-          # writable XDG menu and application directories. The headless runner
-          # image does not provide them the way a Linux desktop does.
-          sudo mkdir -p /etc/xdg/menus /usr/share/applications
+          # jpackage's post-install script calls xdg-desktop-menu. System-mode
+          # installs require writable applications, desktop-directories, and
+          # menu directories in the XDG paths; a headless runner has none.
+          sudo mkdir -p /etc/xdg/menus /usr/share/applications /usr/share/desktop-directories
           # apt resolves the runtime library dependencies declared by jpackage.
           sudo apt-get install -y "$DEB_PATH"
           FILES="$(dpkg -L "$DEB_PACKAGE")"

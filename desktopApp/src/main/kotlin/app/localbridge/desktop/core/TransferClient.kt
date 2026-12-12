@@ -13,7 +13,7 @@ import java.util.UUID
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Windows-side sender for the LoBBY native protocol.
+ * Desktop-side sender for the LoBBY native protocol.
  *
  * The request shapes, signatures, ECDH derivation, chunk format and session
  * authentication header are identical to the Android [NativeTransferClient].

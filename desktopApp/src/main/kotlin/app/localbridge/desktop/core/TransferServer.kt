@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Windows-side receiver for the LoBBY native protocol.
+ * Desktop-side receiver for the LoBBY native protocol.
  *
  * Implements the same `/api/lobby/v1` routes as the Android server for identity,
  * pairing, transfer approval, encrypted chunks, completion and cancellation.

@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.desktop.DesktopController
 import app.localbridge.desktop.DesktopSection
+import app.localbridge.desktop.core.DesktopPlatform
 import app.localbridge.desktop.core.IncomingOfferUi
 import app.localbridge.desktop.core.PairCodeUi
 import app.localbridge.desktop.core.PairingRequestUi
@@ -217,7 +218,7 @@ private fun DesktopSidebar(controller: DesktopController) {
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "Windows · protocol v1",
+                text = "${DesktopPlatform.displayName} · protocol v1",
                 fontSize = 10.sp,
                 color = spec.onSurfaceVariant.copy(alpha = 0.75f),
                 modifier = Modifier.fillMaxWidth(),
@@ -242,7 +243,7 @@ private fun SmallIdentityCard(controller: DesktopController) {
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        PhosphorIcons.Bold.WindowsLogo,
+                        platformIcon(DesktopPlatform.current),
                         contentDescription = null,
                         tint = colors.onPrimaryContainer,
                         modifier = Modifier.size(18.dp)
@@ -435,7 +436,7 @@ private fun DevicesScreen(controller: DesktopController) {
                 EmptyState(
                     icon = PhosphorIcons.Bold.Devices,
                     title = "Looking for nearby LoBBY devices",
-                    text = "Open LoBBY on your Android phone and keep both devices on the same Wi-Fi network. Windows Firewall may ask to allow LoBBY — allow private networks."
+                    text = "Open LoBBY on another device and keep both devices on the same Wi-Fi network. If your firewall asks, allow LoBBY on private or local networks."
                 )
             }
         } else {
@@ -447,7 +448,7 @@ private fun DevicesScreen(controller: DesktopController) {
             }
         }
         if (controller.trustedPeers.isNotEmpty()) {
-            item { SectionHeader("Paired with this PC") }
+            item { SectionHeader("Paired with this device") }
             items(controller.trustedPeers, key = { "trusted-${it.deviceId}" }) { peer ->
                 TrustedPeerRow(peer)
             }
@@ -486,7 +487,7 @@ private fun ThisPcCard(controller: DesktopController) {
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        PhosphorIcons.Bold.WindowsLogo,
+                        platformIcon(DesktopPlatform.current),
                         contentDescription = null,
                         tint = colors.onPrimaryContainer,
                         modifier = Modifier.size(26.dp)
@@ -503,7 +504,7 @@ private fun ThisPcCard(controller: DesktopController) {
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "THIS PC",
+                        text = "THIS DEVICE",
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp,
@@ -1000,7 +1001,7 @@ private fun SettingsScreen(controller: DesktopController) {
             title = "Settings",
             subtitle = "Receiver identity, destination folder and trust policy"
         )
-        SettingsCard("This PC") {
+        SettingsCard("This device") {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it.take(80) },
@@ -1129,7 +1130,7 @@ private fun SettingsScreen(controller: DesktopController) {
         }
         SettingsCard("About") {
             Text(
-                text = "LoBBY for Windows speaks the same native protocol as the Android app: " +
+                text = "LoBBY for ${DesktopPlatform.displayName} speaks the same native protocol as the Android app: " +
                     "ECDSA P-256 identities, ephemeral ECDH session keys, HKDF-SHA256 derivation and " +
                     "AES-256-GCM authenticated chunks. Transfers stay on the local network.",
                 fontSize = 12.sp,
@@ -1242,7 +1243,7 @@ private fun IncomingPairDialog(controller: DesktopController) {
         text = {
             Column {
                 Text(
-                    text = "${request.peerName.removePrefix("LoBBY-")} wants to pair with this PC.",
+                    text = "${request.peerName.removePrefix("LoBBY-")} wants to pair with this device.",
                     fontSize = 13.sp
                 )
                 Spacer(Modifier.height(10.dp))

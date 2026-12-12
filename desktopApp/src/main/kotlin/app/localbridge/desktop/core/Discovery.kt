@@ -37,7 +37,7 @@ class DesktopDiscoveryPort : LobbyDiscoveryPort {
             val dns = ensureDns()
             val properties = mutableMapOf<String, String>(
                 "path" to sharePath,
-                "plat" to "windows"
+                "plat" to DesktopPlatform.current.txtKey
             )
             deviceId?.takeIf { it.isNotBlank() }?.let { properties["id"] = it.take(64) }
             val info = ServiceInfo.create(

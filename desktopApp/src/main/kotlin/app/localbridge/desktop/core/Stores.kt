@@ -1,5 +1,6 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.TransferHistoryEntry
 import org.json.JSONArray
 import org.json.JSONObject
@@ -7,22 +8,35 @@ import java.io.File
 
 object AppPaths {
     val dataDir: File by lazy {
-        val appData = System.getenv("APPDATA")
-        val root = if (!appData.isNullOrBlank()) File(appData, "LoBBY")
-        else File(System.getProperty("user.home"), ".lobby")
+        val home = System.getProperty("user.home")
+        val root = when (DesktopPlatform.current) {
+            DevicePlatform.WINDOWS -> {
+                val appData = System.getenv("APPDATA")
+                if (!appData.isNullOrBlank()) File(appData, "LoBBY") else File(home, ".lobby")
+            }
+            DevicePlatform.LINUX -> {
+                val xdgData = System.getenv("XDG_DATA_HOME")
+                val base = if (!xdgData.isNullOrBlank()) File(xdgData) else File(home, ".local/share")
+                File(base, "lobby")
+            }
+            DevicePlatform.MACOS -> File(home, "Library/Application Support/LoBBY")
+            else -> File(home, ".lobby")
+        }
         root.apply { mkdirs() }
     }
 
     val defaultDownloadDir: File by lazy {
-        val downloads = File(System.getProperty("user.home"), "Downloads")
-        val target = if (downloads.isDirectory) File(downloads, "LoBBY") else File(System.getProperty("user.home"), "LoBBY Downloads")
+        val home = System.getProperty("user.home")
+        val downloads = File(home, "Downloads")
+        val target = if (downloads.isDirectory) File(downloads, "LoBBY") else File(home, "LoBBY Downloads")
         target.apply { mkdirs() }
     }
 
     val defaultDeviceName: String by lazy {
         val host = System.getenv("COMPUTERNAME")
+            ?: System.getenv("HOSTNAME")?.takeIf { it.isNotBlank() }
             ?: System.getProperty("user.name")
-            ?: "PC"
+            ?: "Desktop"
         "LoBBY-${host.take(32)}"
     }
 }

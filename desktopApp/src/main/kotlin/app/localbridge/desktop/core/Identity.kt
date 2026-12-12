@@ -29,7 +29,7 @@ data class TrustedPeer(
 )
 
 /**
- * Persistent EC P-256 identity and trusted-peer store for the Windows client.
+ * Persistent EC P-256 identity and trusted-peer store for the desktop client.
  *
  * The wire format matches the Android implementation: X.509 encoded public key,
  * SHA-256 fingerprint truncated to 16 bytes, SHA256withECDSA signatures.

@@ -57,7 +57,7 @@ compose.desktop {
                 menuGroup = "Network"
                 appCategory = "net"
                 appRelease = "1"
-                debMaintainer = "ngudulu@gmail.com"
+                debMaintainer = "28662600+Code-xed@users.noreply.github.com"
                 rpmLicenseType = "Apache-2.0"
             }
         }

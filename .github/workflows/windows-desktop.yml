@@ -113,26 +113,25 @@ jobs:
       - name: Build MSI installer
         shell: pwsh
         env:
-          LOBBY_VERSION: ${{ inputs.version }}
+          LOBBY_VERSION: ${{ inputs.version || '0.8.0-alpha' }}
         run: |
-          if ($env:LOBBY_VERSION) {
-            gradle --no-daemon :desktopApp:packageMsi "-PversionName=$env:LOBBY_VERSION"
-          } else {
-            gradle --no-daemon :desktopApp:packageMsi
-          }
+          gradle --no-daemon :desktopApp:packageMsi "-PversionName=$env:LOBBY_VERSION"
 
       - name: Prepare MSI artifact
         shell: pwsh
+        env:
+          LOBBY_VERSION: ${{ inputs.version || '0.8.0-alpha' }}
         run: |
           $msi = Get-ChildItem -Path desktopApp/build/compose/binaries/main/msi -Filter *.msi | Select-Object -First 1
           if (-not $msi) { throw 'MSI was not produced' }
+          $version = $env:LOBBY_VERSION
           New-Item -ItemType Directory -Force -Path release-files | Out-Null
-          Copy-Item $msi.FullName release-files/LoBBY-Windows.msi
+          Copy-Item $msi.FullName "release-files/LoBBY-$version.msi"
 
       - name: Upload MSI artifact
         uses: actions/upload-artifact@v7
         with:
-          path: release-files/LoBBY-Windows.msi
+          path: release-files/LoBBY-${{ inputs.version || '0.8.0-alpha' }}.msi
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -147,7 +146,7 @@ jobs:
       - name: Download MSI artifact
         uses: actions/download-artifact@v8
         with:
-          name: LoBBY-Windows.msi
+          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}.msi
           path: msi
 
       - name: Install, launch and verify installed app

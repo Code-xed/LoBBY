@@ -144,7 +144,7 @@ jobs:
       - name: Download Windows MSI
         uses: actions/download-artifact@v8
         with:
-          name: LoBBY-Windows.msi
+          name: LoBBY-${{ needs.prepare.outputs.version }}.msi
           path: artifacts/msi
 
       - name: Assemble release files

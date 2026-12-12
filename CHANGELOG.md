@@ -1,6 +1,6 @@
 # Changelog
 
-> Note: Automated GitHub Release changelogs are generated directly from commit messages in [`.github/workflows/android-build.yml`](.github/workflows/android-build.yml). This file tracks high-level milestone summaries.
+> Note: Automated GitHub Release changelogs are generated from commit messages by [`.github/scripts/release_notes.py`](.github/scripts/release_notes.py) in the release workflow. This file tracks high-level milestone summaries.
 
 ## 0.8.0-alpha (in development)
 

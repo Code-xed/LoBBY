@@ -64,6 +64,8 @@ PREFIXES = (
     ("app/", ANDROID_ONLY),
     ("experimental/", ANDROID_ONLY),
     ("WebDAV-UI/", ANDROID_ONLY),
+    # Gradle wrapper, version catalog, and other build infrastructure.
+    ("gradle/", ALL),
     # CI helpers and any other workflow affect build orchestration.
     (".github/scripts/", ALL),
     (".github/actions/", ALL),

@@ -82,8 +82,8 @@ jobs:
           fetch-depth: 0
 
       - name: Fetch main for branch comparison
-        if: github.event_name == 'push'
-        run: git fetch --no-tags origin main:refs/remotes/origin/main || echo 'Could not fetch main; using the push base instead.'
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: git fetch --no-tags origin main:refs/remotes/origin/main || echo 'Could not fetch main; using the event base instead.'
 
       - name: Detect changed platforms
         id: detect
@@ -106,10 +106,13 @@ jobs:
             case "$EVENT_NAME" in
               pull_request)
                 BASE="$PR_BASE_SHA"
+                if [[ -n "$BASE" ]] && ! git rev-parse --verify --quiet "${BASE}^{commit}" >/dev/null; then
+                  BASE="$(git merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
+                fi
                 ;;
               push)
                 if git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
-                  BASE="$(git merge-base refs/remotes/origin/main HEAD)"
+                  BASE="$(git merge-base refs/remotes/origin/main HEAD || true)"
                 elif [[ -n "$BEFORE_SHA" ]] && git rev-parse --verify --quiet "${BEFORE_SHA}^{commit}" >/dev/null; then
                   BASE="$BEFORE_SHA"
                 fi

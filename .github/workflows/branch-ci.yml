@@ -6,9 +6,13 @@ on:
       - main
     paths:
       - 'app/**'
-      - 'shared/**'
+      - 'shared/src/androidMain/**'
+      - 'shared/src/commonMain/**'
+      - 'shared/src/commonTest/**'
+      - 'shared/build.gradle.kts'
       - 'experimental/**'
       - 'WebDAV-UI/**'
+      - '.github/workflows/branch-ci.yml'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
@@ -18,9 +22,13 @@ on:
       - main
     paths:
       - 'app/**'
-      - 'shared/**'
+      - 'shared/src/androidMain/**'
+      - 'shared/src/commonMain/**'
+      - 'shared/src/commonTest/**'
+      - 'shared/build.gradle.kts'
       - 'experimental/**'
       - 'WebDAV-UI/**'
+      - '.github/workflows/branch-ci.yml'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'

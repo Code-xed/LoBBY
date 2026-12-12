@@ -6,22 +6,32 @@ on:
       - main
     paths:
       - 'desktopApp/**'
-      - 'shared/**'
+      - 'shared/src/commonMain/**'
+      - 'shared/src/commonTest/**'
+      - 'shared/src/desktopMain/**'
+      - 'shared/src/jvmMain/**'
+      - 'shared/build.gradle.kts'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'gradle/**'
+      - '.github/scripts/platforms.py'
       - '.github/workflows/desktop.yml'
   pull_request:
     branches:
       - main
     paths:
       - 'desktopApp/**'
-      - 'shared/**'
+      - 'shared/src/commonMain/**'
+      - 'shared/src/commonTest/**'
+      - 'shared/src/desktopMain/**'
+      - 'shared/src/jvmMain/**'
+      - 'shared/build.gradle.kts'
       - 'build.gradle.kts'
       - 'settings.gradle.kts'
       - 'gradle.properties'
       - 'gradle/**'
+      - '.github/scripts/platforms.py'
       - '.github/workflows/desktop.yml'
   workflow_dispatch:
     inputs:
@@ -29,6 +39,11 @@ on:
         description: 'Optional version name for desktop packages (for example 0.8.108-alpha)'
         required: false
         type: string
+      force:
+        description: 'Build both desktop packages even without detected changes'
+        required: false
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       version:
@@ -36,13 +51,109 @@ on:
         required: false
         type: string
         default: ''
+      windows:
+        description: 'true or false to force a platform; auto detects branch changes'
+        required: false
+        type: string
+        default: 'auto'
+      linux:
+        description: 'true or false to force a platform; auto detects branch changes'
+        required: false
+        type: string
+        default: 'auto'
+    outputs:
+      windows:
+        description: 'Whether the Windows package was built'
+        value: ${{ jobs.changes.outputs.windows }}
+      linux:
+        description: 'Whether the Linux packages were built'
+        value: ${{ jobs.changes.outputs.linux }}
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect changed desktop platforms
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      windows: ${{ steps.detect.outputs.windows }}
+      linux: ${{ steps.detect.outputs.linux }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch main for branch comparison
+        if: github.event_name == 'push'
+        run: git fetch --no-tags origin main:refs/remotes/origin/main || echo 'Could not fetch main; using the push base instead.'
+
+      - name: Detect changed platforms
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          WINDOWS_INPUT: ${{ inputs.windows }}
+          LINUX_INPUT: ${{ inputs.linux }}
+          FORCE_INPUT: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$FORCE_INPUT" == 'true' ]]; then
+            WINDOWS='true'
+            LINUX='true'
+            echo 'Force input set; building both desktop platforms.'
+          elif [[ "$WINDOWS_INPUT" == 'true' || "$WINDOWS_INPUT" == 'false' ]]; then
+            WINDOWS="$WINDOWS_INPUT"
+            LINUX="${LINUX_INPUT:-$WINDOWS_INPUT}"
+            echo "Using requested platforms: windows=$WINDOWS linux=$LINUX"
+          else
+            BASE=''
+            case "$EVENT_NAME" in
+              pull_request)
+                BASE="$PR_BASE_SHA"
+                ;;
+              push)
+                if git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+                  BASE="$(git merge-base refs/remotes/origin/main HEAD)"
+                elif [[ -n "$BEFORE_SHA" ]] && git rev-parse --verify --quiet "${BEFORE_SHA}^{commit}" >/dev/null; then
+                  BASE="$BEFORE_SHA"
+                fi
+                ;;
+              *)
+                BASE="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+                ;;
+            esac
+
+            if [[ -z "$BASE" ]]; then
+              WINDOWS='true'
+              LINUX='true'
+              echo 'No comparison base; building both desktop platforms.'
+            else
+              echo "Comparing ${BASE}..HEAD"
+              RESULT="$(python3 .github/scripts/platforms.py --base "$BASE" --head HEAD)"
+              printf '%s\n' "$RESULT"
+              WINDOWS="$(printf '%s\n' "$RESULT" | sed -n 's/^windows=//p')"
+              LINUX="$(printf '%s\n' "$RESULT" | sed -n 's/^linux=//p')"
+            fi
+          fi
+
+          echo "windows=${WINDOWS}" >> "$GITHUB_OUTPUT"
+          echo "linux=${LINUX}" >> "$GITHUB_OUTPUT"
+          {
+            echo '### Desktop change detection'
+            echo "- Windows: \`${WINDOWS}\`"
+            echo "- Linux: \`${LINUX}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   test-desktop:
     name: Compile and test desktop client
+    needs: changes
+    if: needs.changes.outputs.windows == 'true' || needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -95,7 +206,8 @@ jobs:
 
   package-windows:
     name: Package Windows MSI
-    if: github.event_name != 'pull_request'
+    needs: changes
+    if: github.event_name != 'pull_request' && needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -142,8 +254,8 @@ jobs:
 
   smoke-windows:
     name: Install, launch and uninstall MSI
-    needs: package-windows
-    if: github.event_name != 'pull_request'
+    needs: [changes, package-windows]
+    if: github.event_name != 'pull_request' && needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -255,7 +367,8 @@ jobs:
 
   package-linux:
     name: Package Linux DEB and RPM
-    if: github.event_name != 'pull_request'
+    needs: changes
+    if: github.event_name != 'pull_request' && needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -276,7 +389,7 @@ jobs:
       - name: Install Linux packaging tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot rpm
+          sudo apt-get install -y cpio fakeroot rpm
 
       - name: Build DEB and RPM packages
         env:
@@ -304,26 +417,42 @@ jobs:
           cp "$RPM" "release-files/LoBBY-${LOBBY_VERSION}.rpm"
           ls -lh release-files
 
-      - name: Upload Linux artifacts
+      # archive:false is limited to one file and ignores `name`, using the
+      # file name as the artifact name. Upload the two packages separately so
+      # releases keep unzipped artifacts.
+      - name: Upload Linux DEB
         uses: actions/upload-artifact@v7
         with:
-          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}-linux
-          path: release-files/*
+          path: release-files/LoBBY-${{ inputs.version || '0.8.0-alpha' }}.deb
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Linux RPM
+        uses: actions/upload-artifact@v7
+        with:
+          path: release-files/LoBBY-${{ inputs.version || '0.8.0-alpha' }}.rpm
           archive: false
           if-no-files-found: error
           retention-days: 7
 
   smoke-linux:
     name: Install, launch and uninstall DEB
-    needs: package-linux
-    if: github.event_name != 'pull_request'
+    needs: [changes, package-linux]
+    if: github.event_name != 'pull_request' && needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Download Linux artifacts
+      - name: Download Linux DEB
         uses: actions/download-artifact@v8
         with:
-          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}-linux
+          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}.deb
+          path: linux
+
+      - name: Download Linux RPM
+        uses: actions/download-artifact@v8
+        with:
+          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}.rpm
           path: linux
 
       - name: Install test dependencies
@@ -363,7 +492,8 @@ jobs:
       - name: Install DEB and verify desktop integration
         run: |
           set -euo pipefail
-          sudo dpkg -i "$DEB_PATH"
+          # apt resolves the runtime library dependencies declared by jpackage.
+          sudo apt-get install -y "$DEB_PATH"
           FILES="$(dpkg -L "$DEB_PACKAGE")"
           printf '%s\n' "$FILES" | grep -E '/bin/LoBBY$'
           printf '%s\n' "$FILES" | grep -E '\.desktop$'
@@ -397,7 +527,7 @@ jobs:
           fi
           echo "Launching $BIN"
 
-          export JAVA_TOOL_OPTIONS='-Dskiko.renderApi=SOFTWARE'
+          export JAVA_TOOL_OPTIONS='-Djava.awt.headless=false -Dskiko.renderApi=SOFTWARE'
           "$BIN" > lobby-stdout.log 2> lobby-stderr.log &
           APP_PID=$!
 
@@ -451,7 +581,7 @@ jobs:
       - name: Uninstall DEB
         run: |
           set -euo pipefail
-          sudo dpkg -r "$DEB_PACKAGE"
+          sudo apt-get remove -y "$DEB_PACKAGE"
           if dpkg-query -W -f='${Status}' "$DEB_PACKAGE" 2>/dev/null | grep -q 'install ok installed'; then
             echo 'DEB package is still installed'
             exit 1

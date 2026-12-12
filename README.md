@@ -74,7 +74,7 @@ LoBBY discovers nearby LoBBY devices over local mDNS (`_lobby._tcp.`) and delive
 | **Android Shell (`:app`)** | `com.codexed.lobby` (`com.codexed.lobby.debug` for side-by-side debug CI builds), minSdk `26`, targetSdk `35`, Java `17`, Android Keystore P-256 ECDH + AES-GCM, NSD/mDNS (`_lobby._tcp.`), NanoHTTPD `2.3.1`, ZXing `3.5.3`, `SoundPool`, `VibrationEffect` (`VIBRATE` + `VibrationAttributes`) |
 | **Desktop (`:desktopApp`)** | Compose Desktop JVM client with mDNS discovery, pairing, encrypted transfers, transfer history, Windows MSI, and Linux DEB/RPM packaging |
 | **Browser Interface (`WebDAV-UI/`)** | React `18.3.1`, TypeScript `5.6.3`, Tailwind CSS `3.4.17`, Vite `5.4.11`, Lucide icons `0.460.0` |
-| **CI / Delivery** | GitHub Actions (`android-build.yml` and `release.yml` for signed APKs and combined releases; `desktop.yml` for desktop tests plus Windows/Linux packages; `branch-ci.yml` for Android unit tests & side-by-side `debug` APKs on dev branches) |
+| **CI / Delivery** | GitHub Actions (`android-build.yml` and `release.yml` for signed APKs and complete combined releases; `desktop.yml` for desktop tests plus Windows/Linux packages, with branch CI skipping platforms whose code did not change; `branch-ci.yml` for Android unit tests & side-by-side `debug` APKs on dev branches) |
 
 ---
 
@@ -150,7 +150,7 @@ LoBBY discovers nearby LoBBY devices over local mDNS (`_lobby._tcp.`) and delive
 
 - [`docs/NETWORK_ARCHITECTURE.md`](docs/NETWORK_ARCHITECTURE.md) — Discovery, pairing, encrypted chunk transfer protocol, and platform notes
 - [`WebDAV-UI/README.md`](WebDAV-UI/README.md) — Browser WebDAV frontend build & interface workflow
-- [`CHANGELOG.md`](CHANGELOG.md) — Historical milestone summary (GitHub Release notes are generated from commit history in [`release.yml`](.github/workflows/release.yml))
+- [`CHANGELOG.md`](CHANGELOG.md) — Historical milestone summary (GitHub Release notes are generated per platform from commit history by [`release_notes.py`](.github/scripts/release_notes.py))
 
 ---
 

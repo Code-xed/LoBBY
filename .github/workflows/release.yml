@@ -3,9 +3,9 @@ name: LoBBY Release
 # Deliberate prerelease: builds the Android APK, Windows MSI, and Linux DEB/RPM
 # packages from the same commit with the same version, verifies them, and
 # publishes one GitHub prerelease containing all assets. Normal merges never
-# publish.
-# GitHub only dispatches workflows that exist on the default branch, so this
-# workflow becomes runnable once it is merged to main.
+# publish, and branch CI is the only place where unchanged platforms are
+# skipped. GitHub only dispatches workflows that exist on the default branch,
+# so this workflow becomes runnable once it is merged to main.
 on:
   workflow_dispatch:
     inputs:
@@ -14,7 +14,7 @@ on:
         required: true
         type: string
       publish:
-        description: 'Publish the GitHub prerelease after both builds succeed'
+        description: 'Publish the GitHub prerelease after all platform builds succeed'
         required: true
         type: boolean
         default: true
@@ -124,6 +124,10 @@ jobs:
     uses: ./.github/workflows/desktop.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
+      # Release builds are always complete: branch CI is what skips
+      # unaffected platforms.
+      windows: 'true'
+      linux: 'true'
 
   publish:
     name: Assemble release files
@@ -148,10 +152,16 @@ jobs:
           name: LoBBY-${{ needs.prepare.outputs.version }}.msi
           path: artifacts/msi
 
-      - name: Download Linux packages
+      - name: Download Linux DEB
         uses: actions/download-artifact@v8
         with:
-          name: LoBBY-${{ needs.prepare.outputs.version }}-linux
+          name: LoBBY-${{ needs.prepare.outputs.version }}.deb
+          path: artifacts/linux
+
+      - name: Download Linux RPM
+        uses: actions/download-artifact@v8
+        with:
+          name: LoBBY-${{ needs.prepare.outputs.version }}.rpm
           path: artifacts/linux
 
       - name: Assemble release files
@@ -185,122 +195,13 @@ jobs:
 
           ls -lh release-files
 
-      - name: Generate structured release notes
+      - name: Generate platform-specific release notes
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
           PACKAGE_VERSION: ${{ needs.prepare.outputs.package_version }}
           REPO: ${{ github.repository }}
-        run: |
-          python3 - <<'PY'
-          import glob
-          import hashlib
-          import os
-          import re
-          import subprocess
-
-          version = os.environ["VERSION"]
-          version_code = os.environ["VERSION_CODE"]
-          package_version = os.environ["PACKAGE_VERSION"]
-          repo = os.environ["REPO"]
-
-          def file_info(pattern, label):
-              matches = glob.glob(pattern)
-              if len(matches) != 1:
-                  raise SystemExit(f"Expected exactly one {label} file for {pattern}, found {matches}")
-              path = matches[0]
-              with open(path, "rb") as f:
-                  digest = hashlib.sha256(f.read()).hexdigest()
-              size_mb = os.path.getsize(path) / (1024 * 1024)
-              return os.path.basename(path), digest, size_mb
-
-          apk_name, apk_sha, apk_size = file_info("release-files/*.apk", "APK")
-          msi_name, msi_sha, msi_size = file_info("release-files/*.msi", "MSI")
-          deb_name, deb_sha, deb_size = file_info("release-files/*.deb", "DEB")
-          rpm_name, rpm_sha, rpm_size = file_info("release-files/*.rpm", "RPM")
-
-          def run_git(*args):
-              return subprocess.check_output(["git", *args], text=True, stderr=subprocess.DEVNULL).strip()
-
-          try:
-              prev_tag = run_git("describe", "--tags", "--abbrev=0")
-              log_range = f"{prev_tag}..HEAD"
-          except Exception:
-              prev_tag = None
-              log_range = "-n 25"
-
-          raw_lines = run_git("log", *log_range.split(), "--no-merges", "--pretty=format:%s||%h").splitlines()
-
-          groups = {
-              "feat": ("✨ Features", []),
-              "ui": ("🎨 UI and UX", []),
-              "fix": ("🐛 Bug Fixes", []),
-              "perf": ("⚡ Performance and Security", []),
-              "other": ("🔧 Maintenance and Other", []),
-          }
-
-          pattern = re.compile(r"^([a-zA-Z]+)(?:\(([^)]+)\))?:\s*(.+)$")
-          for line in raw_lines:
-              if "||" not in line:
-                  continue
-              subject, short_sha = line.split("||", 1)
-              m = pattern.match(subject.strip())
-              if m:
-                  kind = m.group(1).lower()
-                  scope = m.group(2)
-                  msg = m.group(3).strip()
-                  entry = f"- **{scope}:** {msg} (`{short_sha}`)" if scope else f"- {msg} (`{short_sha}`)"
-                  if kind == "feat" and scope and any(k in scope.lower() for k in ("ui", "theme", "brand", "radar", "send")):
-                      groups["ui"][1].append(entry)
-                  elif kind == "feat":
-                      groups["feat"][1].append(entry)
-                  elif kind in ("ui", "style"):
-                      groups["ui"][1].append(entry)
-                  elif kind == "fix":
-                      groups["fix"][1].append(entry)
-                  elif kind in ("perf", "security"):
-                      groups["perf"][1].append(entry)
-                  else:
-                      groups["other"][1].append(entry)
-              else:
-                  groups["other"][1].append(f"- {subject.strip()} (`{short_sha}`)")
-
-          out = [
-              f"## LoBBY `v{version}` (build `{version_code}`)",
-              "",
-              "Local-first file sharing for Android, Windows, and Linux over your local network.",
-              "",
-              "### 📦 Downloads",
-              f"- **Android:** `{apk_name}` ({apk_size:.2f} MB) — SHA-256: `{apk_sha}`",
-              f"- **Windows:** `{msi_name}` ({msi_size:.2f} MB) — SHA-256: `{msi_sha}`",
-              f"- **Linux DEB:** `{deb_name}` ({deb_size:.2f} MB) — SHA-256: `{deb_sha}`",
-              f"- **Linux RPM:** `{rpm_name}` ({rpm_size:.2f} MB) — SHA-256: `{rpm_sha}`",
-              f"- **Desktop package version:** `{package_version}` (Windows x64; Linux x86_64)",
-              "",
-              "### ✅ Verification",
-              "- Android APK built and signed with the release key; shared unit tests passed.",
-              "- Windows MSI installed, launched, served its identity endpoint, and uninstalled in CI.",
-              "- Linux DEB installed, launched, served its identity endpoint, and uninstalled in CI.",
-              "- Linux RPM metadata and payload verified in CI.",
-              "",
-          ]
-
-          if prev_tag:
-              out.append(f"**Changes since `{prev_tag}`:**")
-              out.append("")
-
-          for key in ("feat", "ui", "fix", "perf", "other"):
-              title, items = groups[key]
-              if items:
-                  out.append(f"### {title}")
-                  out.extend(items)
-                  out.append("")
-
-          out.append(f"**Full Changelog:** https://github.com/{repo}/compare/{prev_tag}...v{version}" if prev_tag else "")
-
-          with open("release-notes.md", "w", encoding="utf-8") as f:
-              f.write("\n".join(out).strip() + "\n")
-          PY
+        run: python3 .github/scripts/release_notes.py
 
       - name: Show release notes
         run: cat release-notes.md >> "$GITHUB_STEP_SUMMARY"

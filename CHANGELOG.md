@@ -5,6 +5,7 @@
 ## 0.8.0-alpha (in development)
 
 - Added a Compose Desktop client for **Windows and Linux** with native mDNS discovery, pairing, encrypted transfers, transfer history, Windows MSI, Linux DEB/RPM packaging, and a combined release pipeline.
+- Branch CI now builds only the platforms affected by a change; manual releases still build Android, Windows, and Linux together and generate platform-specific release notes.
 - Modularized Android shell (`MainActivity`, state controllers, route host, and modal overlays) and added type-safe `LobbyRoute` / `LobbyNavigator` navigation with directional transitions.
 - Added skippable **First-Launch Guide** onboarding slides after the splash animation.
 - Redesigned Settings Hub with a colorful **Bento grid** (`LobbyExpressiveShape` silhouettes and saturated HSL tonal fills), merged **Sounds & haptics**, compact hero `Back` headers, **Developer Options** gating for Brand Studio & UI Testing Lab, and a merged About showcase with live version pill.

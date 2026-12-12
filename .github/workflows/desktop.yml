@@ -466,7 +466,9 @@ jobs:
 
           DEB_PACKAGE="$(dpkg-deb -f "$DEB" Package)"
           DEB_VERSION="$(dpkg-deb -f "$DEB" Version)"
+          DEB_DEPENDS="$(dpkg-deb -f "$DEB" Depends)"
           echo "DEB: ${DEB_PACKAGE} ${DEB_VERSION}"
+          echo "DEB depends: ${DEB_DEPENDS}"
 
           RPM_INFO="$(rpm -qp --qf '%{NAME} %{VERSION} %{LICENSE}\n' "$RPM" 2>/dev/null)"
           echo "RPM: ${RPM_INFO}"
@@ -482,11 +484,20 @@ jobs:
       - name: Install DEB and verify desktop integration
         run: |
           set -euo pipefail
+          # jpackage's post-install script calls xdg-desktop-menu, which needs
+          # writable XDG menu and application directories. The headless runner
+          # image does not provide them the way a Linux desktop does.
+          sudo mkdir -p /etc/xdg/menus /usr/share/applications
           # apt resolves the runtime library dependencies declared by jpackage.
           sudo apt-get install -y "$DEB_PATH"
           FILES="$(dpkg -L "$DEB_PACKAGE")"
-          printf '%s\n' "$FILES" | grep -E '/bin/LoBBY$'
-          printf '%s\n' "$FILES" | grep -E '\.desktop$'
+          LAUNCHER="$(printf '%s\n' "$FILES" | grep -E '/bin/LoBBY$' | head -n1)"
+          test -x "$LAUNCHER"
+          DESKTOP_FILE="$(find /usr/share/applications -maxdepth 1 -iname '*lobby*.desktop' -print -quit)"
+          test -n "$DESKTOP_FILE"
+          test -s "$DESKTOP_FILE"
+          echo "Installed launcher: $LAUNCHER"
+          echo "Installed desktop file: $DESKTOP_FILE"
 
       - name: Launch under Xvfb and verify identity endpoint
         run: |

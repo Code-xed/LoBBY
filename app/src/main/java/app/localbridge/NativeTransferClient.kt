@@ -4,6 +4,8 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyWire
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -69,14 +71,14 @@ internal class NativeTransferClient(context: Context) {
             try {
                 val local = LobbyIdentity.get(context)
                 val nonce = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "")
-                val payload = "PAIR|${local.deviceId}|$nonce|${local.publicKey}"
+                val payload = LobbyWire.pairingPayload(local.deviceId, nonce, local.publicKey)
                 val body = JSONObject()
                     .put("deviceId", local.deviceId)
                     .put("publicKey", local.publicKey)
                     .put("name", "LoBBY-${android.os.Build.MODEL}")
                     .put("nonce", nonce)
                     .put("signature", LobbyIdentity.sign(context, payload.toByteArray(Charsets.UTF_8)))
-                val start = requestJson(device.baseUrl + "/api/lobby/v1/pair/request", "POST", body)
+                val start = requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body)
                 val remote = start.getJSONObject("identity")
                 val remoteId = remote.getString("deviceId")
                 val remoteKey = remote.getString("publicKey")
@@ -87,7 +89,7 @@ internal class NativeTransferClient(context: Context) {
                 var status = "pending"
                 for (attempt in 0 until 180) {
                     if (cancelled.get()) throw InterruptedException("Pairing cancelled")
-                    val result = requestJson(device.baseUrl + "/api/lobby/v1/pair/status?nonce=$nonce", "GET")
+                    val result = requestJson(device.baseUrl + LobbyApi.pairStatus(nonce), "GET")
                     status = result.optString("status", "pending")
                     if (status != "pending") break
                     Thread.sleep(1000)
@@ -120,7 +122,7 @@ internal class NativeTransferClient(context: Context) {
                 val tuning = tuningInput.normalized()
                 val localIdentity = LobbyIdentity.get(context)
                 localSenderId = localIdentity.deviceId
-                val remoteIdentity = requestJson(device.baseUrl + "/api/lobby/v1/identity", "GET")
+                val remoteIdentity = requestJson(device.baseUrl + LobbyApi.IDENTITY, "GET")
                 val remoteId = remoteIdentity.getString("deviceId")
                 val remoteKey = remoteIdentity.getString("publicKey")
                 if (LobbyIdentity.deviceId(remoteKey) != remoteId || (device.deviceId != null && device.deviceId != remoteId)) {
@@ -139,7 +141,16 @@ internal class NativeTransferClient(context: Context) {
                 val senderEphemeral = TransferCrypto.createEphemeralKeyPair()
                 val senderEphemeralPublicKey = TransferCrypto.encodePublicKey(senderEphemeral)
                 val senderName = "LoBBY-${android.os.Build.MODEL}"
-                val canonical = "$transferId|$timestamp|${localIdentity.deviceId}|${localIdentity.publicKey}|$filesJson|$chunkSize|$senderEphemeralPublicKey|$senderName"
+                val canonical = LobbyWire.transferCanonical(
+                    transferId = transferId,
+                    timestamp = timestamp,
+                    senderId = localIdentity.deviceId,
+                    senderPublicKey = localIdentity.publicKey,
+                    files = prepared.map { TransferFileInfo(it.item.name, it.size, it.item.mimeType) },
+                    chunkSize = chunkSize,
+                    senderEphemeralPublicKey = senderEphemeralPublicKey,
+                    senderName = senderName
+                )
                 val request = JSONObject()
                     .put("transferId", transferId)
                     .put("timestamp", timestamp)
@@ -150,7 +161,7 @@ internal class NativeTransferClient(context: Context) {
                     .put("chunkSize", chunkSize)
                     .put("files", filesJson)
                     .put("signature", LobbyIdentity.sign(context, canonical.toByteArray(Charsets.UTF_8)))
-                val created = requestJson(device.baseUrl + "/api/lobby/v1/transfers/request", "POST", request)
+                val created = requestJson(device.baseUrl + LobbyApi.TRANSFER_REQUEST, "POST", request)
                 val accepted = awaitAcceptance(device, transferId, cancelled, created.optString("status", "pending"), remoteId, localIdentity.deviceId, remoteKey)
                 val receiverEphemeralPublicKey = accepted.getString("receiverEphemeralPublicKey")
                 val sessionKey = TransferCrypto.deriveSessionKey(senderEphemeral.private, receiverEphemeralPublicKey, transferId, localIdentity.deviceId, remoteId)
@@ -362,7 +373,7 @@ internal class NativeTransferClient(context: Context) {
                     publishProgress(System.nanoTime(), true)
                 }
                 if (cancelled.get()) throw InterruptedException("Transfer cancelled")
-                requestJson(device.baseUrl + "/api/lobby/v1/transfers/$transferId/complete", "POST", JSONObject(), sessionKey, readTimeoutMs = 300_000)
+                requestJson(device.baseUrl + LobbyApi.transferComplete(transferId), "POST", JSONObject(), sessionKey, readTimeoutMs = 300_000)
                 val now = System.currentTimeMillis()
                 prepared.forEach { file ->
                     TransferHistoryStore.add(
@@ -387,10 +398,10 @@ internal class NativeTransferClient(context: Context) {
                         val senderId = localSenderId
                         if (senderId != null) {
                             val timestamp = System.currentTimeMillis()
-                            val canonical = "CANCEL|$id|$senderId|$timestamp".toByteArray(Charsets.UTF_8)
+                            val canonical = LobbyWire.cancellationCanonical(id, senderId, timestamp).toByteArray(Charsets.UTF_8)
                             val cancelBody = JSONObject().put("senderId", senderId).put("timestamp", timestamp)
                                 .put("signature", LobbyIdentity.sign(context, canonical))
-                            requestJson(device.baseUrl + "/api/lobby/v1/transfers/$id/cancel", "POST", cancelBody)
+                            requestJson(device.baseUrl + LobbyApi.transferCancel(id), "POST", cancelBody)
                         }
                     } catch (_: Exception) { }
                 }
@@ -422,7 +433,7 @@ internal class NativeTransferClient(context: Context) {
             if (state == "declined") throw IOException("The receiving device declined the transfer")
             if (state == "failed" || state == "cancelled") throw IOException("Receiver could not prepare the transfer")
             if (state == "accepted" || state == "receiving") {
-                response = requestJson(device.baseUrl + "/api/lobby/v1/transfers/$transferId", "GET")
+                response = requestJson(device.baseUrl + LobbyApi.transfer(transferId), "GET")
                 val receiverId = response.optString("receiverDeviceId")
                 val ephemeralPublicKey = response.optString("receiverEphemeralPublicKey")
                 val signature = response.optString("receiverEphemeralSignature")
@@ -436,7 +447,7 @@ internal class NativeTransferClient(context: Context) {
                 return response
             }
             Thread.sleep(1000)
-            response = requestJson(device.baseUrl + "/api/lobby/v1/transfers/$transferId", "GET")
+            response = requestJson(device.baseUrl + LobbyApi.transfer(transferId), "GET")
             state = response.optString("status", "pending")
         }
         throw IOException("Receiver did not respond to the transfer request")
@@ -502,10 +513,10 @@ internal class NativeTransferClient(context: Context) {
             var attemptBytes = 0L
             val encryptedLength = TransferCrypto.encryptedLength(chunk.length)
             val connection = (URL(
-                device.baseUrl + "/api/lobby/v1/transfers/$transferId/files/${chunk.fileIndex}/chunks/${chunk.chunkIndex}"
+                device.baseUrl + LobbyApi.transferChunk(transferId, chunk.fileIndex, chunk.chunkIndex)
             ).openConnection() as HttpURLConnection).apply {
                 requestMethod = "PUT"
-                val requestPath = "/api/lobby/v1/transfers/$transferId/files/${chunk.fileIndex}/chunks/${chunk.chunkIndex}"
+                val requestPath = LobbyApi.transferChunk(transferId, chunk.fileIndex, chunk.chunkIndex)
                 setRequestProperty("X-LoBBY-Session", TransferCrypto.createSessionAuthHeader(sessionKey, "PUT", requestPath))
                 doOutput = true
                 connectTimeout = 15_000
@@ -646,7 +657,7 @@ internal class NativeTransferClient(context: Context) {
                     device
                 }
 
-                val remoteIdentity = requestJson(targetDevice.baseUrl + "/api/lobby/v1/identity", "GET")
+                val remoteIdentity = requestJson(targetDevice.baseUrl + LobbyApi.IDENTITY, "GET")
                 val remoteId = remoteIdentity.optString("deviceId", targetDevice.deviceId ?: targetDevice.name)
                 val remotePublicKey = remoteIdentity.getString("publicKey")
                 if (LobbyIdentity.deviceId(remotePublicKey) != remoteId) throw IOException("Benchmark peer identity is invalid")
@@ -773,7 +784,7 @@ internal class NativeTransferClient(context: Context) {
         val nonce = UUID.randomUUID().toString().replace("-", "")
         val canonical = "BENCH|${identity.deviceId}|$timestamp|$nonce|$testId|$fileCount|$chunksPerFile|$fileIndex|$chunkIndex|$payloadSize"
         val signature = LobbyIdentity.sign(context, canonical.toByteArray(Charsets.UTF_8))
-        val path = "/api/lobby/v1/benchmark/$testId/$fileCount/$chunksPerFile/$fileIndex/$chunkIndex"
+        val path = LobbyApi.benchmarkChunk(testId, fileCount, chunksPerFile, fileIndex, chunkIndex)
         val connection = (URL(device.baseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = "PUT"
             doOutput = true
@@ -828,7 +839,7 @@ internal class NativeTransferClient(context: Context) {
         val nonce = UUID.randomUUID().toString().replace("-", "")
         val canonical = "BENCH-CLEAN|${identity.deviceId}|$timestamp|$nonce|$testId"
         val signature = LobbyIdentity.sign(context, canonical.toByteArray(Charsets.UTF_8))
-        val connection = (URL(device.baseUrl + "/api/lobby/v1/benchmark/$testId").openConnection() as HttpURLConnection).apply {
+        val connection = (URL(device.baseUrl + LobbyApi.benchmark(testId)).openConnection() as HttpURLConnection).apply {
             requestMethod = "DELETE"
             connectTimeout = 5_000
             readTimeout = 5_000

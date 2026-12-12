@@ -6,6 +6,7 @@ import androidx.documentfile.provider.DocumentFile
 import app.localbridge.server.NativeTransferHandler
 import app.localbridge.server.WebdavRequestHandler
 import app.localbridge.server.textResponse
+import app.localbridge.shared.core.LobbyApi
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONObject
 import java.io.File
@@ -67,7 +68,7 @@ class LocalBridgeServer(
         return try {
             val rawPath = session.uri.substringBefore('?')
             when {
-                rawPath.startsWith("/api/lobby/v1/") -> transferHandler.handle(session, rawPath)
+                rawPath.startsWith("${LobbyApi.ROOT}/") -> transferHandler.handle(session, rawPath)
                 !LobbyServerService.webdavEnabled -> textResponse(
                     Response.Status.FORBIDDEN,
                     "WebDAV browser mode is disabled. Enable it on LoBBY Home or Settings."

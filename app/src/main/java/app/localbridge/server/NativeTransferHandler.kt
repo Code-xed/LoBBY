@@ -10,6 +10,8 @@ import app.localbridge.TransferCrypto
 import app.localbridge.TransferFileInfo
 import app.localbridge.TransferHistoryEntry
 import app.localbridge.TransferHistoryStore
+import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyWire
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
@@ -112,29 +114,29 @@ internal class NativeTransferHandler(
     }
 
     fun handle(session: IHTTPSession, path: String): Response = when {
-        session.method == Method.GET && path == "/api/lobby/v1/identity" ->
+        session.method == Method.GET && path == LobbyApi.IDENTITY ->
             identityResponse()
-        session.method == Method.POST && path == "/api/lobby/v1/pair/request" ->
+        session.method == Method.POST && path == LobbyApi.PAIR_REQUEST ->
             createPairRequest(session)
-        session.method == Method.GET && path == "/api/lobby/v1/pair/requests" ->
+        session.method == Method.GET && path == LobbyApi.PAIR_REQUESTS ->
             jsonResponse(JSONArray().apply { pendingPairRequests().forEach { put(it) } })
-        session.method == Method.GET && path == "/api/lobby/v1/pair/status" ->
+        session.method == Method.GET && path == LobbyApi.PAIR_STATUS ->
             pairStatus(session.parameters["nonce"]?.firstOrNull().orEmpty())
-        session.method == Method.POST && path == "/api/lobby/v1/transfers/request" ->
+        session.method == Method.POST && path == LobbyApi.TRANSFER_REQUEST ->
             createTransferRequest(session)
-        session.method == Method.GET && path == "/api/lobby/v1/transfers/pending" ->
+        session.method == Method.GET && path == LobbyApi.TRANSFER_PENDING ->
             jsonResponse(JSONArray().apply { pendingTransfers().forEach { put(it.toJson()) } })
-        path.startsWith("/api/lobby/v1/transfers/") && path.contains("/files/") && session.method == Method.PUT ->
+        path.startsWith("${LobbyApi.ROOT}/transfers/") && path.contains("/files/") && session.method == Method.PUT ->
             receiveChunk(session, path)
-        path.startsWith("/api/lobby/v1/transfers/") && path.endsWith("/complete") && session.method == Method.POST ->
+        path.startsWith("${LobbyApi.ROOT}/transfers/") && path.endsWith("/complete") && session.method == Method.POST ->
             completeTransfer(session, path)
-        path.startsWith("/api/lobby/v1/transfers/") && path.endsWith("/cancel") && session.method == Method.POST ->
+        path.startsWith("${LobbyApi.ROOT}/transfers/") && path.endsWith("/cancel") && session.method == Method.POST ->
             cancelTransfer(session, path)
-        path.startsWith("/api/lobby/v1/transfers/") && session.method == Method.GET ->
+        path.startsWith("${LobbyApi.ROOT}/transfers/") && session.method == Method.GET ->
             transferStatus(path)
-        session.method == Method.PUT && path.startsWith("/api/lobby/v1/benchmark/") ->
+        session.method == Method.PUT && path.startsWith("${LobbyApi.ROOT}/benchmark/") ->
             benchmarkChunk(session, path)
-        session.method == Method.DELETE && path.startsWith("/api/lobby/v1/benchmark/") ->
+        session.method == Method.DELETE && path.startsWith("${LobbyApi.ROOT}/benchmark/") ->
             cleanupBenchmark(session, path)
         else ->
             textResponse(Response.Status.NOT_FOUND, "Unknown LoBBY API route")
@@ -174,7 +176,7 @@ internal class NativeTransferHandler(
         if (LobbyIdentity.deviceId(publicKey) != peerId || nonce.length !in 16..128) {
             return errorResponse(Response.Status.FORBIDDEN, "Invalid device identity")
         }
-        val signed = "PAIR|$peerId|$nonce|$publicKey".toByteArray(Charsets.UTF_8)
+        val signed = LobbyWire.pairingPayload(peerId, nonce, publicKey).toByteArray(Charsets.UTF_8)
         if (!LobbyIdentity.verify(publicKey, signed, signature)) {
             return errorResponse(Response.Status.FORBIDDEN, "Identity signature failed")
         }
@@ -232,7 +234,16 @@ internal class NativeTransferHandler(
         val trusted = LobbyIdentity.findTrustedPeer(context, senderId)
         if (trusted != null && trusted.publicKey != senderPublicKey) return errorResponse(Response.Status.FORBIDDEN, "Trusted identity mismatch")
         if (requestedChunkSize !in (1L * 1024L * 1024L)..(32L * 1024L * 1024L)) return errorResponse(Response.Status.BAD_REQUEST, "Invalid chunk size")
-        val signedPayload = "$transferId|$timestamp|$senderId|$senderPublicKey|${filesJson}|$requestedChunkSize|$senderEphemeralPublicKey|$senderNameClaim".toByteArray(Charsets.UTF_8)
+        val signedPayload = LobbyWire.transferCanonicalWithFilesJson(
+            transferId = transferId,
+            timestamp = timestamp,
+            senderId = senderId,
+            senderPublicKey = senderPublicKey,
+            filesJson = filesJson.toString(),
+            chunkSize = requestedChunkSize,
+            senderEphemeralPublicKey = senderEphemeralPublicKey,
+            senderName = senderNameClaim
+        ).toByteArray(Charsets.UTF_8)
         if (!LobbyIdentity.verify(senderPublicKey, signedPayload, signature)) return errorResponse(Response.Status.FORBIDDEN, "Transfer request signature failed")
         if (!usedTransferIds.add(transferId)) return errorResponse(Response.Status.CONFLICT, "Transfer request was already used")
 
@@ -493,7 +504,7 @@ internal class NativeTransferHandler(
     }
 
     private fun completeTransfer(session: IHTTPSession, path: String): Response {
-        val id = path.removePrefix("/api/lobby/v1/transfers/").removeSuffix("/complete")
+        val id = path.removePrefix("${LobbyApi.ROOT}/transfers/").removeSuffix("/complete")
         val transfer = incomingTransfers[id] ?: return errorResponse(Response.Status.NOT_FOUND, "Transfer not found")
         if (!verifySessionRequest(transfer, session, path)) {
             return errorResponse(Response.Status.FORBIDDEN, "Transfer session authentication failed")
@@ -645,7 +656,7 @@ internal class NativeTransferHandler(
     }
 
     private fun cancelTransfer(session: IHTTPSession, path: String): Response {
-        val id = path.removePrefix("/api/lobby/v1/transfers/").removeSuffix("/cancel")
+        val id = path.removePrefix("${LobbyApi.ROOT}/transfers/").removeSuffix("/cancel")
         val transfer = incomingTransfers[id] ?: return errorResponse(Response.Status.NOT_FOUND, "Transfer not found")
         val body = try {
             readJsonBody(session)
@@ -658,7 +669,7 @@ internal class NativeTransferHandler(
         if (senderId != transfer.info.senderId || kotlin.math.abs(System.currentTimeMillis() - timestamp) > 120_000L) {
             return errorResponse(Response.Status.FORBIDDEN, "Transfer cancellation identity is invalid")
         }
-        val canonical = "CANCEL|$id|$senderId|$timestamp".toByteArray(Charsets.UTF_8)
+        val canonical = LobbyWire.cancellationCanonical(id, senderId, timestamp).toByteArray(Charsets.UTF_8)
         if (!LobbyIdentity.verify(transfer.senderPublicKey, canonical, signature)) {
             return errorResponse(Response.Status.FORBIDDEN, "Transfer cancellation signature failed")
         }
@@ -696,7 +707,7 @@ internal class NativeTransferHandler(
     }
 
     private fun transferStatus(path: String): Response {
-        val id = path.removePrefix("/api/lobby/v1/transfers/")
+        val id = path.removePrefix("${LobbyApi.ROOT}/transfers/")
         val transfer = incomingTransfers[id] ?: return errorResponse(Response.Status.NOT_FOUND, "Transfer not found")
         return jsonResponse(
             JSONObject()

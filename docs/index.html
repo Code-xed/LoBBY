@@ -3,21 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LoBBY – Local-first encrypted Wi-Fi file sharing for Android</title>
-<meta name="description" content="LoBBY is an open-source Android app for sending files to nearby devices over Wi-Fi. No accounts, no internet, no cloud relays. Encrypted native transfers, with a WebDAV browser fallback.">
+<title>LoBBY – Encrypted file sharing for Android and Windows</title>
+<meta name="description" content="Send files between Android and Windows over local Wi-Fi. Open-source, encrypted, no accounts and no cloud. Native Android app and Windows desktop client.">
 <link rel="canonical" href="https://code-xed.github.io/LoBBY/">
 <meta name="google-site-verification" content="-2BdPnQcqoo_Q5xrzsX5DRK8d3B5gtwDMTrklghqjeo" />
 <meta name="theme-color" content="#0B1119">
 <meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
-<meta property="og:title" content="LoBBY – Local-first encrypted Wi-Fi file sharing">
-<meta property="og:description" content="Open-source Android file sharing over your local Wi-Fi. No accounts, no internet, no cloud.">
+<meta property="og:site_name" content="LoBBY">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="LoBBY – Encrypted file sharing for Android and Windows">
+<meta property="og:description" content="Send files between Android and Windows over your local Wi-Fi. Open source, no accounts, no cloud.">
 <meta property="og:url" content="https://code-xed.github.io/LoBBY/">
 <meta property="og:image" content="https://code-xed.github.io/LoBBY/assets/lobby-screenshot.jpg">
+<meta property="og:image:alt" content="LoBBY on Android showing nearby devices">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="LoBBY – Encrypted file sharing for Android and Windows">
+<meta name="twitter:description" content="Send files between Android and Windows over your local Wi-Fi. Open source, no accounts, no cloud.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B1119'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2325C7B2'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%2325C7B2' stroke-width='2' opacity='.5'/%3E%3C/svg%3E">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"LoBBY","applicationCategory":"UtilitiesApplication","operatingSystem":"Android 8.0+","description":"Local-first encrypted Wi-Fi file sharing built with Compose Multiplatform.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://www.apache.org/licenses/LICENSE-2.0","codeRepository":"https://github.com/Code-xed/LoBBY","downloadUrl":"https://github.com/Code-xed/LoBBY/releases"}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"LoBBY","applicationCategory":"UtilitiesApplication","applicationSubCategory":"File Sharing","operatingSystem":"Android 8.0+; Windows 10 and 11 (64-bit)","softwareRequirements":"Android 8.0+ or Windows 10/11 (64-bit); both devices on the same local network","description":"Local-first encrypted file sharing between Android and Windows over local Wi-Fi, built with Compose Multiplatform.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://www.apache.org/licenses/LICENSE-2.0","codeRepository":"https://github.com/Code-xed/LoBBY","downloadUrl":"https://github.com/Code-xed/LoBBY/releases","sameAs":["https://github.com/Code-xed/LoBBY"]}
+</script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does LoBBY work between Android and Windows?","acceptedAnswer":{"@type":"Answer","text":"Yes. Both clients discover each other over local mDNS and can send files in either direction."}},{"@type":"Question","name":"Does LoBBY need an internet connection?","acceptedAnswer":{"@type":"Answer","text":"No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency."}},{"@type":"Question","name":"What are the system requirements?","acceptedAnswer":{"@type":"Answer","text":"Android 8.0 or newer, or Windows 10/11 (64-bit). Both devices need to be on the same local network."}},{"@type":"Question","name":"Is LoBBY free?","acceptedAnswer":{"@type":"Answer","text":"Yes. LoBBY is open source under the Apache-2.0 license."}}]}
 </script>
 <style>
 :root{
@@ -37,10 +45,11 @@ img{max-width:100%;display:block}
 :focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:6px}
 
 header.top{padding:18px 0}
-header.top .wrap{display:flex;justify-content:space-between;align-items:center}
+header.top .wrap{display:flex;justify-content:space-between;align-items:center;gap:16px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.02em;text-decoration:none}
 .mark{width:28px;height:28px;border-radius:8px;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center}
 .mark i{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 5px rgba(37,199,178,.18),0 0 0 10px rgba(37,199,178,.08)}
+nav{display:flex;flex-wrap:wrap;justify-content:flex-end}
 nav a{color:var(--muted);text-decoration:none;font-size:.95rem;margin-left:18px}
 nav a:hover{color:var(--text)}
 
@@ -71,6 +80,8 @@ h2{font-size:clamp(1.5rem,4.5vw,2.1rem);letter-spacing:-.01em;margin:0 0 12px}
 .card h3{margin:0 0 8px;font-size:1.05rem}
 .card p{margin:0;color:var(--muted);font-size:.96rem}
 .card .tag{display:block;color:var(--accent);font:600 .72rem/1 ui-monospace,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;margin-bottom:12px}
+.cta-link{display:inline-block;margin-top:16px;color:var(--accent);font-weight:600;text-decoration:none}
+.cta-link:hover{text-decoration:underline}
 
 ol.steps{counter-reset:s;list-style:none;margin:0;padding:0;display:grid;gap:14px;max-width:40em}
 ol.steps li{counter-increment:s;display:flex;gap:14px;color:var(--muted)}
@@ -78,8 +89,13 @@ ol.steps li::before{content:counter(s);flex:0 0 28px;height:28px;border-radius:5
 ol.steps b{color:var(--text);font-weight:600}
 code{font:.88em ui-monospace,Menlo,monospace;background:var(--surface);border:1px solid var(--line);padding:1px 6px;border-radius:6px}
 
-.note{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:var(--r);padding:18px 20px;color:var(--muted);font-size:.95rem;max-width:44em}
+.note{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:var(--r);padding:18px 20px;color:var(--muted);font-size:.95rem;max-width:46em}
 .note strong{color:var(--text)}
+
+.faq{display:grid;gap:12px;max-width:46em}
+.faq details{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 20px}
+.faq summary{cursor:pointer;font-weight:600}
+.faq details p{margin:10px 0 0;color:var(--muted);font-size:.96rem}
 
 .dl{text-align:center}
 .dl .sub{margin-inline:auto}
@@ -108,8 +124,8 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
   <div class="wrap">
     <a class="brand" href="#top" aria-label="LoBBY home"><span class="mark" aria-hidden="true"><i></i></span>LoBBY</a>
     <nav aria-label="Primary">
+      <a href="#platforms">Platforms</a>
       <a href="#features">Features</a>
-      <a href="#how">Use</a>
       <a href="https://github.com/Code-xed/LoBBY">GitHub</a>
     </nav>
   </div>
@@ -119,30 +135,51 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
   <div class="hero" id="top">
     <div class="wrap">
       <div>
-        <p class="eyebrow">Open source · Android 8.0+</p>
-        <h1>Send files to nearby devices. Nothing leaves your Wi-Fi.</h1>
-        <p class="lead">LoBBY finds nearby devices over local mDNS and transfers files with encrypted, paired sessions. No accounts, no internet, no cloud relays.</p>
+        <p class="eyebrow">Open source · Android 8.0+ · Windows 10/11</p>
+        <h1>Send files between Android and Windows. Nothing leaves your Wi-Fi.</h1>
+        <p class="lead">LoBBY finds nearby phones and PCs over local mDNS and moves files with encrypted, paired sessions. No accounts, no internet, no cloud relays.</p>
         <div class="cta">
-          <a class="btn primary" href="https://github.com/Code-xed/LoBBY/releases">Download APK</a>
-          <a class="btn" href="https://github.com/Code-xed/LoBBY">View on GitHub</a>
+          <a class="btn primary" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Android</a>
+          <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Windows</a>
         </div>
-        <p class="meta">Apache-2.0 licensed · Package <code>com.codexed.lobby</code></p>
+        <p class="meta">Apache-2.0 · Android package <code>com.codexed.lobby</code> · Windows MSI (64-bit, per-user)</p>
       </div>
       <div class="shot">
-        <img src="assets/lobby-screenshot.jpg" alt="LoBBY home screen showing the nearby-device radar" width="300" height="650" fetchpriority="high">
+        <img src="assets/lobby-screenshot.jpg" alt="LoBBY on Android showing the nearby-device radar" width="300" height="650" fetchpriority="high">
       </div>
     </div>
   </div>
 
+  <section id="platforms" aria-labelledby="platforms-h">
+    <div class="wrap">
+      <h2 id="platforms-h">Android and Windows, on the same Wi-Fi</h2>
+      <p class="sub">Install LoBBY on a phone, a PC, or both. Either side can send and receive.</p>
+      <ul class="grid">
+        <li class="card">
+          <span class="tag">Android</span>
+          <h3>Android 8.0 and newer</h3>
+          <p>Signed APK with radar discovery, encrypted transfers, background receiving, and WebDAV browser access.</p>
+          <a class="cta-link" href="https://github.com/Code-xed/LoBBY/releases/latest">Download the APK →</a>
+        </li>
+        <li class="card">
+          <span class="tag">Windows</span>
+          <h3>Windows 10 and 11, 64-bit</h3>
+          <p>Per-user MSI installer with native discovery, pairing, encrypted sends and receives, and transfer history.</p>
+          <a class="cta-link" href="https://github.com/Code-xed/LoBBY/releases/latest">Download the MSI →</a>
+        </li>
+      </ul>
+    </div>
+  </section>
+
   <section aria-labelledby="preview">
     <div class="wrap">
-      <h2 id="preview">A look inside</h2>
-      <p class="sub">The Material frosted-glass interface, built with Compose Multiplatform.</p>
-      <ul class="gallery" tabindex="0" aria-label="App screenshots, scroll horizontally">
-        <li><img loading="lazy" src="assets/lobby-screenshot-1.jpg" alt="LoBBY screenshot 1" width="240" height="520"></li>
-        <li><img loading="lazy" src="assets/lobby-screenshot-2.jpg" alt="LoBBY screenshot 2" width="240" height="520"></li>
-        <li><img loading="lazy" src="assets/lobby-screenshot-3.jpg" alt="LoBBY screenshot 3" width="240" height="520"></li>
-        <li><img loading="lazy" src="assets/lobby-screenshot-4.jpg" alt="LoBBY screenshot 4" width="240" height="520"></li>
+      <h2 id="preview">A look inside the Android app</h2>
+      <p class="sub">The same Compose Multiplatform design language drives the Windows desktop client.</p>
+      <ul class="gallery" tabindex="0" aria-label="Android app screenshots, scroll horizontally">
+        <li><img loading="lazy" src="assets/lobby-screenshot-1.jpg" alt="LoBBY Android screenshot showing device discovery" width="240" height="520"></li>
+        <li><img loading="lazy" src="assets/lobby-screenshot-2.jpg" alt="LoBBY Android screenshot showing file selection" width="240" height="520"></li>
+        <li><img loading="lazy" src="assets/lobby-screenshot-3.jpg" alt="LoBBY Android screenshot showing an active transfer" width="240" height="520"></li>
+        <li><img loading="lazy" src="assets/lobby-screenshot-4.jpg" alt="LoBBY Android screenshot showing transfer history" width="240" height="520"></li>
       </ul>
     </div>
   </section>
@@ -150,14 +187,14 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
   <section id="features" aria-labelledby="features-h">
     <div class="wrap">
       <h2 id="features-h">What it does</h2>
-      <p class="sub">Everything runs on your local network.</p>
+      <p class="sub">Everything runs on your local network, on both platforms.</p>
       <ul class="grid three">
-        <li class="card"><span class="tag">Discovery</span><h3>Radar for nearby devices</h3><p>Finds LoBBY devices automatically over mDNS and shows them with device-type badges and your chosen name and avatar.</p></li>
-        <li class="card"><span class="tag">Security</span><h3>Pairing and encryption</h3><p>Android Keystore P-256 identity, 6-digit verification on first contact, and AES-GCM encrypted chunks.</p></li>
-        <li class="card"><span class="tag">Transfers</span><h3>Parallel, controllable</h3><p>Multi-file workers with pause, resume, cancel and retry, plus progress notifications and a transfer history.</p></li>
-        <li class="card"><span class="tag">Wi-Fi</span><h3>Link advisor</h3><p>Compares supported bands and Wi-Fi standards, and suggests a faster link when both devices support 5&nbsp;GHz.</p></li>
-        <li class="card"><span class="tag">Browser mode</span><h3>No app on the other end?</h3><p>Turn on WebDAV &amp; Browser access and connect from any browser via a local URL or QR code.</p></li>
-        <li class="card"><span class="tag">Interface</span><h3>Themes and polish</h3><p>Material 3, Apple Liquid Glass and Fluent UI presets, two radar modes, sounds and haptics, and Android Share Sheet support.</p></li>
+        <li class="card"><span class="tag">Discovery</span><h3>Find nearby devices</h3><p>Finds LoBBY devices automatically over mDNS on your Wi-Fi and shows them with device-type badges, names, and avatars.</p></li>
+        <li class="card"><span class="tag">Security</span><h3>Pairing and encryption</h3><p>A P-256 device identity, 6-digit verification on first contact, and AES-GCM encrypted chunks.</p></li>
+        <li class="card"><span class="tag">Transfers</span><h3>Parallel and controllable</h3><p>Multi-file workers with pause, resume, cancel and retry, plus live progress and a transfer history.</p></li>
+        <li class="card"><span class="tag">Android</span><h3>Wi-Fi link advisor</h3><p>Compares supported bands and Wi-Fi standards, and suggests a faster link when both devices support 5&nbsp;GHz.</p></li>
+        <li class="card"><span class="tag">Android</span><h3>Browser mode</h3><p>Turn on WebDAV &amp; Browser access and connect from any browser on your network via a local URL or QR code.</p></li>
+        <li class="card"><span class="tag">Interface</span><h3>Shared design language</h3><p>Material 3, Apple Liquid Glass and Fluent UI presets, with sounds, haptics and Share Sheet support on Android.</p></li>
       </ul>
     </div>
   </section>
@@ -165,32 +202,70 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
   <section id="how" aria-labelledby="how-h">
     <div class="wrap">
       <h2 id="how-h">Get started</h2>
-      <p class="sub">First transfer in a few taps.</p>
-      <ol class="steps">
-        <li><span><b>Install</b> the latest APK from GitHub Releases.</span></li>
-        <li><span><b>Grant access</b> to storage (defaults to <code>Downloads/LobbyShare</code>) or pick a folder.</span></li>
-        <li><span><b>Tap the power icon</b> in the Home radar to start discovery.</span></li>
-        <li><span><b>Pick a device</b>, or share files straight to LoBBY from another app.</span></li>
-        <li><span><b>Confirm the 6-digit code</b> on first contact, then send and watch progress.</span></li>
-      </ol>
+      <p class="sub">Install on one or both platforms, then keep them on the same Wi-Fi or LAN.</p>
+      <div class="grid">
+        <div class="card">
+          <span class="tag">Android</span>
+          <ol class="steps">
+            <li><span><b>Install</b> the latest APK from GitHub Releases.</span></li>
+            <li><span><b>Grant access</b> to storage (defaults to <code>Downloads/LobbyShare</code>) or pick a folder.</span></li>
+            <li><span><b>Tap the power icon</b> on the Home radar to start discovery.</span></li>
+            <li><span><b>Pick a device</b>, confirm the 6-digit code, and send.</span></li>
+          </ol>
+        </div>
+        <div class="card">
+          <span class="tag">Windows</span>
+          <ol class="steps">
+            <li><span><b>Install</b> the 64-bit MSI from the same GitHub release.</span></li>
+            <li><span><b>Launch LoBBY</b> and allow it through Windows Firewall for private networks.</span></li>
+            <li><span><b>Start discovery</b> on the Devices screen; the receiver listens on port 8765.</span></li>
+            <li><span><b>Pick a phone or PC</b>, confirm the 6-digit code, and send.</span></li>
+          </ol>
+        </div>
+      </div>
     </div>
   </section>
 
   <section aria-labelledby="sec-h">
     <div class="wrap">
       <h2 id="sec-h">Good to know</h2>
-      <p class="note"><strong>Browser mode is unencrypted.</strong> Native LoBBY-to-LoBBY transfers are authenticated and encrypted, but the WebDAV interface and HTTP PUT routes are not. Use them only on trusted private networks and switch them off when finished. Full transfer backends currently exist for Android only.</p>
+      <p class="note"><strong>Encrypted native transfers, Android-only browser mode.</strong> LoBBY-to-LoBBY transfers are authenticated and encrypted on both Android and Windows. The WebDAV/browser interface is Android-only and unencrypted, so use it only on trusted private networks and turn it off when finished. The Windows build installs per-user and does not require administrator rights.</p>
+    </div>
+  </section>
+
+  <section id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <h2 id="faq-h">Common questions</h2>
+      <div class="faq">
+        <details>
+          <summary>Does LoBBY work between Android and Windows?</summary>
+          <p>Yes. Both clients discover each other over local mDNS and can send files in either direction.</p>
+        </details>
+        <details>
+          <summary>Does LoBBY need an internet connection?</summary>
+          <p>No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency.</p>
+        </details>
+        <details>
+          <summary>What are the system requirements?</summary>
+          <p>Android 8.0 or newer, or Windows 10/11 (64-bit). Both devices need to be on the same local network.</p>
+        </details>
+        <details>
+          <summary>Is LoBBY free?</summary>
+          <p>Yes. LoBBY is open source under the Apache-2.0 license.</p>
+        </details>
+      </div>
     </div>
   </section>
 
   <section class="dl" aria-labelledby="dl-h">
     <div class="wrap">
       <h2 id="dl-h">Get LoBBY</h2>
-      <p class="sub">Free and open source under Apache-2.0.</p>
+      <p class="sub">Free and open source under Apache-2.0. Both installers are attached to the same GitHub release.</p>
       <div class="cta">
-        <a class="btn primary" href="https://github.com/Code-xed/LoBBY/releases">Download latest release</a>
-        <a class="btn" href="https://github.com/Code-xed/LoBBY">Source code</a>
+        <a class="btn primary" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Android</a>
+        <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Windows</a>
       </div>
+      <p class="meta">Android APK · Windows MSI (64-bit)</p>
     </div>
   </section>
 </main>

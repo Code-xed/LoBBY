@@ -39,17 +39,25 @@ compose.desktop {
         mainClass = "app.localbridge.desktop.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Msi)
+            targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
             modules("jdk.httpserver", "jdk.crypto.ec")
             packageName = "LoBBY"
             packageVersion = desktopPackageVersion
-            description = "Local-first Android and Windows file sharing"
+            description = "Local-first file sharing for Android, Windows, and Linux"
             vendor = "Code-xed"
             windows {
                 menuGroup = "LoBBY"
                 shortcut = true
                 perUserInstall = true
                 upgradeUuid = "061712b5-f572-52c2-a8d1-00a12cc805bb"
+            }
+            linux {
+                iconFile.set(project.file("icons/lobby.png"))
+                menuGroup = "Network"
+                appCategory = "net"
+                appRelease = "1"
+                debMaintainer = "Code-xed <ngudulu@gmail.com>"
+                rpmLicenseType = "Apache-2.0"
             }
         }
     }

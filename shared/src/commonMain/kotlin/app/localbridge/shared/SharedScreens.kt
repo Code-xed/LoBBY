@@ -56,6 +56,7 @@ import com.adamglin.phosphoricons.bold.Code
 import com.adamglin.phosphoricons.bold.Copy
 import com.adamglin.phosphoricons.bold.Lightning
 import com.adamglin.phosphoricons.bold.Question
+import com.adamglin.phosphoricons.bold.Star
 
 /**
  * Shared selectable cards for [TransferProfile] presets in Settings.
@@ -361,6 +362,30 @@ fun AboutProjectAndSupportSections(
                         onOpenUrl("https://buymeacoffee.com/codexed")
                     }
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .lobbyPressable(shape = RoundedCornerShape(12.dp)) {
+                            onOpenUrl("https://github.com/Code-xed/LoBBY")
+                        }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = PhosphorIcons.Bold.Star,
+                        contentDescription = null,
+                        tint = Color(0xFFFFB74D),
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Star the repo on GitHub",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

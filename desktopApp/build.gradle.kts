@@ -53,10 +53,11 @@ compose.desktop {
             }
             linux {
                 iconFile.set(project.file("icons/lobby.png"))
+                shortcut = true
                 menuGroup = "Network"
                 appCategory = "net"
                 appRelease = "1"
-                debMaintainer = "Code-xed <ngudulu@gmail.com>"
+                debMaintainer = "ngudulu@gmail.com"
                 rpmLicenseType = "Apache-2.0"
             }
         }

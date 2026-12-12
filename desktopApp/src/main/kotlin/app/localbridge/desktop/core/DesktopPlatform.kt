@@ -15,8 +15,8 @@ object DesktopPlatform {
     fun fromOsName(raw: String?): DevicePlatform {
         val os = raw.orEmpty().lowercase()
         return when {
-            "win" in os -> DevicePlatform.WINDOWS
             "mac" in os || "darwin" in os -> DevicePlatform.MACOS
+            "win" in os -> DevicePlatform.WINDOWS
             "linux" in os -> DevicePlatform.LINUX
             else -> DevicePlatform.UNKNOWN
         }

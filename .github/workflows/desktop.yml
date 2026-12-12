@@ -490,13 +490,16 @@ jobs:
           # jpackage's post-install script calls xdg-desktop-menu. System-mode
           # installs require writable applications, desktop-directories, and
           # menu directories in the XDG paths; a headless runner has none.
-          sudo mkdir -p /etc/xdg/menus /usr/share/applications /usr/share/desktop-directories
+          sudo mkdir -p /etc/xdg/menus \
+            /usr/local/share/applications /usr/share/applications \
+            /usr/local/share/desktop-directories /usr/share/desktop-directories
           # apt resolves the runtime library dependencies declared by jpackage.
           sudo apt-get install -y "$DEB_PATH"
           FILES="$(dpkg -L "$DEB_PACKAGE")"
+          printf '%s\n' "$FILES" | grep -E '/bin/LoBBY$|\.desktop$' || true
           LAUNCHER="$(printf '%s\n' "$FILES" | grep -E '/bin/LoBBY$' | head -n1)"
           test -x "$LAUNCHER"
-          DESKTOP_FILE="$(find /usr/share/applications -maxdepth 1 -iname '*lobby*.desktop' -print -quit)"
+          DESKTOP_FILE="$(find /usr/local/share/applications /usr/share/applications -maxdepth 1 -iname '*lobby*.desktop' -print -quit)"
           test -n "$DESKTOP_FILE"
           test -s "$DESKTOP_FILE"
           echo "Installed launcher: $LAUNCHER"

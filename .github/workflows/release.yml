@@ -75,10 +75,10 @@ jobs:
           RELEASES_JSON="$(
             gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100"
           )"
-          RELEASE_COUNT="$(printf '%s' "$RELEASES_JSON" | jq 'add | length')"
+          RELEASE_COUNT="$(printf '%s' "$RELEASES_JSON" | jq 'add // [] | length')"
 
           if (( RELEASE_COUNT > 0 )); then
-            LATEST_TAG="$(printf '%s' "$RELEASES_JSON" | jq -r 'add | .[0].tag_name // empty')"
+            LATEST_TAG="$(printf '%s' "$RELEASES_JSON" | jq -r 'add // [] | .[0].tag_name // empty')"
             LATEST_VERSION="${LATEST_TAG#v}"
             if [[ -n "$LATEST_VERSION" ]] && [[ "$(printf '%s\n%s\n' "$LATEST_VERSION" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]]; then
               echo "Version $VERSION is older than the latest release $LATEST_VERSION."
@@ -87,7 +87,7 @@ jobs:
           fi
 
           LATEST_BUILD="$(
-            printf '%s' "$RELEASES_JSON" | jq -r 'add | .[].body // ""' \
+            printf '%s' "$RELEASES_JSON" | jq -r 'add // [] | .[].body // ""' \
               | grep -oE 'build `[0-9]+`' \
               | grep -oE '[0-9]+' \
               | sort -n \

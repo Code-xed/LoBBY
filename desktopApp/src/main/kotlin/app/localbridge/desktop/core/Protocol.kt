@@ -1,6 +1,7 @@
 package app.localbridge.desktop.core
 
 import app.localbridge.shared.TransferFileInfo
+import app.localbridge.shared.core.LobbyWire
 import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
@@ -54,44 +55,12 @@ internal fun identityJson(identity: LocalIdentity, name: String): JSONObject = J
     .put("protocol", 1)
 
 /**
- * Quotes a string the way Android's `org.json.JSONStringer` does, including the
- * `\/` escape. Transfer request signatures cover the serialized file list, and
- * Android re-serializes that list while verifying, so byte parity matters.
+ * Serializes the transfer file list exactly as the Android sender does when signing.
  */
-internal fun androidJsonQuote(value: String): String {
-    val out = StringBuilder(value.length + 2)
-    out.append('"')
-    for (c in value) {
-        when (c) {
-            '"', '\\', '/' -> out.append('\\').append(c)
-            '\t' -> out.append("\\t")
-            '\b' -> out.append("\\b")
-            '\n' -> out.append("\\n")
-            '\r' -> out.append("\\r")
-            '\u000C' -> out.append("\\f")
-            else -> if (c.code <= 0x1F) {
-                out.append("\\u")
-                out.append(c.code.toString(16).padStart(4, '0'))
-            } else {
-                out.append(c)
-            }
-        }
-    }
-    return out.append('"').toString()
-}
+internal fun filesArrayJson(files: List<TransferFileInfo>): String = LobbyWire.filesArray(files)
 
-/** Serializes the transfer file list exactly as the Android sender does when signing. */
-internal fun filesArrayJson(files: List<TransferFileInfo>): String = buildString {
-    append('[')
-    files.forEachIndexed { index, file ->
-        if (index > 0) append(',')
-        append("{\"name\":").append(androidJsonQuote(file.name))
-        append(",\"size\":").append(file.size)
-        append(",\"mime\":").append(androidJsonQuote(file.mimeType))
-        append('}')
-    }
-    append(']')
-}
+/** Backwards-compatible alias; quoting now lives in :shared. */
+internal fun androidJsonQuote(value: String): String = LobbyWire.jsonQuote(value)
 
 internal fun TransferFileInfo.toJson(): JSONObject = JSONObject()
     .put("name", name)

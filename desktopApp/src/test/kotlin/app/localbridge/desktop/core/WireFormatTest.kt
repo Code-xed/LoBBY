@@ -1,6 +1,9 @@
 package app.localbridge.desktop.core
 
 import app.localbridge.shared.TransferFileInfo
+import app.localbridge.shared.core.LobbyWire
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -29,6 +32,26 @@ class WireFormatTest {
             "[{\"name\":\"a\\/b\\\\c\\\"d\\n.txt\",\"size\":123,\"mime\":\"text\\/plain\"}," +
                 "{\"name\":\"photo.jpg\",\"size\":4096,\"mime\":\"image\\/jpeg\"}]",
             text
+        )
+    }
+
+    @Test
+    fun `shared wire matches org json byte for byte`() {
+        val files = listOf(
+            TransferFileInfo("a/b\\c\"d\n.txt", 123L, "text/plain"),
+            TransferFileInfo("caf\u00e9 \u0001 \uD83D\uDE00.bin", 0L, "application/octet-stream"),
+            TransferFileInfo("photo.jpg", 4_096L, "image/jpeg")
+        )
+        val androidStyle = JSONArray().apply {
+            files.forEach {
+                put(JSONObject().put("name", it.name).put("size", it.size).put("mime", it.mimeType))
+            }
+        }.toString()
+
+        assertEquals(androidStyle, LobbyWire.filesArray(files))
+        assertEquals(
+            "id|123|sender|pub|$androidStyle|8|eph|Name",
+            LobbyWire.transferCanonical("id", 123, "sender", "pub", files, 8, "eph", "Name")
         )
     }
 

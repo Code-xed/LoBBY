@@ -2,6 +2,8 @@ package app.localbridge.desktop.core
 
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.TransferFileInfo
+import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyWire
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -42,9 +44,9 @@ class TransferClient(
             .put("nonce", nonce)
             .put(
                 "signature",
-                identityStore.sign("PAIR|${local.deviceId}|$nonce|${local.publicKey}".toByteArray(Charsets.UTF_8))
+                identityStore.sign(LobbyWire.pairingPayload(local.deviceId, nonce, local.publicKey).toByteArray(Charsets.UTF_8))
             )
-        val started = requestJson(device.baseUrl + "/api/lobby/v1/pair/request", "POST", body.toString())
+        val started = requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body.toString())
         val remote = started.getJSONObject("identity")
         val remoteId = remote.getString("deviceId")
         val remoteKey = remote.getString("publicKey")
@@ -68,7 +70,7 @@ class TransferClient(
             }
             if (status == "declined") throw IOException("Pairing was declined")
             Thread.sleep(1_000L)
-            val result = requestJson(device.baseUrl + "/api/lobby/v1/pair/status?nonce=$nonce", "GET")
+            val result = requestJson(device.baseUrl + LobbyApi.pairStatus(nonce), "GET")
             status = result.optString("status", "pending")
         }
         throw IOException("Pairing timed out")
@@ -88,7 +90,7 @@ class TransferClient(
         try {
             onProgress(SendUiState(device.name, "Checking device…"))
 
-            val remoteIdentity = requestJson(device.baseUrl + "/api/lobby/v1/identity", "GET")
+            val remoteIdentity = requestJson(device.baseUrl + LobbyApi.IDENTITY, "GET")
             val remoteId = remoteIdentity.getString("deviceId")
             val remoteKey = remoteIdentity.getString("publicKey")
             if (IdentityStore.deviceId(remoteKey) != remoteId ||
@@ -117,7 +119,16 @@ class TransferClient(
             val timestamp = System.currentTimeMillis()
             val senderEphemeral = LobbyCrypto.createEphemeralKeyPair()
             val senderEphemeralPublicKey = LobbyCrypto.encodePublicKey(senderEphemeral)
-            val canonical = "$newTransferId|$timestamp|${local.deviceId}|${local.publicKey}|$filesText|$chunkSize|$senderEphemeralPublicKey|$senderName"
+            val canonical = LobbyWire.transferCanonical(
+                transferId = newTransferId,
+                timestamp = timestamp,
+                senderId = local.deviceId,
+                senderPublicKey = local.publicKey,
+                files = prepared,
+                chunkSize = chunkSize,
+                senderEphemeralPublicKey = senderEphemeralPublicKey,
+                senderName = senderName
+            )
             val requestBody = buildString {
                 append('{')
                 append("\"transferId\":").append(androidJsonQuote(newTransferId)).append(',')
@@ -132,7 +143,7 @@ class TransferClient(
                     .append(androidJsonQuote(identityStore.sign(canonical.toByteArray(Charsets.UTF_8))))
                     .append('}')
             }
-            val created = requestJson(device.baseUrl + "/api/lobby/v1/transfers/request", "POST", requestBody)
+            val created = requestJson(device.baseUrl + LobbyApi.TRANSFER_REQUEST, "POST", requestBody)
             onProgress(
                 SendUiState(
                     deviceName = device.name,
@@ -229,7 +240,7 @@ class TransferClient(
                 )
             )
             requestJson(
-                device.baseUrl + "/api/lobby/v1/transfers/$newTransferId/complete",
+                device.baseUrl + LobbyApi.transferComplete(newTransferId),
                 "POST",
                 JSONObject().toString(),
                 sessionKey,
@@ -284,7 +295,7 @@ class TransferClient(
                 throw IOException("Receiver could not prepare the transfer")
             }
             if (state == "accepted" || state == "receiving") {
-                val response = requestJson(device.baseUrl + "/api/lobby/v1/transfers/$transferId", "GET")
+                val response = requestJson(device.baseUrl + LobbyApi.transfer(transferId), "GET")
                 val receiverId = response.optString("receiverDeviceId")
                 val ephemeralPublicKey = response.optString("receiverEphemeralPublicKey")
                 val signature = response.optString("receiverEphemeralSignature")
@@ -305,7 +316,7 @@ class TransferClient(
                 )
             )
             Thread.sleep(1_000L)
-            val response = requestJson(device.baseUrl + "/api/lobby/v1/transfers/$transferId", "GET")
+            val response = requestJson(device.baseUrl + LobbyApi.transfer(transferId), "GET")
             state = response.optString("status", "pending")
         }
         throw IOException("Receiver did not respond to the transfer request")
@@ -322,7 +333,7 @@ class TransferClient(
         sessionKey: SecretKeySpec,
         isCancelled: () -> Boolean
     ) {
-        val path = "/api/lobby/v1/transfers/$transferId/files/$fileIndex/chunks/$chunkIndex"
+        val path = LobbyApi.transferChunk(transferId, fileIndex, chunkIndex)
         var attempt = 0
         var lastError: Exception? = null
         while (attempt < 6) {
@@ -383,12 +394,12 @@ class TransferClient(
 
     private fun cancelRemote(device: DiscoveredDevice, transferId: String, local: LocalIdentity) {
         val timestamp = System.currentTimeMillis()
-        val canonical = "CANCEL|$transferId|${local.deviceId}|$timestamp"
+        val canonical = LobbyWire.cancellationCanonical(transferId, local.deviceId, timestamp)
         val body = JSONObject()
             .put("senderId", local.deviceId)
             .put("timestamp", timestamp)
             .put("signature", identityStore.sign(canonical.toByteArray(Charsets.UTF_8)))
-        requestJson(device.baseUrl + "/api/lobby/v1/transfers/$transferId/cancel", "POST", body.toString())
+        requestJson(device.baseUrl + LobbyApi.transferCancel(transferId), "POST", body.toString())
     }
 
     private fun requestJson(

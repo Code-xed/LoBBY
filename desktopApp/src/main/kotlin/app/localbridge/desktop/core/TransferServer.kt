@@ -2,6 +2,8 @@ package app.localbridge.desktop.core
 
 import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyWire
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONArray
@@ -34,8 +36,8 @@ class TransferServer(
     private val autoAcceptPairs: Boolean = false
 ) {
     private companion object {
-        val CHUNK_ROUTE = Regex("^/api/lobby/v1/transfers/([A-Za-z0-9_-]+)/files/(\\d+)/chunks/(\\d+)$")
-        const val API = "/api/lobby/v1"
+        val CHUNK_ROUTE = Regex("^${LobbyApi.ROOT}/transfers/([A-Za-z0-9_-]+)/files/(\\d+)/chunks/(\\d+)$")
+        const val API = LobbyApi.ROOT
     }
 
     private data class PendingPair(
@@ -233,7 +235,7 @@ class TransferServer(
         if (IdentityStore.deviceId(publicKey) != peerId) {
             return respondError(exchange, 403, "Invalid device identity")
         }
-        val signed = "PAIR|$peerId|$nonce|$publicKey".toByteArray(Charsets.UTF_8)
+        val signed = LobbyWire.pairingPayload(peerId, nonce, publicKey).toByteArray(Charsets.UTF_8)
         if (!IdentityStore.verify(publicKey, signed, signature)) {
             return respondError(exchange, 403, "Identity signature failed")
         }
@@ -326,7 +328,16 @@ class TransferServer(
         if (chunkSize !in (1L * 1024L * 1024L)..(32L * 1024L * 1024L)) {
             return respondError(exchange, 400, "Invalid chunk size")
         }
-        val canonical = "$transferId|$timestamp|$senderId|$senderPublicKey|$rawFilesJson|$chunkSize|$senderEphemeralPublicKey|$senderName"
+        val canonical = LobbyWire.transferCanonicalWithFilesJson(
+            transferId = transferId,
+            timestamp = timestamp,
+            senderId = senderId,
+            senderPublicKey = senderPublicKey,
+            filesJson = rawFilesJson,
+            chunkSize = chunkSize,
+            senderEphemeralPublicKey = senderEphemeralPublicKey,
+            senderName = senderName
+        )
         if (!IdentityStore.verify(senderPublicKey, canonical.toByteArray(Charsets.UTF_8), signature)) {
             return respondError(exchange, 403, "Transfer request signature failed")
         }
@@ -564,7 +575,7 @@ class TransferServer(
         if (senderId != incoming.senderId || kotlin.math.abs(System.currentTimeMillis() - timestamp) > 120_000L) {
             return respondError(exchange, 403, "Transfer cancellation identity is invalid")
         }
-        val canonical = "CANCEL|$id|$senderId|$timestamp".toByteArray(Charsets.UTF_8)
+        val canonical = LobbyWire.cancellationCanonical(id, senderId, timestamp).toByteArray(Charsets.UTF_8)
         if (!IdentityStore.verify(incoming.senderPublicKey, canonical, signature)) {
             return respondError(exchange, 403, "Transfer cancellation signature failed")
         }

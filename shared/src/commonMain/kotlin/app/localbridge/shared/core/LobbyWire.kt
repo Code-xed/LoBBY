@@ -1,0 +1,104 @@
+package app.localbridge.shared.core
+
+import app.localbridge.shared.TransferFileInfo
+
+/**
+ * Byte-exact wire formatting shared by every LoBBY client.
+ *
+ * Signatures cover these strings, so escaping and field order are protocol
+ * details, not presentation details. Android's `JSONStringer` is the reference
+ * for quoting; keep this object dependency-free so it runs on every target.
+ */
+object LobbyWire {
+    /**
+     * Quotes a string exactly like Android's `org.json.JSONStringer`, including
+     * the `\/` escape. Transfer request signatures cover the serialized file
+     * list, and Android re-serializes that list while verifying, so byte parity
+     * matters.
+     */
+    fun jsonQuote(value: String): String {
+        val out = StringBuilder(value.length + 2)
+        out.append('"')
+        for (c in value) {
+            when (c) {
+                '"', '\\', '/' -> out.append('\\').append(c)
+                '\t' -> out.append("\\t")
+                '\b' -> out.append("\\b")
+                '\n' -> out.append("\\n")
+                '\r' -> out.append("\\r")
+                '\u000C' -> out.append("\\f")
+                else -> if (c.code <= 0x1F) {
+                    out.append("\\u")
+                    out.append(c.code.toString(16).padStart(4, '0'))
+                } else {
+                    out.append(c)
+                }
+            }
+        }
+        return out.append('"').toString()
+    }
+
+    /** Serializes the transfer file list exactly as Android signs it. */
+    fun filesArray(files: List<TransferFileInfo>): String = buildString {
+        append('[')
+        files.forEachIndexed { index, file ->
+            if (index > 0) append(',')
+            append("{\"name\":").append(jsonQuote(file.name))
+            append(",\"size\":").append(file.size)
+            append(",\"mime\":").append(jsonQuote(file.mimeType))
+            append('}')
+        }
+        append(']')
+    }
+
+    fun pairingPayload(deviceId: String, nonce: String, publicKey: String): String =
+        "PAIR|$deviceId|$nonce|$publicKey"
+
+    fun transferCanonical(
+        transferId: String,
+        timestamp: Long,
+        senderId: String,
+        senderPublicKey: String,
+        files: List<TransferFileInfo>,
+        chunkSize: Long,
+        senderEphemeralPublicKey: String,
+        senderName: String
+    ): String = transferCanonicalWithFilesJson(
+        transferId = transferId,
+        timestamp = timestamp,
+        senderId = senderId,
+        senderPublicKey = senderPublicKey,
+        filesJson = filesArray(files),
+        chunkSize = chunkSize,
+        senderEphemeralPublicKey = senderEphemeralPublicKey,
+        senderName = senderName
+    )
+
+    /**
+     * Variant for receivers that verify against the file array as it arrived on
+     * the wire. The receiver re-serializes its parsed `JSONArray`, so passing
+     * that exact string keeps both sides on the same bytes.
+     */
+    fun transferCanonicalWithFilesJson(
+        transferId: String,
+        timestamp: Long,
+        senderId: String,
+        senderPublicKey: String,
+        filesJson: String,
+        chunkSize: Long,
+        senderEphemeralPublicKey: String,
+        senderName: String
+    ): String = buildString {
+        append(transferId).append('|')
+        append(timestamp).append('|')
+        append(senderId).append('|')
+        append(senderPublicKey).append('|')
+        append(filesJson).append('|')
+        append(chunkSize).append('|')
+        append(senderEphemeralPublicKey).append('|')
+        append(senderName)
+    }
+
+    fun cancellationCanonical(transferId: String, senderId: String, timestamp: Long): String =
+        "CANCEL|$transferId|$senderId|$timestamp"
+}

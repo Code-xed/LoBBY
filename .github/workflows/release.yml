@@ -15,6 +15,14 @@ on:
         required: true
         type: boolean
         default: true
+  # TEMPORARY: validates the pipeline on the feature branch before merging.
+  # dispatch is unavailable until this file exists on the default branch.
+  # Remove this trigger and the INPUT_VERSION fallback before merging to main.
+  push:
+    branches:
+      - feat/windows-desktop
+    paths:
+      - '.github/workflows/release.yml'
 
 permissions:
   contents: write
@@ -43,7 +51,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_VERSION: ${{ inputs.version }}
+          # TEMPORARY fallback for the pre-merge push validation trigger.
+          INPUT_VERSION: ${{ inputs.version || '0.8.108-alpha' }}
         run: |
           set -euo pipefail
 
@@ -123,9 +132,8 @@ jobs:
       version: ${{ needs.prepare.outputs.version }}
 
   publish:
-    name: Publish GitHub prerelease
+    name: Assemble release files
     needs: [prepare, android, windows]
-    if: ${{ inputs.publish }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -274,7 +282,11 @@ jobs:
               f.write("\n".join(out).strip() + "\n")
           PY
 
+      - name: Show release notes
+        run: cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+
       - name: Publish GitHub prerelease
+        if: ${{ inputs.publish && github.event_name == 'workflow_dispatch' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.prepare.outputs.version }}
@@ -286,3 +298,8 @@ jobs:
           overwrite_files: true
           files: release-files/*
           fail_on_unmatched_files: true
+
+      - name: Report dry run
+        if: ${{ !(inputs.publish && github.event_name == 'workflow_dispatch') }}
+        run: |
+          echo "Dry run: release files and notes were assembled, nothing was published."

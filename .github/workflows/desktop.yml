@@ -51,16 +51,11 @@ on:
         required: false
         type: string
         default: ''
-      windows:
-        description: 'true or false to force a platform; auto detects branch changes'
+      build_all:
+        description: 'Build both desktop platforms regardless of detected changes'
         required: false
-        type: string
-        default: 'auto'
-      linux:
-        description: 'true or false to force a platform; auto detects branch changes'
-        required: false
-        type: string
-        default: 'auto'
+        type: boolean
+        default: false
     outputs:
       windows:
         description: 'Whether the Windows package was built'
@@ -97,20 +92,15 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BEFORE_SHA: ${{ github.event.before }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          WINDOWS_INPUT: ${{ inputs.windows }}
-          LINUX_INPUT: ${{ inputs.linux }}
+          BUILD_ALL_INPUT: ${{ inputs.build_all }}
           FORCE_INPUT: ${{ inputs.force }}
         run: |
           set -euo pipefail
 
-          if [[ "$FORCE_INPUT" == 'true' ]]; then
+          if [[ "$FORCE_INPUT" == 'true' || "$BUILD_ALL_INPUT" == 'true' ]]; then
             WINDOWS='true'
             LINUX='true'
-            echo 'Force input set; building both desktop platforms.'
-          elif [[ "$WINDOWS_INPUT" == 'true' || "$WINDOWS_INPUT" == 'false' ]]; then
-            WINDOWS="$WINDOWS_INPUT"
-            LINUX="${LINUX_INPUT:-$WINDOWS_INPUT}"
-            echo "Using requested platforms: windows=$WINDOWS linux=$LINUX"
+            echo 'Building both desktop platforms for this run.'
           else
             BASE=''
             case "$EVENT_NAME" in

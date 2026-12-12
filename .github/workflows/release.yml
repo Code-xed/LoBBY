@@ -126,8 +126,7 @@ jobs:
       version: ${{ needs.prepare.outputs.version }}
       # Release builds are always complete: branch CI is what skips
       # unaffected platforms.
-      windows: 'true'
-      linux: 'true'
+      build_all: true
 
   publish:
     name: Assemble release files

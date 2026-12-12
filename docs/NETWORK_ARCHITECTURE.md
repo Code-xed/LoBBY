@@ -113,11 +113,12 @@ authenticated.
 
 The wire-level concepts (device identity, pairing, request approval, ECDH
 session establishment, chunk encryption, progress and transfer history) are
-not intended to depend on Android storage URIs. Future iOS and desktop clients
-will need their own platform discovery, secure-key storage and filesystem
-adapters. Bonjour/Network.framework is the expected discovery direction on
-iOS. iOS clients will need user-guided network setup; apps cannot generally
-turn on Personal Hotspot for the user.
+not intended to depend on Android storage URIs. The Windows and Linux desktop
+client implements its own JmDNS discovery, secure-key storage and filesystem
+adapters while speaking the same native protocol. A future iOS client will need
+equivalent adapters, using Bonjour/Network.framework as the expected discovery
+direction. iOS clients will need user-guided network setup; apps cannot
+generally turn on Personal Hotspot for the user.
 
 ## Explicit exclusions
 

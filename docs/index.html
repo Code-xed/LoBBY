@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LoBBY – Encrypted file sharing for Android and Windows</title>
-<meta name="description" content="Send files between Android and Windows over local Wi-Fi. Open-source, encrypted, no accounts and no cloud. Native Android app and Windows desktop client.">
+<title>LoBBY – Encrypted file sharing for Android, Windows, and Linux</title>
+<meta name="description" content="Send files between Android, Windows, and Linux over local Wi-Fi. Open-source, encrypted, no accounts and no cloud. Native Android app and Windows/Linux desktop clients.">
 <link rel="canonical" href="https://code-xed.github.io/LoBBY/">
 <link rel="sitemap" type="application/xml" href="sitemap.xml">
 <meta name="google-site-verification" content="-2BdPnQcqoo_Q5xrzsX5DRK8d3B5gtwDMTrklghqjeo" />
@@ -13,20 +13,20 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="LoBBY">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="LoBBY – Encrypted file sharing for Android and Windows">
-<meta property="og:description" content="Send files between Android and Windows over your local Wi-Fi. Open source, no accounts, no cloud.">
+<meta property="og:title" content="LoBBY – Encrypted file sharing for Android, Windows, and Linux">
+<meta property="og:description" content="Send files between Android, Windows, and Linux over your local Wi-Fi. Open source, no accounts, no cloud.">
 <meta property="og:url" content="https://code-xed.github.io/LoBBY/">
 <meta property="og:image" content="https://code-xed.github.io/LoBBY/assets/lobby-screenshot.jpg">
 <meta property="og:image:alt" content="LoBBY on Android showing nearby devices">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="LoBBY – Encrypted file sharing for Android and Windows">
-<meta name="twitter:description" content="Send files between Android and Windows over your local Wi-Fi. Open source, no accounts, no cloud.">
+<meta name="twitter:title" content="LoBBY – Encrypted file sharing for Android, Windows, and Linux">
+<meta name="twitter:description" content="Send files between Android, Windows, and Linux over your local Wi-Fi. Open source, no accounts, no cloud.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B1119'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2325C7B2'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%2325C7B2' stroke-width='2' opacity='.5'/%3E%3C/svg%3E">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"LoBBY","applicationCategory":"UtilitiesApplication","applicationSubCategory":"File Sharing","operatingSystem":"Android 8.0+; Windows 10 and 11 (64-bit)","softwareRequirements":"Android 8.0+ or Windows 10/11 (64-bit); both devices on the same local network","description":"Local-first encrypted file sharing between Android and Windows over local Wi-Fi, built with Compose Multiplatform.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://www.apache.org/licenses/LICENSE-2.0","codeRepository":"https://github.com/Code-xed/LoBBY","downloadUrl":"https://github.com/Code-xed/LoBBY/releases","sameAs":["https://github.com/Code-xed/LoBBY"]}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"LoBBY","applicationCategory":"UtilitiesApplication","applicationSubCategory":"File Sharing","operatingSystem":"Android 8.0+; Windows 10 and 11 (64-bit); 64-bit Linux (DEB/RPM)","softwareRequirements":"Android 8.0+, Windows 10/11 (64-bit), or 64-bit Linux; both devices on the same local network","description":"Local-first encrypted file sharing between Android, Windows, and Linux over local Wi-Fi, built with Compose Multiplatform.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://www.apache.org/licenses/LICENSE-2.0","codeRepository":"https://github.com/Code-xed/LoBBY","downloadUrl":"https://github.com/Code-xed/LoBBY/releases","sameAs":["https://github.com/Code-xed/LoBBY"]}
 </script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does LoBBY work between Android and Windows?","acceptedAnswer":{"@type":"Answer","text":"Yes. Both clients discover each other over local mDNS and can send files in either direction."}},{"@type":"Question","name":"Does LoBBY need an internet connection?","acceptedAnswer":{"@type":"Answer","text":"No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency."}},{"@type":"Question","name":"What are the system requirements?","acceptedAnswer":{"@type":"Answer","text":"Android 8.0 or newer, or Windows 10/11 (64-bit). Both devices need to be on the same local network."}},{"@type":"Question","name":"Is LoBBY free?","acceptedAnswer":{"@type":"Answer","text":"Yes. LoBBY is open source under the Apache-2.0 license."}}]}
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does LoBBY work between Android, Windows, and Linux?","acceptedAnswer":{"@type":"Answer","text":"Yes. All clients discover each other over local mDNS and can send files in either direction."}},{"@type":"Question","name":"Does LoBBY need an internet connection?","acceptedAnswer":{"@type":"Answer","text":"No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency."}},{"@type":"Question","name":"What are the system requirements?","acceptedAnswer":{"@type":"Answer","text":"Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Both devices need to be on the same local network."}},{"@type":"Question","name":"Which Linux packages are available?","acceptedAnswer":{"@type":"Answer","text":"LoBBY ships a 64-bit DEB for Debian/Ubuntu and a 64-bit RPM for Fedora/RHEL-family distributions. Both are attached to every GitHub release."}},{"@type":"Question","name":"Is LoBBY free?","acceptedAnswer":{"@type":"Answer","text":"Yes. LoBBY is open source under the Apache-2.0 license."}}]}
 </script>
 <style>
 :root{
@@ -136,14 +136,15 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
   <div class="hero" id="top">
     <div class="wrap">
       <div>
-        <p class="eyebrow">Open source · Android 8.0+ · Windows 10/11</p>
-        <h1>Send files between Android and Windows. Nothing leaves your Wi-Fi.</h1>
-        <p class="lead">LoBBY finds nearby phones and PCs over local mDNS and moves files with encrypted, paired sessions. No accounts, no internet, no cloud relays.</p>
+        <p class="eyebrow">Open source · Android 8.0+ · Windows 10/11 · Linux</p>
+        <h1>Send files between Android, Windows, and Linux. Nothing leaves your Wi-Fi.</h1>
+        <p class="lead">LoBBY finds nearby phones, PCs, and Linux machines over local mDNS and moves files with encrypted, paired sessions. No accounts, no internet, no cloud relays.</p>
         <div class="cta">
           <a class="btn primary" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Android</a>
           <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Windows</a>
+          <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Linux</a>
         </div>
-        <p class="meta">Apache-2.0 · Android package <code>com.codexed.lobby</code> · Windows MSI (64-bit, per-user)</p>
+        <p class="meta">Apache-2.0 · Android package <code>com.codexed.lobby</code> · Windows MSI · Linux DEB/RPM (64-bit)</p>
       </div>
       <div class="shot">
         <img src="assets/lobby-screenshot.jpg" alt="LoBBY on Android showing the nearby-device radar" width="300" height="650" fetchpriority="high">
@@ -153,9 +154,9 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
 
   <section id="platforms" aria-labelledby="platforms-h">
     <div class="wrap">
-      <h2 id="platforms-h">Android and Windows, on the same Wi-Fi</h2>
-      <p class="sub">Install LoBBY on a phone, a PC, or both. Either side can send and receive.</p>
-      <ul class="grid">
+      <h2 id="platforms-h">Android, Windows, and Linux, on the same Wi-Fi</h2>
+      <p class="sub">Install LoBBY on a phone, a PC, or a Linux machine — or all three. Any side can send and receive.</p>
+      <ul class="grid three">
         <li class="card">
           <span class="tag">Android</span>
           <h3>Android 8.0 and newer</h3>
@@ -168,6 +169,12 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
           <p>Per-user MSI installer with native discovery, pairing, encrypted sends and receives, and transfer history.</p>
           <a class="cta-link" href="https://github.com/Code-xed/LoBBY/releases/latest">Download the MSI →</a>
         </li>
+        <li class="card">
+          <span class="tag">Linux</span>
+          <h3>64-bit Linux</h3>
+          <p>DEB packages for Debian/Ubuntu and RPM packages for Fedora/RHEL-family distributions, with the same native discovery, pairing, encryption, and transfer history.</p>
+          <a class="cta-link" href="https://github.com/Code-xed/LoBBY/releases/latest">Download DEB or RPM →</a>
+        </li>
       </ul>
     </div>
   </section>
@@ -175,7 +182,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
   <section aria-labelledby="preview">
     <div class="wrap">
       <h2 id="preview">A look inside the Android app</h2>
-      <p class="sub">The same Compose Multiplatform design language drives the Windows desktop client.</p>
+      <p class="sub">The same Compose Multiplatform design language drives the Windows and Linux desktop clients.</p>
       <ul class="gallery" tabindex="0" aria-label="Android app screenshots, scroll horizontally">
         <li><img loading="lazy" src="assets/lobby-screenshot-1.jpg" alt="LoBBY Android screenshot showing device discovery" width="240" height="520"></li>
         <li><img loading="lazy" src="assets/lobby-screenshot-2.jpg" alt="LoBBY Android screenshot showing file selection" width="240" height="520"></li>
@@ -188,7 +195,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
   <section id="features" aria-labelledby="features-h">
     <div class="wrap">
       <h2 id="features-h">What it does</h2>
-      <p class="sub">Everything runs on your local network, on both platforms.</p>
+      <p class="sub">Everything runs on your local network, on all three platforms.</p>
       <ul class="grid three">
         <li class="card"><span class="tag">Discovery</span><h3>Find nearby devices</h3><p>Finds LoBBY devices automatically over mDNS on your Wi-Fi and shows them with device-type badges, names, and avatars.</p></li>
         <li class="card"><span class="tag">Security</span><h3>Pairing and encryption</h3><p>A P-256 device identity, 6-digit verification on first contact, and AES-GCM encrypted chunks.</p></li>
@@ -203,8 +210,8 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
   <section id="how" aria-labelledby="how-h">
     <div class="wrap">
       <h2 id="how-h">Get started</h2>
-      <p class="sub">Install on one or both platforms, then keep them on the same Wi-Fi or LAN.</p>
-      <div class="grid">
+      <p class="sub">Install on any of the three platforms, then keep them on the same Wi-Fi or LAN.</p>
+      <div class="grid three">
         <div class="card">
           <span class="tag">Android</span>
           <ol class="steps">
@@ -220,7 +227,16 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
             <li><span><b>Install</b> the 64-bit MSI from the same GitHub release.</span></li>
             <li><span><b>Launch LoBBY</b> and allow it through Windows Firewall for private networks.</span></li>
             <li><span><b>Start discovery</b> on the Devices screen; the receiver listens on port 8765.</span></li>
-            <li><span><b>Pick a phone or PC</b>, confirm the 6-digit code, and send.</span></li>
+            <li><span><b>Pick a phone or another desktop</b>, confirm the 6-digit code, and send.</span></li>
+          </ol>
+        </div>
+        <div class="card">
+          <span class="tag">Linux</span>
+          <ol class="steps">
+            <li><span><b>Install</b> the DEB or RPM from the same GitHub release.</span></li>
+            <li><span><b>Launch LoBBY</b> and allow it through your firewall on local networks if prompted.</span></li>
+            <li><span><b>Start discovery</b> on the Devices screen; the receiver listens on port 8765.</span></li>
+            <li><span><b>Pick a phone or another desktop</b>, confirm the 6-digit code, and send.</span></li>
           </ol>
         </div>
       </div>
@@ -230,7 +246,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
   <section aria-labelledby="sec-h">
     <div class="wrap">
       <h2 id="sec-h">Good to know</h2>
-      <p class="note"><strong>Encrypted native transfers, Android-only browser mode.</strong> LoBBY-to-LoBBY transfers are authenticated and encrypted on both Android and Windows. The WebDAV/browser interface is Android-only and unencrypted, so use it only on trusted private networks and turn it off when finished. The Windows build installs per-user and does not require administrator rights.</p>
+      <p class="note"><strong>Encrypted native transfers, Android-only browser mode.</strong> LoBBY-to-LoBBY transfers are authenticated and encrypted on Android, Windows, and Linux. The WebDAV/browser interface is Android-only and unencrypted, so use it only on trusted private networks and turn it off when finished. The Windows build installs per-user and does not require administrator rights. Linux DEB/RPM packages install system-wide and use your package manager.</p>
     </div>
   </section>
 
@@ -239,8 +255,8 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
       <h2 id="faq-h">Common questions</h2>
       <div class="faq">
         <details>
-          <summary>Does LoBBY work between Android and Windows?</summary>
-          <p>Yes. Both clients discover each other over local mDNS and can send files in either direction.</p>
+          <summary>Does LoBBY work between Android, Windows, and Linux?</summary>
+          <p>Yes. All clients discover each other over local mDNS and can send files in either direction.</p>
         </details>
         <details>
           <summary>Does LoBBY need an internet connection?</summary>
@@ -248,7 +264,11 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
         </details>
         <details>
           <summary>What are the system requirements?</summary>
-          <p>Android 8.0 or newer, or Windows 10/11 (64-bit). Both devices need to be on the same local network.</p>
+          <p>Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Both devices need to be on the same local network.</p>
+        </details>
+        <details>
+          <summary>Which Linux packages are available?</summary>
+          <p>LoBBY ships a 64-bit DEB for Debian/Ubuntu and a 64-bit RPM for Fedora/RHEL-family distributions. Both are attached to every GitHub release.</p>
         </details>
         <details>
           <summary>Is LoBBY free?</summary>
@@ -261,12 +281,13 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
   <section class="dl" aria-labelledby="dl-h">
     <div class="wrap">
       <h2 id="dl-h">Get LoBBY</h2>
-      <p class="sub">Free and open source under Apache-2.0. Both installers are attached to the same GitHub release.</p>
+      <p class="sub">Free and open source under Apache-2.0. Every package is attached to the same GitHub release.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Android</a>
         <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Windows</a>
+        <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Linux</a>
       </div>
-      <p class="meta">Android APK · Windows MSI (64-bit)</p>
+      <p class="meta">Android APK · Windows MSI · Linux DEB/RPM (64-bit)</p>
     </div>
   </section>
 </main>

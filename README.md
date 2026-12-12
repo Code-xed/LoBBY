@@ -13,6 +13,9 @@
   <a href="https://github.com/Code-xed/LoBBY/actions/workflows/android-build.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/Code-xed/LoBBY/android-build.yml?style=for-the-badge&labelColor=0B1119&label=CI%20Build" alt="Android CI" />
   </a>
+  <a href="https://github.com/Code-xed/LoBBY/actions/workflows/desktop.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/Code-xed/LoBBY/desktop.yml?style=for-the-badge&labelColor=0B1119&label=Desktop%20CI" alt="Desktop CI" />
+  </a>
   <a href="https://github.com/Code-xed/LoBBY/releases">
     <img src="https://img.shields.io/github/downloads/Code-xed/LoBBY/total?style=for-the-badge&color=6B8BFF&labelColor=0B1119&label=Downloads" alt="Downloads" />
   </a>
@@ -69,9 +72,9 @@ LoBBY discovers nearby LoBBY devices over local mDNS (`_lobby._tcp.`) and delive
 |---|---|
 | **Shared UI (`:shared`)** | Compose Multiplatform `1.7.3`, Kotlin `2.0.21` (`androidTarget`, `desktop` JVM, `iosX64` / `iosArm64` / `iosSimulatorArm64`), Phosphor Icons `1.0.0`, dynamic design tokens (W3C DTCG + TailwindThemeMaker CSS/JSON) |
 | **Android Shell (`:app`)** | `com.codexed.lobby` (`com.codexed.lobby.debug` for side-by-side debug CI builds), minSdk `26`, targetSdk `35`, Java `17`, Android Keystore P-256 ECDH + AES-GCM, NSD/mDNS (`_lobby._tcp.`), NanoHTTPD `2.3.1`, ZXing `3.5.3`, `SoundPool`, `VibrationEffect` (`VIBRATE` + `VibrationAttributes`) |
-| **Desktop (`:desktopApp`)** | Compose Desktop JVM host scaffold |
+| **Desktop (`:desktopApp`)** | Compose Desktop JVM client with mDNS discovery, pairing, encrypted transfers, transfer history, Windows MSI, and Linux DEB/RPM packaging |
 | **Browser Interface (`WebDAV-UI/`)** | React `18.3.1`, TypeScript `5.6.3`, Tailwind CSS `3.4.17`, Vite `5.4.11`, Lucide icons `0.460.0` |
-| **CI / Delivery** | GitHub Actions (`android-build.yml` for signed release APKs on `main`; `branch-ci.yml` for unit tests & side-by-side `debug` APKs on dev branches) |
+| **CI / Delivery** | GitHub Actions (`android-build.yml` and `release.yml` for signed APKs and combined releases; `desktop.yml` for desktop tests plus Windows/Linux packages; `branch-ci.yml` for Android unit tests & side-by-side `debug` APKs on dev branches) |
 
 ---
 
@@ -107,6 +110,13 @@ LoBBY discovers nearby LoBBY devices over local mDNS (`_lobby._tcp.`) and delive
 5. Confirm the 6-digit verification code on first contact, then send or monitor live progress.
 6. Toggle **WebDAV & Browser access** whenever the receiving device doesn't have LoBBY installed.
 
+### Desktop
+
+1. Install the Windows MSI or the Linux DEB/RPM from [GitHub Releases](https://github.com/Code-xed/LoBBY/releases).
+2. Launch LoBBY and allow it through your firewall on private or local networks if prompted.
+3. Start discovery on the **Devices** screen; the receiver listens on port `8765`.
+4. Pick a nearby device, confirm the 6-digit code, and send.
+
 ---
 
 ## Performance Target & Security Notes
@@ -120,7 +130,7 @@ LoBBY discovers nearby LoBBY devices over local mDNS (`_lobby._tcp.`) and delive
 
 ### Known Limitations
 - **System Hotspot Auto-Switching:** Third-party Android apps cannot programmatically switch `SoftApConfiguration` (`2.4 GHz` ↔ `5 GHz` / `Wi-Fi 6`) without privileged system permissions; LoBBY detects mismatches and links directly to Hotspot settings.
-- **Platform Backends:** `:shared` compiles for Android, Desktop JVM, and iOS, while full networking/server/transfer backends are currently implemented for **Android** (Desktop/iOS use stub ports).
+- **Platform Backends:** `:shared` compiles for Android, Desktop JVM, and iOS. Native discovery, pairing, and encrypted transfer backends are implemented for **Android, Windows, and Linux**; iOS still uses stub ports.
 - **Process-Death Sender Resume:** Live pause/resume, transient retries, and receiver-side session restoration work, while durable sender resume across full app process kills is not yet persisted.
 - **Browser Clients:** Browser-only devices aren't mDNS-discoverable and connect via local URL / QR code.
 
@@ -128,7 +138,7 @@ LoBBY discovers nearby LoBBY devices over local mDNS (`_lobby._tcp.`) and delive
 - [ ] Switchable **Wi-Fi Direct (`5 GHz`)** direct P2P transfer mode (`WifiP2pManager`)
 - [ ] Optional **Shizuku** hotspot band auto-tuning
 - [ ] Durable sender chunk checkpoints across process restarts
-- [ ] Native Desktop (`Windows` / `Linux` / `macOS`) & `iOS` discovery/transfer backends
+- [ ] macOS desktop packaging and iOS discovery/transfer backends
 - [ ] Custom advertised mDNS device name editing & optional TLS/HTTPS wrapper
 - [ ] Encrypted pre-accept image/video thumbnails & Compose macrobenchmark profiles
 
@@ -140,7 +150,7 @@ LoBBY discovers nearby LoBBY devices over local mDNS (`_lobby._tcp.`) and delive
 
 - [`docs/NETWORK_ARCHITECTURE.md`](docs/NETWORK_ARCHITECTURE.md) — Discovery, pairing, encrypted chunk transfer protocol, and platform notes
 - [`WebDAV-UI/README.md`](WebDAV-UI/README.md) — Browser WebDAV frontend build & interface workflow
-- [`CHANGELOG.md`](CHANGELOG.md) — Historical milestone summary (GitHub Release notes are auto-generated from commit history in [`android-build.yml`](.github/workflows/android-build.yml))
+- [`CHANGELOG.md`](CHANGELOG.md) — Historical milestone summary (GitHub Release notes are generated from commit history in [`release.yml`](.github/workflows/release.yml))
 
 ---
 

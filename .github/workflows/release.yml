@@ -3,6 +3,8 @@ name: LoBBY Release
 # Deliberate prerelease: builds the Android APK and the Windows MSI from the
 # same commit with the same version, verifies both, and publishes one GitHub
 # prerelease containing both assets. Normal merges never publish.
+# GitHub only dispatches workflows that exist on the default branch, so this
+# workflow becomes runnable once it is merged to main.
 on:
   workflow_dispatch:
     inputs:
@@ -15,14 +17,6 @@ on:
         required: true
         type: boolean
         default: true
-  # TEMPORARY: validates the pipeline on the feature branch before merging.
-  # dispatch is unavailable until this file exists on the default branch.
-  # Remove this trigger and the INPUT_VERSION fallback before merging to main.
-  push:
-    branches:
-      - feat/windows-desktop
-    paths:
-      - '.github/workflows/release.yml'
 
 permissions:
   contents: write
@@ -51,8 +45,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          # TEMPORARY fallback for the pre-merge push validation trigger.
-          INPUT_VERSION: ${{ inputs.version || '0.8.108-alpha' }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
 

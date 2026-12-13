@@ -2,13 +2,15 @@ package app.localbridge.desktop.core
 
 import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.core.LobbyWire
-import org.json.JSONArray
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class WireFormatTest {
     @Test
     fun `android json quoting matches JSONStringer`() {
+        // JVM org.json is not an oracle here: it only escapes '/' after '<',
+        // while Android's JSONStringer always escapes '/'. Signatures depend on
+        // the Android behavior, so these expectations are the source of truth.
         assertEquals("\"plain.txt\"", androidJsonQuote("plain.txt"))
         assertEquals("\"a\\/b\"", androidJsonQuote("a/b"))
         assertEquals("\"a\\\\b\"", androidJsonQuote("a\\b"))
@@ -32,24 +34,6 @@ class WireFormatTest {
                 "{\"name\":\"photo.jpg\",\"size\":4096,\"mime\":\"image\\/jpeg\"}]",
             text
         )
-    }
-
-    @Test
-    fun `shared quoting matches org json`() {
-        val values = listOf(
-            "plain.txt",
-            "a/b",
-            "a\\b",
-            "say \"hi\"",
-            "line\nfeed",
-            "\u0001",
-            "caf\u00e9",
-            "emoji \uD83D\uDE00 and separator \u2028"
-        )
-        values.forEach { value ->
-            val quoted = JSONArray().put(value).toString().removePrefix("[").removeSuffix("]")
-            assertEquals(quoted, LobbyWire.jsonQuote(value))
-        }
     }
 
     @Test

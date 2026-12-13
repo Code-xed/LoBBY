@@ -1,7 +1,7 @@
 package app.localbridge.shared.home
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberantremember
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.drawscope.drawRoundRect
 import androidx.compose.ui.graphics.drawscope.drawText
 import androidx.compose.ui.graphics.drawscope.drawVector
 import androidx.compose.ui.graphics.imagepainter.MemoryImagePainter
-import androidx.compose.ui graphics.Brush
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.painter.*
 import androidx.compose.ui.graphics.vector.*
 import androidx.compose.ui.node.*
@@ -47,11 +47,11 @@ object CircuitFlashEngineKt {
 
   /** Core terrain generation - ported from JS terrain() function */
   private fun terrain(q: Pair<Float, Float>, t: Float, seed: Int): Float {
-    val wx = q.first + 0.7f * wave(q.first * 0.6f + 0.031f * t, q.second * 0.6f + 4.7f, seed)
-    val wy = q.second + 0.7f * wave(q.first * 0.6f + 9.2f, q.second * 0.6f - 0.027f, seed)
-    return 0.6f * wave(wx + 0.045f * t, wy - 0.018f * t, seed) +
-      0.28f * wave(wx * 2.07f + 13.1f - 0.07f * t, wy * 2.07f + 0.05f * t, seed) +
-      0.12f * wave(wx * 4.23f + 0.11f * t, wy * 4.23f + 27.3f + 0.09f * t, seed)
+    val wx = q.first + 0.7f * wave(Pair(q.first * 0.6f + 0.031f * t, q.second * 0.6f + 4.7f), seed)
+    val wy = q.second + 0.7f * wave(Pair(q.first * 0.6f + 9.2f, q.second * 0.6f - 0.027f), seed)
+    return 0.6f * wave(Pair(wx + 0.045f * t, wy - 0.018f * t), seed) +
+      0.28f * wave(Pair(wx * 2.07f + 13.1f - 0.07f * t, wy * 2.07f + 0.05f * t), seed) +
+      0.12f * wave(Pair(wx * 4.23f + 0.11f * t, wy * 4.23f + 27.3f + 0.09f * t), seed)
   }
 
   private fun wave(p: Pair<Float, Float>, seed: Int): Float {
@@ -92,7 +92,8 @@ object CircuitFlashEngineKt {
   }
 
   private fun speck(cell: Pair<Int, Int>, lane: Int): Float {
-    return scramble((cell.first * 0x85ebca6b).also { it xor scramble(cell.second * 0xc2b2ae35 ^ lane) }) >> 8 and 0xff) / 16777216.0f
+    val hashed = (cell.first * 0x85ebca6b) xor scramble(cell.second * 0xc2b2ae35 ^ lane)
+    return (scramble(hashed) shr 8).toFloat() / 255f
   }
 
   /** Main terrain generation - ported from JS terrain() */

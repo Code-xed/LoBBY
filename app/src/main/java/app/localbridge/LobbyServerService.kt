@@ -102,7 +102,8 @@ class LobbyServerService : Service() {
             webdavBlockedReason =
                 "WebDAV sign-in is enabled without credentials. Add a username and password in Settings."
             android.util.Log.e("LoBBY", "WebDAV sign-in is enabled without credentials; WebDAV stays locked")
-        }        val webdavAuth = if (authRequested && authUser.isNotEmpty() && authPassword.isNotEmpty()) {
+        }
+        val webdavAuth = if (authRequested && authUser.isNotEmpty() && authPassword.isNotEmpty()) {
             WebdavAuth(authUser, authPassword)
         } else null
 

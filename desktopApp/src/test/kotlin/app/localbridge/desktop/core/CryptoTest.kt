@@ -1,5 +1,6 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.core.LobbyCrypto
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -13,6 +14,9 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.file.Path
+import java.security.KeyFactory
+import java.security.spec.PKCS8EncodedKeySpec
+import java.util.Base64
 import javax.crypto.spec.SecretKeySpec
 
 class CryptoTest {
@@ -158,5 +162,39 @@ class CryptoTest {
                 "/api/lobby/v1/transfers/t/files/0/chunks/0"
             )
         )
+    }
+
+    @Test
+    fun `shared crypto matches fixed OpenSSL ECDH vector`() {
+        val privateKey = KeyFactory.getInstance("EC").generatePrivate(
+            PKCS8EncodedKeySpec(Base64.getMimeDecoder().decode(GOLDEN_PRIVATE_KEY))
+        )
+
+        val key = LobbyCrypto.deriveSessionKey(
+            localPrivateKey = privateKey,
+            remotePublicKeyBase64 = GOLDEN_PUBLIC_KEY,
+            transferId = "golden-transfer",
+            senderId = "sender-id",
+            receiverId = "receiver-id"
+        )
+
+        assertArrayEquals(Base64.getDecoder().decode(GOLDEN_SESSION_KEY), key.encoded)
+    }
+
+    @Test
+    fun `session keys survive the shared manifest encoding`() {
+        val key = SecretKeySpec(ByteArray(32) { (it * 7).toByte() }, "AES")
+        val encoded = LobbyCrypto.encodeKey(key)
+        assertArrayEquals(key.encoded, LobbyCrypto.decodeKey(encoded).encoded)
+    }
+
+    private companion object {
+        // Generated with OpenSSL 3.6.5: P-256 ECDH + HKDF-SHA256 over
+        // "LoBBY-Transfer-v1|golden-transfer|sender-id|receiver-id".
+        const val GOLDEN_PRIVATE_KEY =
+            "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgQWz1x7lHdgKIRnC4EZ4IxgxZA73plDGhPnfB2+BIocahRANCAAQtBiM3Bk2VTRvyxUT+y0rxnWiHdFV/8A18WFS63YP78xFhfU41iBf0QCykYDpokA8+Eg0PEaKmLhzIJ482/xnG"
+        const val GOLDEN_PUBLIC_KEY =
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2DMsXLnBMqGzRsP1wGMO5J51lz7C3ufjWRlqUW+XspVg2ePIWXLNVh1swcoCfYv/7iy8MfnGRMI/ROwumv6oSQ=="
+        const val GOLDEN_SESSION_KEY = "jaSMUP+cUoFusunXNl160T0o8CuWIpvoPCCzkrzGXsU="
     }
 }

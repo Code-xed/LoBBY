@@ -1,4 +1,4 @@
-package app.localbridge.desktop.core
+package app.localbridge.shared.core
 
 import java.io.File
 import java.io.IOException
@@ -12,7 +12,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
-import java.util.Locale
+import java.util.Base64
 import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
@@ -21,8 +21,12 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Wire-compatible LoBBY transfer crypto: ephemeral ECDH P-256, HKDF-SHA256,
- * AES-256-GCM per chunk and HMAC-SHA256 session authentication.
+ * Wire-compatible LoBBY transfer crypto shared by Android and desktop:
+ * ephemeral ECDH P-256, HKDF-SHA256, AES-256-GCM per chunk and
+ * HMAC-SHA256 session authentication.
+ *
+ * This lives in a JVM source set because both platforms use JCA. Identity
+ * storage and keystore concerns remain platform-specific.
  */
 object LobbyCrypto {
     private const val NONCE_BYTES = 12
@@ -37,7 +41,7 @@ object LobbyCrypto {
         }.generateKeyPair()
 
     fun encodePublicKey(pair: KeyPair): String =
-        java.util.Base64.getEncoder().encodeToString(pair.public.encoded)
+        Base64.getEncoder().encodeToString(pair.public.encoded)
 
     fun deriveSessionKey(
         localPrivateKey: java.security.PrivateKey,
@@ -47,7 +51,7 @@ object LobbyCrypto {
         receiverId: String
     ): SecretKeySpec {
         val remotePublic = KeyFactory.getInstance("EC").generatePublic(
-            X509EncodedKeySpec(java.util.Base64.getMimeDecoder().decode(remotePublicKeyBase64))
+            X509EncodedKeySpec(Base64.getMimeDecoder().decode(remotePublicKeyBase64))
         )
         val agreement = KeyAgreement.getInstance("ECDH")
         agreement.init(localPrivateKey)
@@ -68,13 +72,18 @@ object LobbyCrypto {
         return SecretKeySpec(key, "AES")
     }
 
+    fun encodeKey(key: SecretKeySpec): String = Base64.getEncoder().encodeToString(key.encoded)
+
+    fun decodeKey(value: String): SecretKeySpec =
+        SecretKeySpec(Base64.getMimeDecoder().decode(value), "AES")
+
     fun createSessionAuthHeader(key: SecretKeySpec, method: String, path: String): String {
         val timestamp = System.currentTimeMillis()
         val nonce = UUID.randomUUID().toString().replace("-", "")
-        val canonical = "${method.uppercase(Locale.ROOT)}|$path|$timestamp|$nonce".toByteArray(Charsets.UTF_8)
+        val canonical = "${method.uppercase()}|$path|$timestamp|$nonce".toByteArray(Charsets.UTF_8)
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(key.encoded, "HmacSHA256"))
-        val signature = java.util.Base64.getEncoder().encodeToString(mac.doFinal(canonical))
+        val signature = Base64.getEncoder().encodeToString(mac.doFinal(canonical))
         return "$timestamp:$nonce:$signature"
     }
 
@@ -86,11 +95,11 @@ object LobbyCrypto {
         val nonce = parts[1]
         if (!nonce.matches(Regex("[A-Za-z0-9]{16,64}"))) return null
         return try {
-            val canonical = "${method.uppercase(Locale.ROOT)}|$path|$timestamp|$nonce".toByteArray(Charsets.UTF_8)
+            val canonical = "${method.uppercase()}|$path|$timestamp|$nonce".toByteArray(Charsets.UTF_8)
             val mac = Mac.getInstance("HmacSHA256")
             mac.init(SecretKeySpec(key.encoded, "HmacSHA256"))
             val expected = mac.doFinal(canonical)
-            val actual = java.util.Base64.getMimeDecoder().decode(parts[2])
+            val actual = Base64.getMimeDecoder().decode(parts[2])
             if (MessageDigest.isEqual(expected, actual)) nonce else null
         } catch (_: Exception) {
             null
@@ -100,6 +109,7 @@ object LobbyCrypto {
     fun aad(transferId: String, fileIndex: Int, chunkIndex: Int, offset: Long, length: Long): ByteArray =
         "$transferId|$fileIndex|$chunkIndex|$offset|$length".toByteArray(Charsets.UTF_8)
 
+    /** Streams a file range through AES-GCM without buffering an entire chunk in RAM. */
     fun encryptRange(
         input: InputStream,
         output: OutputStream,
@@ -134,6 +144,7 @@ object LobbyCrypto {
         output.flush()
     }
 
+    /** Streams an encrypted chunk directly from the socket into the target staging file at [offset], verifying the GCM tag. */
     fun decryptStreamToFile(
         input: InputStream,
         targetFile: File,
@@ -150,7 +161,8 @@ object LobbyCrypto {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BYTES * 8, nonce))
             cipher.updateAAD(aad(transferId, fileIndex, chunkIndex, offset, expectedPlainLength))
-            var remaining = expectedPlainLength + TAG_BYTES
+            val encryptedRemaining = expectedPlainLength + TAG_BYTES
+            var remaining = encryptedRemaining
             var writtenPlain = 0L
             val buffer = ByteArray(256 * 1024)
             RandomAccessFile(targetFile, "rw").use { target ->

@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONArray
 import org.json.JSONObject
@@ -138,8 +139,8 @@ internal class NativeTransferClient(context: Context) {
                 }
                 val timestamp = System.currentTimeMillis()
                 val chunkSize = tuning.chunkSizeMiB * 1024L * 1024L
-                val senderEphemeral = TransferCrypto.createEphemeralKeyPair()
-                val senderEphemeralPublicKey = TransferCrypto.encodePublicKey(senderEphemeral)
+                val senderEphemeral = LobbyCrypto.createEphemeralKeyPair()
+                val senderEphemeralPublicKey = LobbyCrypto.encodePublicKey(senderEphemeral)
                 val senderName = "LoBBY-${android.os.Build.MODEL}"
                 val canonical = LobbyWire.transferCanonical(
                     transferId = transferId,
@@ -164,7 +165,7 @@ internal class NativeTransferClient(context: Context) {
                 val created = requestJson(device.baseUrl + LobbyApi.TRANSFER_REQUEST, "POST", request)
                 val accepted = awaitAcceptance(device, transferId, cancelled, created.optString("status", "pending"), remoteId, localIdentity.deviceId, remoteKey)
                 val receiverEphemeralPublicKey = accepted.getString("receiverEphemeralPublicKey")
-                val sessionKey = TransferCrypto.deriveSessionKey(senderEphemeral.private, receiverEphemeralPublicKey, transferId, localIdentity.deviceId, remoteId)
+                val sessionKey = LobbyCrypto.deriveSessionKey(senderEphemeral.private, receiverEphemeralPublicKey, transferId, localIdentity.deviceId, remoteId)
                 transferSessionKey = sessionKey
 
                 val totalChunks = prepared.sumOf { if (it.size == 0L) 0 else ceil(it.size.toDouble() / chunkSize).toInt() }
@@ -511,13 +512,13 @@ internal class NativeTransferClient(context: Context) {
             if (cancelled.get()) throw InterruptedException("Transfer cancelled")
             attempt++
             var attemptBytes = 0L
-            val encryptedLength = TransferCrypto.encryptedLength(chunk.length)
+            val encryptedLength = LobbyCrypto.encryptedLength(chunk.length)
             val connection = (URL(
                 device.baseUrl + LobbyApi.transferChunk(transferId, chunk.fileIndex, chunk.chunkIndex)
             ).openConnection() as HttpURLConnection).apply {
                 requestMethod = "PUT"
                 val requestPath = LobbyApi.transferChunk(transferId, chunk.fileIndex, chunk.chunkIndex)
-                setRequestProperty("X-LoBBY-Session", TransferCrypto.createSessionAuthHeader(sessionKey, "PUT", requestPath))
+                setRequestProperty("X-LoBBY-Session", LobbyCrypto.createSessionAuthHeader(sessionKey, "PUT", requestPath))
                 doOutput = true
                 connectTimeout = 15_000
                 readTimeout = 120_000
@@ -535,7 +536,7 @@ internal class NativeTransferClient(context: Context) {
                     if (file.staged != null) {
                         FileInputStream(file.staged).use { input ->
                             input.channel.position(chunk.offset)
-                            TransferCrypto.encryptRange(
+                            LobbyCrypto.encryptRange(
                                 input, output, chunk.length, sessionKey, transferId,
                                 chunk.fileIndex, chunk.chunkIndex, chunk.offset,
                                 tuning.bufferKiB * 1024, { cancelled.get() }, onPlainBytes
@@ -547,7 +548,7 @@ internal class NativeTransferClient(context: Context) {
                         try {
                             FileInputStream(pfd.fileDescriptor).use { input ->
                                 input.channel.position(chunk.offset)
-                                TransferCrypto.encryptRange(
+                                LobbyCrypto.encryptRange(
                                     input, output, chunk.length, sessionKey, transferId,
                                     chunk.fileIndex, chunk.chunkIndex, chunk.offset,
                                     tuning.bufferKiB * 1024, { cancelled.get() }, onPlainBytes
@@ -586,7 +587,7 @@ internal class NativeTransferClient(context: Context) {
             connection.useCaches = false
             if (sessionKey != null) {
                 val requestPath = URL(url).path
-                connection.setRequestProperty("X-LoBBY-Session", TransferCrypto.createSessionAuthHeader(sessionKey, method, requestPath))
+                connection.setRequestProperty("X-LoBBY-Session", LobbyCrypto.createSessionAuthHeader(sessionKey, method, requestPath))
             }
             connection.connectTimeout = 10_000
             connection.readTimeout = readTimeoutMs

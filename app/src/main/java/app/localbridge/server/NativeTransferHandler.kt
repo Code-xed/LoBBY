@@ -6,11 +6,11 @@ import androidx.documentfile.provider.DocumentFile
 import app.localbridge.IncomingTransferInfo
 import app.localbridge.LobbyIdentity
 import app.localbridge.LobbyNotifications
-import app.localbridge.TransferCrypto
 import app.localbridge.TransferFileInfo
 import app.localbridge.TransferHistoryEntry
 import app.localbridge.TransferHistoryStore
 import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyWire
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
@@ -265,10 +265,10 @@ internal class NativeTransferHandler(
                 it.value.state in setOf("completed", "declined", "cancelled", "failed")
         }
         val own = ownIdentity()
-        val receiverEphemeral = TransferCrypto.createEphemeralKeyPair()
-        val receiverEphemeralPublicKey = TransferCrypto.encodePublicKey(receiverEphemeral)
+        val receiverEphemeral = LobbyCrypto.createEphemeralKeyPair()
+        val receiverEphemeralPublicKey = LobbyCrypto.encodePublicKey(receiverEphemeral)
         val sessionKey = try {
-            TransferCrypto.deriveSessionKey(receiverEphemeral.private, senderEphemeralPublicKey, transferId, senderId, own.deviceId)
+            LobbyCrypto.deriveSessionKey(receiverEphemeral.private, senderEphemeralPublicKey, transferId, senderId, own.deviceId)
         } catch (_: Exception) {
             return errorResponse(Response.Status.BAD_REQUEST, "Invalid ephemeral session key")
         }
@@ -435,7 +435,7 @@ internal class NativeTransferHandler(
             return errorResponse(Response.Status.BAD_REQUEST, "Chunk index is out of range")
         }
         val expectedLength = minOf(transfer.chunkSize, file.size - offset)
-        val expectedEncryptedLength = TransferCrypto.encryptedLength(expectedLength)
+        val expectedEncryptedLength = LobbyCrypto.encryptedLength(expectedLength)
         val contentLength = session.headers["content-length"]?.toLongOrNull()
             ?: return errorResponse(Response.Status.LENGTH_REQUIRED, "Chunk content length is required")
         if (contentLength != expectedEncryptedLength) return errorResponse(Response.Status.BAD_REQUEST, "Chunk content length mismatch")
@@ -463,7 +463,7 @@ internal class NativeTransferHandler(
                 return jsonResponse(JSONObject().put("status", "receiving").put("receivedBytes", transfer.completedBytes.get()).put("totalBytes", transfer.info.totalBytes))
             }
 
-            TransferCrypto.decryptStreamToFile(
+            LobbyCrypto.decryptStreamToFile(
                 session.inputStream, file.temp, expectedLength, transfer.sessionKey,
                 transfer.info.id, fileIndex, chunkIndex, offset
             )
@@ -700,7 +700,7 @@ internal class NativeTransferHandler(
 
     private fun verifySessionRequest(transfer: IncomingTransfer, session: IHTTPSession, path: String): Boolean {
         val header = session.headers["x-lobby-session"]
-        val nonce = TransferCrypto.verifySessionAuthHeader(transfer.sessionKey, header, session.method.name, path) ?: return false
+        val nonce = LobbyCrypto.verifySessionAuthHeader(transfer.sessionKey, header, session.method.name, path) ?: return false
         val now = System.currentTimeMillis()
         usedSessionNonces.entries.removeIf { now - it.value > 180_000L }
         return usedSessionNonces.putIfAbsent("${transfer.info.id}:$nonce", now) == null
@@ -746,7 +746,7 @@ internal class NativeTransferHandler(
             .put("senderName", transfer.info.senderName)
             .put("senderPublicKey", transfer.senderPublicKey)
             .put("chunkSize", transfer.chunkSize)
-            .put("sessionKey", TransferCrypto.encodeKey(transfer.sessionKey))
+            .put("sessionKey", LobbyCrypto.encodeKey(transfer.sessionKey))
             .put("receiverEphemeralPublicKey", transfer.receiverEphemeralPublicKey)
             .put("receiverEphemeralSignature", transfer.receiverEphemeralSignature)
             .put("totalBytes", transfer.info.totalBytes)
@@ -825,7 +825,7 @@ internal class NativeTransferHandler(
                     info,
                     manifest.getString("senderPublicKey"),
                     manifest.getLong("chunkSize"),
-                    TransferCrypto.decodeKey(manifest.getString("sessionKey")),
+                    LobbyCrypto.decodeKey(manifest.getString("sessionKey")),
                     manifest.getString("receiverEphemeralPublicKey"),
                     manifest.getString("receiverEphemeralSignature"),
                     if (state == "pending") emptyList() else incomingFiles,

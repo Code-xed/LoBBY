@@ -3,6 +3,7 @@ package app.localbridge.desktop.core
 import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyWire
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer

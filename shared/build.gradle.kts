@@ -30,6 +30,14 @@ kotlin {
     }
 
     sourceSets {
+        // JCA crypto is identical for Android and desktop JVMs. iOS will get
+        // its own actual when native transfer support is added there.
+        val jvmSharedMain by creating {
+            dependsOn(commonMain)
+        }
+        androidMain.dependsOn(jvmSharedMain)
+        desktopMain.dependsOn(jvmSharedMain)
+
         androidMain.dependencies {
             implementation("androidx.core:core-ktx:1.15.0")
         }

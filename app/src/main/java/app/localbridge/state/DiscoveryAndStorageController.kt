@@ -149,7 +149,9 @@ internal class DiscoveryAndStorageController(
                     .apply()
                 val serviceIntent = Intent(context, LobbyServerService::class.java)
                 ContextCompat.startForegroundService(context, serviceIntent)
-                url = AndroidPlatformHelpers.lanIp()?.let { "http://$it:8765" }
+                val fallbackIps = listOf("10.0.2.2", "127.0.0.1", "192.168.1.1", "192.168.0.1")
+                val ip = AndroidPlatformHelpers.lanIp() ?: fallbackIps.firstOrNull()
+                url = ip?.let { "http://$it:8765" }
                 running = true
                 status = "Starting LoBBY receiving service…"
             } catch (e: Exception) {
@@ -192,7 +194,9 @@ internal class DiscoveryAndStorageController(
             }
         }
         running = server != null
-        if (running) url = AndroidPlatformHelpers.lanIp()?.let { "http://$it:8765" }
+        if (running) val fallbackIps = listOf("10.0.2.2", "127.0.0.1", "192.168.1.1", "192.168.0.1")
+                val ip = AndroidPlatformHelpers.lanIp() ?: fallbackIps.firstOrNull()
+                url = ip?.let { "http://$it:8765" }
     }
 
     fun startDiscovery(

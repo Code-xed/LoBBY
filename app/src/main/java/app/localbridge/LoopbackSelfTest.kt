@@ -75,7 +75,7 @@ internal object LoopbackSelfTest {
                 val pairDone = CountDownLatch(1)
                 val pairResult = AtomicReference<Pair<Boolean, String>?>(null)
                 val pairOp = client.beginPairing(
-                    device = device,
+                    peer = device,
                     onCode = { code, name, remoteId ->
                         codeRef.set(code)
                         log("  -> Received pairing code=$code from $name (${remoteId.take(12)}…)")
@@ -124,7 +124,7 @@ internal object LoopbackSelfTest {
                     automaticBenchmark = false
                 )
                 val transferOp = client.startTransfer(
-                    device = device,
+                    peer = device,
                     files = listOf(
                         TransferPayload(Uri.fromFile(sourceFile), sourceFile.name, "application/octet-stream", sourceFile.length()),
                         TransferPayload(Uri.fromFile(secondFile), secondFile.name, "application/octet-stream", secondFile.length())

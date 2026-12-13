@@ -19,6 +19,7 @@ import android.os.Looper
 import androidx.core.content.ContextCompat
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.WifiBandCapability
 import app.localbridge.shared.WifiCapabilityInfo
 import app.localbridge.shared.WifiStandardCapability
@@ -102,7 +103,7 @@ class WifiDirectManager(context: Context) {
                                 DiscoveredDevice(
                                     name = d.deviceName.ifBlank { "LoBBY-P2P" },
                                     host = "p2p://${d.deviceAddress}",
-                                    port = 8765,
+                                    port = LobbyPorts.DEFAULT,
                                     platform = DevicePlatform.ANDROID,
                                     wifiCapability = WifiCapabilityInfo(
                                         maxBand = WifiBandCapability.BAND_5_GHZ,
@@ -126,7 +127,7 @@ class WifiDirectManager(context: Context) {
                                     val connected = DiscoveredDevice(
                                         name = peerName,
                                         host = goHost,
-                                        port = 8765,
+                                        port = LobbyPorts.DEFAULT,
                                         platform = DevicePlatform.ANDROID,
                                         wifiCapability = WifiCapabilityInfo(
                                             maxBand = WifiBandCapability.BAND_5_GHZ,

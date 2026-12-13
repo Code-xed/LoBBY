@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONArray
 import org.json.JSONObject
@@ -63,13 +64,14 @@ internal class NativeTransferClient(context: Context) {
     private data class Chunk(val fileIndex: Int, val chunkIndex: Int, val offset: Long, val length: Long)
 
     fun beginPairing(
-        device: app.localbridge.shared.DiscoveredDevice,
+        peer: app.localbridge.shared.DiscoveredDevice,
         onCode: (String, String, String) -> Unit,
         onFinished: (Boolean, String) -> Unit
     ): TransferOperation {
         val cancelled = AtomicBoolean(false)
         val worker = Thread {
             try {
+                val device = resolvePeer(peer)
                 val local = LobbyIdentity.get(context)
                 val nonce = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "")
                 val payload = LobbyWire.pairingPayload(local.deviceId, nonce, local.publicKey)
@@ -106,7 +108,7 @@ internal class NativeTransferClient(context: Context) {
     }
 
     fun startTransfer(
-        device: app.localbridge.shared.DiscoveredDevice,
+        peer: app.localbridge.shared.DiscoveredDevice,
         files: List<TransferPayload>,
         tuningInput: TransferTuning,
         onProgress: (TransferProgress) -> Unit
@@ -120,6 +122,7 @@ internal class NativeTransferClient(context: Context) {
             var localSenderId: String? = null
             var transferSessionKey: SecretKeySpec? = null
             try {
+                val device = resolvePeer(peer)
                 val tuning = tuningInput.normalized()
                 val localIdentity = LobbyIdentity.get(context)
                 localSenderId = localIdentity.deviceId
@@ -655,7 +658,7 @@ internal class NativeTransferClient(context: Context) {
                     }
                     app.localbridge.shared.DiscoveredDevice("LoBBY-Loopback", "127.0.0.1", server.listeningPort, "/files", localIdentity.deviceId)
                 } else {
-                    device
+                    resolvePeer(device)
                 }
 
                 val remoteIdentity = requestJson(targetDevice.baseUrl + LobbyApi.IDENTITY, "GET")
@@ -846,12 +849,34 @@ internal class NativeTransferClient(context: Context) {
             readTimeout = 5_000
             setRequestProperty("X-LoBBY-Benchmark", "${identity.deviceId}:$timestamp:$nonce:$signature")
         }
-        try {
-            val code = connection.responseCode
-            if (code in 200..299) connection.inputStream.close() else connection.errorStream?.close()
+    /**
+     * Wi-Fi Direct peers only know the preferred port because the platform
+     * does not carry LoBBY's mDNS metadata. If that port is not a LoBBY
+     * receiver, walk the adaptive candidates and use the first real one.
+     */
+    private fun resolvePeer(peer: app.localbridge.shared.DiscoveredDevice): app.localbridge.shared.DiscoveredDevice {
+        if (peer.port != LobbyPorts.DEFAULT) return peer
+        if (probeIdentity(peer.baseUrl)) return peer
+        for (port in LobbyPorts.candidates(peer.port).drop(1)) {
+            val candidate = peer.copy(port = port)
+            if (probeIdentity(candidate.baseUrl)) return candidate
+        }
+        return peer
+    }
+
+    private fun probeIdentity(baseUrl: String): Boolean {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("$baseUrl${LobbyApi.IDENTITY}").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 250
+                readTimeout = 300
+            }
+            connection.responseCode in 200..299
         } catch (_: Exception) {
+            false
         } finally {
-            connection.disconnect()
+            connection?.disconnect()
         }
     }
 }

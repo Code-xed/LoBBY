@@ -865,18 +865,21 @@ internal class NativeTransferClient(context: Context) {
     }
 
     private fun probeIdentity(baseUrl: String): Boolean {
-        var connection: HttpURLConnection? = null
-        return try {
-            connection = (URL("$baseUrl${LobbyApi.IDENTITY}").openConnection() as HttpURLConnection).apply {
+        val connection = try {
+            (URL("$baseUrl${LobbyApi.IDENTITY}").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 250
                 readTimeout = 300
             }
+        } catch (_: Exception) {
+            return false
+        }
+        return try {
             connection.responseCode in 200..299
         } catch (_: Exception) {
             false
         } finally {
-            connection?.disconnect()
+            connection.disconnect()
         }
     }
 }

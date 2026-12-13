@@ -1,0 +1,50 @@
+package app.localbridge.shared.core
+
+import app.localbridge.shared.TransferProgress
+import app.localbridge.shared.SendPhase
+
+/**
+ * Shared state transition logic for LoBBY transfers.
+ *
+ * Both Android [TransferSessionController] and desktop [DesktopController]
+ * can use these helpers to compute the next state/phase based on the
+ * current [TransferProgress] and status strings.
+ */
+object SharedStateKt {
+
+    /** Compute the [SendPhase] from a [TransferProgress] status. */
+    fun phaseOf(progress: TransferProgress): SendPhase = progress.resolvedPhase()
+
+    /** Determine if a transfer should be auto-accepted based on peer trust. */
+    fun shouldAutoAccept(progress: TransferProgress, isTrusted: Boolean): Boolean {
+        return isTrusted || progress.status.contains("approv", ignoreCase = true)
+    }
+
+    /** Determine the next human-readable status label. */
+    fun nextStatus(progress: TransferProgress): String {
+        return when {
+            progress.finished -> "Transfer complete"
+            progress.error != null -> "Failed: ${progress.error}"
+            progress.status.contains("pair", ignoreCase = true) -> "Pairing…"
+            progress.status.contains("connect", ignoreCase = true) -> "Connecting…"
+            progress.status.contains("prepar", ignoreCase = true) -> "Preparing files…"
+            progress.status.contains("approv", ignoreCase = true) || progress.status.contains("wait", ignoreCase = true) -> "Waiting for approval…"
+            progress.status.contains("finaliz", ignoreCase = true) -> "Finalizing…"
+            progress.status.contains("send", ignoreCase = true) -> "Sending…"
+            else -> "Idle"
+        }
+    }
+
+    /** Compact progress summary for display. */
+    fun summary(progress: TransferProgress): String {
+        val transferred = progress.transferredBytes
+        val total = progress.totalBytes
+        val percent = if (total > 0) (transferred.toDouble() / total * 100.0).coerceIn(0.0, 100.0) else 0.0
+        return "${progress.phase?.label ?: "Idle"} — ${fmtBytes(transferred)}/${fmtBytes(total)} ($${"%.1f" format percent}%)"
+    }
+
+    private fun fmtBytes(bytes: Long): String {
+        val kb = bytes / 1024
+        if (kb < 1024) "${kb} KB" else "${kb / 1024} MB"
+    }
+}

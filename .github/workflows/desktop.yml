@@ -197,9 +197,11 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # Packaging is gated on test-desktop: do not spend runner time bundling code
+  # that failed to compile or pass tests.
   package-windows:
     name: Package Windows MSI
-    needs: changes
+    needs: [changes, test-desktop]
     if: github.event_name != 'pull_request' && needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
@@ -360,7 +362,7 @@ jobs:
 
   package-linux:
     name: Package Linux DEB and RPM
-    needs: changes
+    needs: [changes, test-desktop]
     if: github.event_name != 'pull_request' && needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30

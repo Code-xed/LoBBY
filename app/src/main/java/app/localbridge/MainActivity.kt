@@ -142,6 +142,9 @@ class MainActivity : ComponentActivity() {
             val webdavFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                 if (uri != null) discoveryStorage.updateWebdavSafUri(uri)
             }
+            val webdavCertPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) discoveryStorage.updateWebdavCertificate(uri)
+            }
             val sendFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
                 if (uris.isNotEmpty()) {
                     transfer.addPickedFiles(uris)
@@ -239,7 +242,12 @@ class MainActivity : ComponentActivity() {
                 }
 
                 DisposableEffect(this@MainActivity) {
-                    LobbyServerService.uiListener = { runOnUiThread { transfer.serverRevision++ } }
+                    LobbyServerService.uiListener = {
+                        runOnUiThread {
+                            transfer.serverRevision++
+                            discoveryStorage.refreshServerUrl()
+                        }
+                    }
                     val observer = LifecycleEventObserver { _, event ->
                         when (event) {
                             Lifecycle.Event.ON_START -> appActive = true
@@ -349,6 +357,7 @@ class MainActivity : ComponentActivity() {
                                 onRequestWifiDirectPermission = { perm -> wifiDirectPermissionLauncher.launch(perm) },
                                 onLaunchSharedSafPicker = { sharedPicker.launch(discoveryStorage.shareUri) },
                                 onLaunchWebdavSafPicker = { webdavFolderPicker.launch(discoveryStorage.webdavUri ?: discoveryStorage.shareUri) },
+                                onLaunchWebdavCertPicker = { webdavCertPicker.launch(arrayOf("*/*")) },
                                 onLaunchWebsitePicker = { websitePicker.launch(discoveryStorage.siteUri) },
                                 onLaunchBenchmarkFilePicker = { benchmarkFilePicker.launch(arrayOf("*/*")) },
                                 onLaunchCustomLogoPicker = { customLogoPicker.launch(arrayOf("image/*")) },

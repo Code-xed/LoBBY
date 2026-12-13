@@ -2,6 +2,10 @@ package app.localbridge.ui
 
 import android.content.Context
 import android.os.Build
+import android.webkit.HttpAuthHandler
+import android.webkit.SslErrorHandler
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -306,7 +310,7 @@ internal fun MainOverlays(
 
     if (webviewDialog) {
         val targetUrl = if (discoveryStorage.running) {
-            "http://127.0.0.1:8765/"
+            discoveryStorage.webdavPreviewUrl()
         } else {
             "file:///android_asset/webdav/${discoveryStorage.selectedWebdavInterface}/index.html"
         }
@@ -344,7 +348,34 @@ internal fun MainOverlays(
                                     @Suppress("DEPRECATION")
                                     settings.allowUniversalAccessFromFileURLs = true
                                 }
-                                webViewClient = android.webkit.WebViewClient()
+                                webViewClient = object : WebViewClient() {
+                                    override fun onReceivedHttpAuthRequest(
+                                        view: WebView?,
+                                        handler: HttpAuthHandler?,
+                                        host: String?,
+                                        realm: String?
+                                    ) {
+                                        val security = discoveryStorage.webdavSecurity
+                                        if (security.requireAuth && security.username.isNotBlank()) {
+                                            handler?.proceed(security.username, security.password)
+                                        } else {
+                                            handler?.cancel()
+                                        }
+                                    }
+
+                                    override fun onReceivedSslError(
+                                        view: WebView?,
+                                        handler: SslErrorHandler?,
+                                        error: android.net.http.SslError?
+                                    ) {
+                                        val url = error?.url.orEmpty()
+                                        if (url.startsWith("https://127.0.0.1:") || url.startsWith("https://localhost:")) {
+                                            handler?.proceed()
+                                        } else {
+                                            handler?.cancel()
+                                        }
+                                    }
+                                }
                                 loadUrl(targetUrl)
                             }
                         },

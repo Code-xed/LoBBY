@@ -4,6 +4,7 @@ import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyWire
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -31,7 +32,7 @@ class TransferServer(
     private val downloadDir: File,
     private val deviceName: String,
     private val historyStore: HistoryStore,
-    private val port: Int = 8765,
+    private val port: Int = LobbyPorts.DEFAULT,
     private val autoAcceptTrusted: Boolean = false,
     private val autoAcceptAll: Boolean = false,
     private val autoAcceptPairs: Boolean = false
@@ -93,8 +94,8 @@ class TransferServer(
     fun start(preferredPort: Int = port): Int {
         stop()
         var lastError: Exception? = null
-        val first = preferredPort.coerceIn(0, 65535)
-        for (candidate in first..minOf(65535, first + 9)) {
+        val candidates = if (preferredPort == 0) listOf(0) else LobbyPorts.withEphemeral(preferredPort)
+        for (candidate in candidates) {
             try {
                 val server = HttpServer.create(InetSocketAddress("0.0.0.0", candidate), 0)
                 server.executor = Executors.newFixedThreadPool(8) { runnable ->

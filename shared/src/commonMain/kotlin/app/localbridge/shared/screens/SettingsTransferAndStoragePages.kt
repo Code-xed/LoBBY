@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DiscoveredDevice
@@ -27,6 +28,7 @@ import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.WebdavInterfaceInfo
 import app.localbridge.shared.WifiCapabilityInfo
+import app.localbridge.shared.home.WebdavSecuritySettings
 import app.localbridge.shared.components.LobbyExpressiveShape
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
@@ -395,6 +397,12 @@ internal fun SettingsStoragePage(
     onSelectWebdavInterface: (String) -> Unit,
     onOpenWebviewPreview: () -> Unit,
     onToggleWebdav: (Boolean) -> Unit,
+    webdavSecurity: WebdavSecuritySettings = WebdavSecuritySettings(),
+    webdavHttpsActive: Boolean = false,
+    webdavHttpsPort: Int? = null,
+    onUpdateWebdavSecurity: (WebdavSecuritySettings) -> Unit = {},
+    onPickWebdavCertificate: () -> Unit = {},
+    onClearWebdavCertificate: () -> Unit = {},
     onChooseWebsiteFolder: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -519,10 +527,121 @@ internal fun SettingsStoragePage(
             LobbyGroupItem(index = 0, count = 1) {
                 SettingsToggle(
                     title = "WebDAV browser mode",
-                    subtitle = "Serve files over unencrypted local HTTP",
+                    subtitle = "Serve files to browsers and WebDAV clients on the local network",
                     checked = webdavEnabled,
                     onCheckedChange = onToggleWebdav
                 )
+            }
+        }
+
+        LobbySection(title = "WebDAV sign-in", accent = Color(0xFF7C8CFF)) {
+            val authRows = if (webdavSecurity.requireAuth) 2 else 1
+            LobbyGroupItem(index = 0, count = authRows) {
+                SettingsToggle(
+                    title = "Require sign-in",
+                    subtitle = "HTTP Basic auth for browsers and WebDAV clients",
+                    checked = webdavSecurity.requireAuth,
+                    enabled = !running,
+                    onCheckedChange = {
+                        onUpdateWebdavSecurity(webdavSecurity.copy(requireAuth = it))
+                    }
+                )
+            }
+            if (webdavSecurity.requireAuth) {
+                LobbyGroupItem(index = 1, count = authRows) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LobbyTextField(
+                            value = webdavSecurity.username,
+                            onValueChange = {
+                                onUpdateWebdavSecurity(webdavSecurity.copy(username = it))
+                            },
+                            enabled = !running,
+                            singleLine = true,
+                            label = { Text("Username") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        LobbyTextField(
+                            value = webdavSecurity.password,
+                            onValueChange = {
+                                onUpdateWebdavSecurity(webdavSecurity.copy(password = it))
+                            },
+                            enabled = !running,
+                            singleLine = true,
+                            label = { Text("Password") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (!webdavSecurity.authConfigured) {
+                            Text(
+                                "Enter both a username and a password before starting sharing.",
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        LobbySection(title = "WebDAV HTTPS", accent = Color(0xFF7C8CFF)) {
+            LobbyGroupItem(index = 0, count = 3) {
+                SettingsToggle(
+                    title = "Serve WebDAV over HTTPS",
+                    subtitle = "Uses your own PKCS#12 (.p12/.pfx) certificate",
+                    checked = webdavSecurity.httpsEnabled,
+                    enabled = !running && webdavSecurity.certificateLabel != null,
+                    onCheckedChange = {
+                        onUpdateWebdavSecurity(webdavSecurity.copy(httpsEnabled = it))
+                    }
+                )
+            }
+            LobbyGroupItem(index = 1, count = 3) {
+                SettingsRow(
+                    title = "Certificate",
+                    subtitle = webdavSecurity.certificateLabel ?: "No .p12 certificate selected",
+                    icon = PhosphorIcons.Bold.ShieldCheck,
+                    accent = Color(0xFF7C8CFF),
+                    trailing = if (webdavSecurity.certificateLabel != null) {
+                        {
+                            TextButton(enabled = !running, onClick = onClearWebdavCertificate) {
+                                Text("Remove")
+                            }
+                        }
+                    } else null,
+                    onClick = if (!running) onPickWebdavCertificate else null
+                )
+            }
+            LobbyGroupItem(index = 2, count = 3) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LobbyTextField(
+                        value = webdavSecurity.certificatePassword,
+                        onValueChange = {
+                            onUpdateWebdavSecurity(webdavSecurity.copy(certificatePassword = it))
+                        },
+                        enabled = !running && webdavSecurity.httpsEnabled,
+                        singleLine = true,
+                        label = { Text("Certificate password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (webdavSecurity.httpsEnabled) {
+                        Text(
+                            if (webdavHttpsActive) {
+                                "HTTPS listener active${webdavHttpsPort?.let { " on port $it" } ?: ""}."
+                            } else {
+                                "Not active yet. Restart sharing to apply. WebDAV stays off if the certificate cannot be read."
+                            },
+                            color = if (webdavHttpsActive) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Text(
+                        "Native LoBBY transfers always stay on the encrypted LAN protocol; these options only affect the browser/WebDAV endpoint.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp
+                    )
+                }
             }
         }
 

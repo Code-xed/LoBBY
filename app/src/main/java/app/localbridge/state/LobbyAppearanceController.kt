@@ -185,7 +185,7 @@ internal class LobbyAppearanceController(
         store.saveLocalProfile(updated)
         if (serverRunning) {
             LobbyServerService.activeDiscovery?.advertise(
-                8765,
+                LobbyServerService.activePort ?: app.localbridge.shared.core.LobbyPorts.DEFAULT,
                 "LoBBY-${updated.displayName}",
                 sharePath,
                 LobbyIdentity.get(context).deviceId

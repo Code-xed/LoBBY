@@ -4,12 +4,16 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import app.localbridge.server.NativeTransferHandler
+import app.localbridge.server.WebdavAuth
 import app.localbridge.server.WebdavRequestHandler
 import app.localbridge.server.textResponse
 import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyPorts
 import fi.iki.elonen.NanoHTTPD
+import fi.iki.elonen.NanoHTTPD.Method
 import org.json.JSONObject
 import java.io.File
+import javax.net.ssl.SSLContext
 
 /**
  * Local LAN server. Delegates WebDAV/browser file requests to [WebdavRequestHandler]
@@ -22,11 +26,15 @@ class LocalBridgeServer(
     sharePathInput: String,
     selectedFileRoot: File? = null,
     private val onTransferChanged: (() -> Unit)? = null,
-    port: Int = 8765,
+    port: Int = LobbyPorts.DEFAULT,
     private val recordHistory: Boolean = true,
     private val suppressNotifications: Boolean = false,
     private val webdavTreeUri: Uri? = null,
-    selectedWebdavFileRoot: File? = null
+    selectedWebdavFileRoot: File? = null,
+    private val webdavAuth: WebdavAuth? = null,
+    private val webdavBlockProvider: () -> String? = { null },
+    private val webdavOnly: Boolean = false,
+    tlsContext: SSLContext? = null
 ) : NanoHTTPD("0.0.0.0", port) {
 
     private val sharePath = app.localbridge.shared.normalizeSharePath(sharePathInput)
@@ -64,22 +72,50 @@ class LocalBridgeServer(
         extraActiveTransfers = { webdavHandler.activeUploads() }
     )
 
+    init {
+        if (tlsContext != null) makeSecure(tlsContext.serverSocketFactory, null)
+    }
+
     override fun serve(session: IHTTPSession): Response {
         return try {
             val rawPath = session.uri.substringBefore('?')
-            when {
+            val response = when {
+                webdavOnly -> serveWebdav(session, rawPath)
                 rawPath.startsWith("${LobbyApi.ROOT}/") -> transferHandler.handle(session, rawPath)
-                !LobbyServerService.webdavEnabled -> textResponse(
-                    Response.Status.FORBIDDEN,
-                    "WebDAV browser mode is disabled. Enable it on LoBBY Home or Settings."
-                )
-                else -> webdavHandler.handle(session, rawPath)
-            }.withCommonHeaders()
+                else -> serveWebdav(session, rawPath)
+            }
+            response.withCommonHeaders()
         } catch (e: IllegalArgumentException) {
             textResponse(Response.Status.BAD_REQUEST, e.message ?: "Bad request").withCommonHeaders()
         } catch (e: Exception) {
             textResponse(Response.Status.INTERNAL_ERROR, e.message ?: "Server error").withCommonHeaders()
         }
+    }
+
+    private fun serveWebdav(session: IHTTPSession, rawPath: String): Response {
+        if (!LobbyServerService.webdavEnabled) {
+            return textResponse(
+                Response.Status.FORBIDDEN,
+                "WebDAV browser mode is disabled. Enable it on LoBBY Home or Settings."
+            )
+        }
+        val blocked = webdavBlockProvider()
+        if (blocked != null) {
+            return textResponse(Response.Status.SERVICE_UNAVAILABLE, blocked)
+        }
+        if (webdavAuth != null &&
+            session.method != Method.OPTIONS &&
+            !webdavAuth.allows(session.headers["authorization"])
+        ) {
+            return NanoHTTPD.newFixedLengthResponse(
+                Response.Status.UNAUTHORIZED,
+                "text/plain",
+                "Sign in to use the LoBBY browser endpoint."
+            ).apply {
+                addHeader("WWW-Authenticate", "Basic realm=\"LoBBY WebDAV\", charset=\"UTF-8\"")
+            }
+        }
+        return webdavHandler.handle(session, rawPath)
     }
 
     private fun Response.withCommonHeaders(): Response = apply {

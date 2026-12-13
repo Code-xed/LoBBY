@@ -8,7 +8,11 @@ import android.os.Build
 import android.os.Environment
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import app.localbridge.server.WebdavAuth
+import app.localbridge.server.WebdavTls
+import app.localbridge.shared.core.LobbyPorts
 import java.io.File
+import javax.net.ssl.SSLContext
 
 /** Keeps the local-network receiving endpoint and mDNS advertisement alive while the UI is backgrounded. */
 class LobbyServerService : Service() {
@@ -17,12 +21,26 @@ class LobbyServerService : Service() {
             private set
         @Volatile var activeDiscovery: LobbyDiscovery? = null
             private set
+
+        /** Port the native receiver actually bound. Discovery and URLs must use this. */
+        @Volatile var activePort: Int? = null
+            private set
+
+        /** Port serving the browser/WebDAV UI: the TLS listener when active, otherwise [activePort]. */
+        @Volatile var activeWebdavPort: Int? = null
+            private set
+
+        /** True when the optional HTTPS WebDAV listener is running. */
+        @Volatile var webdavTlsActive: Boolean = false
+            private set
+
         @Volatile var uiListener: (() -> Unit)? = null
         @Volatile var webdavEnabled: Boolean = false
         private const val NOTIFICATION_ID = 4105
     }
 
     private var discovery: LobbyDiscovery? = null
+    private var secureWebdavServer: LocalBridgeServer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -74,30 +92,100 @@ class LobbyServerService : Service() {
         } else null
         val websiteUri = prefs.getString("website_uri", null)?.let(Uri::parse)
         val sharePath = prefs.getString("share_path", "/files") ?: "/files"
-        val server = LocalBridgeServer(
-            this,
-            sharedUri,
-            websiteUri,
-            sharePath,
-            fileRoot,
+
+        val securityPrefs = getSharedPreferences("lobby_security", MODE_PRIVATE)
+        val authRequested = securityPrefs.getBoolean("webdav_auth_enabled", false)
+        val authUser = securityPrefs.getString("webdav_auth_user", "").orEmpty().trim()
+        val authPassword = securityPrefs.getString("webdav_auth_password", "").orEmpty()
+        var webdavBlockedReason: String? = null
+        if (authRequested && (authUser.isEmpty() || authPassword.isEmpty())) {
+            webdavBlockedReason =
+                "WebDAV sign-in is enabled without credentials. Add a username and password in Settings."
+            android.util.Log.e("LoBBY", "WebDAV sign-in is enabled without credentials; WebDAV stays locked")
+        }        val webdavAuth = if (authRequested && authUser.isNotEmpty() && authPassword.isNotEmpty()) {
+            WebdavAuth(authUser, authPassword)
+        } else null
+
+        val httpsRequested = webdavEnabled && securityPrefs.getBoolean("webdav_https_enabled", false)
+        val tlsContext = if (httpsRequested) {
+            val uri = securityPrefs.getString("webdav_tls_uri", null)
+            val password = securityPrefs.getString("webdav_tls_password", "").orEmpty()
+            if (uri.isNullOrBlank()) null else runCatching { WebdavTls.load(this, uri, password) }
+                .onFailure { android.util.Log.e("LoBBY", "WebDAV certificate could not be loaded", it) }
+                .getOrNull()
+        } else null
+        if (httpsRequested && tlsContext == null) {
+            webdavBlockedReason =
+                "WebDAV HTTPS was requested but the certificate could not be read. Update it in Settings."
+            android.util.Log.e("LoBBY", "WebDAV HTTPS was requested without a usable certificate; WebDAV stays locked")
+        }
+
+        fun buildServer(port: Int, webdavOnly: Boolean, tls: SSLContext?): LocalBridgeServer = LocalBridgeServer(
+            context = this@LobbyServerService,
+            sharedTreeUri = sharedUri,
+            websiteTreeUri = websiteUri,
+            sharePathInput = sharePath,
+            selectedFileRoot = fileRoot,
             onTransferChanged = { uiListener?.invoke() },
+            port = port,
             webdavTreeUri = webdavUri,
-            selectedWebdavFileRoot = webdavFileRoot
+            selectedWebdavFileRoot = webdavFileRoot,
+            webdavAuth = webdavAuth,
+            webdavBlockProvider = { webdavBlockedReason },
+            webdavOnly = webdavOnly,
+            tlsContext = tls
         )
-        server.start()
+
+        fun startAdaptive(webdavOnly: Boolean, tls: SSLContext?): LocalBridgeServer {
+            var lastError: Exception? = null
+            for (candidate in LobbyPorts.withEphemeral(LobbyPorts.DEFAULT)) {
+                val server = buildServer(candidate, webdavOnly, tls)
+                try {
+                    server.start()
+                    return server
+                } catch (error: Exception) {
+                    lastError = error
+                    runCatching { server.stop() }
+                }
+            }
+            throw lastError ?: IllegalStateException("No free LoBBY server port")
+        }
+
+        val server = startAdaptive(webdavOnly = false, tls = null)
         activeServer = server
+        activePort = server.listeningPort
         val profileName = prefs.getString("profile_display_name", null)?.takeIf { it.isNotBlank() }
             ?: (Build.MODEL ?: "LoBBY Device")
         val advertiser = LobbyDiscovery(this)
-        advertiser.advertise(8765, "LoBBY-$profileName", sharePath, LobbyIdentity.get(this).deviceId)
+        advertiser.advertise(server.listeningPort, "LoBBY-$profileName", sharePath, LobbyIdentity.get(this).deviceId)
         discovery = advertiser
         activeDiscovery = advertiser
+
+        val secure = if (tlsContext != null) {
+            runCatching { startAdaptive(webdavOnly = true, tls = tlsContext) }
+                .onFailure {
+                    android.util.Log.e("LoBBY", "WebDAV HTTPS listener could not start", it)
+                }
+                .getOrNull()
+        } else null
+        if (tlsContext != null && secure == null) {
+            webdavBlockedReason =
+                "WebDAV HTTPS could not start. Check the certificate and restart sharing."
+        }
+        secureWebdavServer = secure
+        webdavTlsActive = secure != null
+        activeWebdavPort = secure?.listeningPort ?: server.listeningPort
         uiListener?.invoke()
     }
 
     override fun onDestroy() {
         activeServer?.stop()
         activeServer = null
+        secureWebdavServer?.stop()
+        secureWebdavServer = null
+        activePort = null
+        activeWebdavPort = null
+        webdavTlsActive = false
         discovery?.stop()
         discovery = null
         activeDiscovery = null

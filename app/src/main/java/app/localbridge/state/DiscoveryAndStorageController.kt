@@ -32,6 +32,8 @@ import app.localbridge.WifiCapabilityProbe
 import app.localbridge.WifiDirectManager
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.DiscoveryTransportMode
+import app.localbridge.shared.home.WebdavSecuritySettings
+import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.screens.FileSelectorBreadcrumb
 import app.localbridge.shared.screens.FileSelectorNode
 import app.localbridge.shared.screens.FileSortBy
@@ -57,6 +59,7 @@ internal class DiscoveryAndStorageController(
     var url by mutableStateOf<String?>(null)
     var status by mutableStateOf("Ready when you are")
     var nearbyDevices by mutableStateOf<List<DiscoveredDevice>>(emptyList())
+    private var urlHost: String? = null
 
     var shareUri by mutableStateOf(store.savedUri("shared_uri"))
     var siteUri by mutableStateOf(store.savedUri("website_uri"))
@@ -76,6 +79,11 @@ internal class DiscoveryAndStorageController(
     var folderDialogTarget by mutableStateOf("receiving")
     var webdavUri by mutableStateOf(store.savedUri("webdav_uri"))
     var webdavFileRoot by mutableStateOf(store.savedFile("webdav_file_root"))
+    var webdavSecurity by mutableStateOf(loadWebdavSecurity())
+    var webdavTlsActive by mutableStateOf(LobbyServerService.webdavTlsActive)
+        private set
+    var webdavPort by mutableStateOf<Int?>(LobbyServerService.activeWebdavPort)
+        private set
     var browserFolder by mutableStateOf(store.loadBrowserFolder())
 
     val webdavInterfaces = WebdavInterfaces.loadInterfaces(context)
@@ -134,6 +142,89 @@ internal class DiscoveryAndStorageController(
         ConfigBackupStore.saveSnapshot(context)
     }
 
+    private fun loadWebdavSecurity(): WebdavSecuritySettings {
+        val prefs = store.securityPrefs
+        val certificateLabel = prefs.getString("webdav_tls_label", null)
+        return WebdavSecuritySettings(
+            requireAuth = prefs.getBoolean("webdav_auth_enabled", false),
+            username = prefs.getString("webdav_auth_user", "").orEmpty(),
+            password = prefs.getString("webdav_auth_password", "").orEmpty(),
+            httpsEnabled = prefs.getBoolean("webdav_https_enabled", false) && certificateLabel != null,
+            certificateLabel = certificateLabel,
+            certificatePassword = prefs.getString("webdav_tls_password", "").orEmpty()
+        )
+    }
+
+    fun updateWebdavSecurity(settings: WebdavSecuritySettings) {
+        val normalized = settings.copy(
+            username = settings.username.trim(),
+            httpsEnabled = settings.httpsEnabled && settings.certificateLabel != null
+        )
+        webdavSecurity = normalized
+        store.securityPrefs.edit()
+            .putBoolean("webdav_auth_enabled", normalized.requireAuth)
+            .putString("webdav_auth_user", normalized.username)
+            .putString("webdav_auth_password", normalized.password)
+            .putBoolean("webdav_https_enabled", normalized.httpsEnabled && normalized.certificateLabel != null)
+            .putString("webdav_tls_password", normalized.certificatePassword)
+            .apply()
+        if (normalized.requireAuth && !normalized.authConfigured) {
+            status = "WebDAV sign-in needs both a username and a password"
+        }
+    }
+
+    fun updateWebdavCertificate(uri: Uri) {
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val label = DocumentFile.fromSingleUri(context, uri)?.name
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "certificate.p12"
+        store.securityPrefs.edit()
+            .putString("webdav_tls_uri", uri.toString())
+            .putString("webdav_tls_label", label)
+            .apply()
+        webdavSecurity = webdavSecurity.copy(certificateLabel = label)
+        status = "WebDAV certificate saved: $label"
+    }
+
+    fun clearWebdavCertificate() {
+        store.securityPrefs.edit()
+            .remove("webdav_tls_uri")
+            .remove("webdav_tls_label")
+            .apply()
+        webdavSecurity = webdavSecurity.copy(httpsEnabled = false, certificateLabel = null)
+        store.securityPrefs.edit().putBoolean("webdav_https_enabled", false).apply()
+        status = "WebDAV certificate removed"
+    }
+
+    /**
+     * Recomputes the browser/WebDAV link from the receiver's real bound port.
+     * Called whenever the service reports a state change and when the activity resumes.
+     */
+    fun refreshServerUrl() {
+        running = server != null
+        webdavTlsActive = LobbyServerService.webdavTlsActive
+        webdavPort = LobbyServerService.activeWebdavPort ?: LobbyServerService.activePort
+        if (!running) {
+            url = null
+            return
+        }
+        val host = urlHost ?: AndroidPlatformHelpers.lanIp()
+        val port = LobbyServerService.activeWebdavPort
+            ?: LobbyServerService.activePort
+            ?: LobbyPorts.DEFAULT
+        url = host?.let { LobbyPorts.webdavUrl(it, port, LobbyServerService.webdavTlsActive) }
+    }
+
+    /** In-app WebView target, using the HTTPS listener when it is active. */
+    fun webdavPreviewUrl(): String {
+        val port = LobbyServerService.activeWebdavPort
+            ?: LobbyServerService.activePort
+            ?: LobbyPorts.DEFAULT
+        return LobbyPorts.webdavUrl("127.0.0.1", port, LobbyServerService.webdavTlsActive) + "/"
+    }
+
     fun toggleServer() {
         if (!running) {
             try {
@@ -149,7 +240,10 @@ internal class DiscoveryAndStorageController(
                     .apply()
                 val serviceIntent = Intent(context, LobbyServerService::class.java)
                 ContextCompat.startForegroundService(context, serviceIntent)
-                url = AndroidPlatformHelpers.lanIp()?.let { "http://$it:8765" }
+                urlHost = AndroidPlatformHelpers.lanIp()
+                url = urlHost?.let {
+                    LobbyPorts.webdavUrl(it, LobbyPorts.DEFAULT, LobbyServerService.webdavTlsActive)
+                }
                 running = true
                 status = "Starting LoBBY receiving service…"
             } catch (e: Exception) {
@@ -158,6 +252,7 @@ internal class DiscoveryAndStorageController(
         } else {
             context.stopService(Intent(context, LobbyServerService::class.java))
             running = false
+            urlHost = null
             url = null
             status = "Server stopped"
         }
@@ -192,7 +287,12 @@ internal class DiscoveryAndStorageController(
             }
         }
         running = server != null
-        if (running) url = AndroidPlatformHelpers.lanIp()?.let { "http://$it:8765" }
+        if (running) {
+            urlHost = urlHost ?: AndroidPlatformHelpers.lanIp()
+            refreshServerUrl()
+        } else {
+            url = null
+        }
     }
 
     fun startDiscovery(
@@ -206,7 +306,10 @@ internal class DiscoveryAndStorageController(
                 onPeers = { peers -> runOnUi { nearbyDevices = peers } },
                 onConnected = { peer -> runOnUi { onWifiDirectConnected(peer) } },
                 onHostReady = { goIp, _, _ ->
-                    runOnUi { if (running) url = "http://$goIp:8765" }
+                    runOnUi {
+                        urlHost = goIp
+                        refreshServerUrl()
+                    }
                 },
                 onStatus = { msg -> runOnUi { status = msg } }
             )

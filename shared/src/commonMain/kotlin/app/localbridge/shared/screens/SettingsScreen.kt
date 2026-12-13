@@ -62,6 +62,7 @@ import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.home.CircuitFlashSettings
+import app.localbridge.shared.home.WebdavSecuritySettings
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Broadcast
@@ -175,6 +176,12 @@ fun SettingsScreen(
     onSelectTransportMode: (DiscoveryTransportMode) -> Unit = {},
     webdavEnabled: Boolean = false,
     onToggleWebdav: (Boolean) -> Unit = {},
+    webdavSecurity: WebdavSecuritySettings = WebdavSecuritySettings(),
+    webdavHttpsActive: Boolean = false,
+    webdavHttpsPort: Int? = null,
+    onUpdateWebdavSecurity: (WebdavSecuritySettings) -> Unit = {},
+    onPickWebdavCertificate: () -> Unit = {},
+    onClearWebdavCertificate: () -> Unit = {},
     themePack: LobbyThemePack = LobbyThemePack.OBSIDIAN,
     onSelectThemePack: (LobbyThemePack) -> Unit = {},
     availableThemes: List<LobbyThemeDefinition> = LobbyThemeRegistry.builtInThemes,
@@ -339,6 +346,9 @@ fun SettingsScreen(
             webdavInterfaces = webdavInterfaces,
             selectedWebdavInterface = selectedWebdavInterface,
             webdavEnabled = webdavEnabled,
+            webdavSecurity = webdavSecurity,
+            webdavHttpsActive = webdavHttpsActive,
+            webdavHttpsPort = webdavHttpsPort,
             sitePathDisplay = sitePathDisplay,
             storageSpaceInfo = storageSpaceInfo,
             onToggleAllFilesMode = onToggleAllFilesMode,
@@ -351,6 +361,9 @@ fun SettingsScreen(
             onSelectWebdavInterface = onSelectWebdavInterface,
             onOpenWebviewPreview = onOpenWebviewPreview,
             onToggleWebdav = onToggleWebdav,
+            onUpdateWebdavSecurity = onUpdateWebdavSecurity,
+            onPickWebdavCertificate = onPickWebdavCertificate,
+            onClearWebdavCertificate = onClearWebdavCertificate,
             onChooseWebsiteFolder = onChooseWebsiteFolder,
             onBack = { onSelectCategory(null) }
         )

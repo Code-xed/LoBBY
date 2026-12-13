@@ -2,6 +2,7 @@ package app.localbridge.desktop.core
 
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.core.LobbyPorts
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -46,7 +47,7 @@ data class DesktopSettings(
     val downloadDir: String = AppPaths.defaultDownloadDir.absolutePath,
     val autoAcceptTrusted: Boolean = false,
     val autoAcceptAll: Boolean = false,
-    val port: Int = 8765
+    val port: Int = LobbyPorts.DEFAULT
 )
 
 class SettingsStore(private val dataDir: File) {
@@ -63,7 +64,7 @@ class SettingsStore(private val dataDir: File) {
                     .ifBlank { AppPaths.defaultDownloadDir.absolutePath },
                 autoAcceptTrusted = json.optBoolean("autoAcceptTrusted", false),
                 autoAcceptAll = json.optBoolean("autoAcceptAll", false),
-                port = json.optInt("port", 8765).coerceIn(1024, 65535)
+                port = json.optInt("port", LobbyPorts.DEFAULT).coerceIn(1024, 65535)
             )
         }.getOrDefault(DesktopSettings())
     }

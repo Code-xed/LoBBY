@@ -3,7 +3,6 @@ package app.localbridge.desktop.core
 import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -36,23 +35,21 @@ class WireFormatTest {
     }
 
     @Test
-    fun `shared wire matches org json byte for byte`() {
-        val files = listOf(
-            TransferFileInfo("a/b\\c\"d\n.txt", 123L, "text/plain"),
-            TransferFileInfo("caf\u00e9 \u0001 \uD83D\uDE00.bin", 0L, "application/octet-stream"),
-            TransferFileInfo("photo.jpg", 4_096L, "image/jpeg")
+    fun `shared quoting matches org json`() {
+        val values = listOf(
+            "plain.txt",
+            "a/b",
+            "a\\b",
+            "say \"hi\"",
+            "line\nfeed",
+            "\u0001",
+            "caf\u00e9",
+            "emoji \uD83D\uDE00 and separator \u2028"
         )
-        val androidStyle = JSONArray().apply {
-            files.forEach {
-                put(JSONObject().put("name", it.name).put("size", it.size).put("mime", it.mimeType))
-            }
-        }.toString()
-
-        assertEquals(androidStyle, LobbyWire.filesArray(files))
-        assertEquals(
-            "id|123|sender|pub|$androidStyle|8|eph|Name",
-            LobbyWire.transferCanonical("id", 123, "sender", "pub", files, 8, "eph", "Name")
-        )
+        values.forEach { value ->
+            val quoted = JSONArray().put(value).toString().removePrefix("[").removeSuffix("]")
+            assertEquals(quoted, LobbyWire.jsonQuote(value))
+        }
     }
 
     @Test

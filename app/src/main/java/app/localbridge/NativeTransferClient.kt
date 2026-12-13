@@ -121,8 +121,8 @@ internal class NativeTransferClient(context: Context) {
             var transferId: String? = null
             var localSenderId: String? = null
             var transferSessionKey: SecretKeySpec? = null
+            val device = resolvePeer(peer)
             try {
-                val device = resolvePeer(peer)
                 val tuning = tuningInput.normalized()
                 val localIdentity = LobbyIdentity.get(context)
                 localSenderId = localIdentity.deviceId
@@ -849,6 +849,15 @@ internal class NativeTransferClient(context: Context) {
             readTimeout = 5_000
             setRequestProperty("X-LoBBY-Benchmark", "${identity.deviceId}:$timestamp:$nonce:$signature")
         }
+        try {
+            val code = connection.responseCode
+            if (code in 200..299) connection.inputStream.close() else connection.errorStream?.close()
+        } catch (_: Exception) {
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     /**
      * Wi-Fi Direct peers only know the preferred port because the platform
      * does not carry LoBBY's mDNS metadata. If that port is not a LoBBY

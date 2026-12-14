@@ -339,12 +339,15 @@ internal fun SendLiveTransferCard(
     onStartTransfer: (DiscoveredDevice) -> Unit,
     onPauseTransfer: () -> Unit,
     onResumeTransfer: () -> Unit,
-    onCancelTransfer: () -> Unit
+    onCancelTransfer: () -> Unit,
+    onDismissTransfer: () -> Unit
 ) {
     val feedback = LocalFeedback.current
     val dropletController = LocalDropletController.current
     val animationMode = LocalAnimationMode.current
     val phase = progress.resolvedPhase()
+    val isComplete = phase == SendPhase.COMPLETED
+    val isTerminalFailure = phase == SendPhase.FAILED || phase == SendPhase.DECLINED || phase == SendPhase.CANCELLED
     val fraction = if (progress.error != null) {
         if (progress.totalBytes > 0L) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
     } else if (progress.finished) 1f else if (progress.totalBytes > 0L) (progress.transferredBytes.toFloat() / progress.totalBytes).coerceIn(0f, 1f) else 0f
@@ -357,8 +360,15 @@ internal fun SendLiveTransferCard(
         SendPhase.DECLINED, SendPhase.FAILED, SendPhase.CANCELLED -> AvatarState.Error
     }
 
-    LobbySection(title = "Live transfer", accent = MaterialTheme.colorScheme.primary) {
-        LobbyGroupItem(index = 0, count = if (progress.fileBytes.isEmpty()) 1 else 2) {
+    LobbySection(
+        title = when {
+            isComplete -> "Transfer complete"
+            isTerminalFailure -> "Transfer stopped"
+            else -> "Live transfer"
+        },
+        accent = MaterialTheme.colorScheme.primary
+    ) {
+        LobbyGroupItem(index = 0, count = if (progress.fileBytes.isEmpty() || isComplete) 1 else 2) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     selectedDevice?.let { peer ->
@@ -367,6 +377,8 @@ internal fun SendLiveTransferCard(
                             trusted = isTrustedDevice(peer),
                             platform = peer.platform,
                             size = 56.dp,
+                            avatarId = peer.avatarId,
+                            avatarColorId = peer.avatarColorId,
                             state = headerAvatarState,
                             ringColorOverride = transferAccentColor
                         )
@@ -379,64 +391,120 @@ internal fun SendLiveTransferCard(
                             fontSize = 12.sp
                         )
                     }
-                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)) {
-                        Text(
-                            "${(fraction * 100).toInt()}%",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontFamily = JetBrainsMonoFamily(),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
+                    if (!isTerminalFailure) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)) {
+                            Text(
+                                if (isComplete) "Delivered" else "${(fraction * 100).toInt()}%",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontFamily = JetBrainsMonoFamily(),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            formatSpeed(progress.speedBytesPerSecond),
-                            color = MaterialTheme.colorScheme.primary,
-                            fontFamily = JetBrainsMonoFamily(),
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 22.sp
-                        )
-                        Text(
-                            "${formatFileSize(progress.transferredBytes)} / ${formatFileSize(progress.totalBytes)}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontFamily = JetBrainsMonoFamily(),
-                            fontSize = 12.sp
-                        )
+                if (isComplete) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "All files delivered",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp
+                            )
+                            Text(
+                                "${progress.fileCount.coerceAtLeast(progress.completedFiles)} file(s) · ${formatFileSize(progress.totalBytes)}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontFamily = JetBrainsMonoFamily(),
+                                fontSize = 12.sp
+                            )
+                        }
+                        Text("Complete", color = MaterialTheme.colorScheme.primary, fontFamily = JetBrainsMonoFamily(), fontSize = 12.sp)
                     }
-                    val etaSeconds = progress.etaSeconds
-                    val progressError = progress.error
-                    val etaLabel = when {
-                        progressError != null -> phase.label
-                        progress.finished -> "Complete"
-                        etaSeconds != null -> "${formatDuration(etaSeconds)} left"
-                        progress.transferredBytes <= 0L -> "Starting…"
-                        else -> "Estimating…"
+                } else if (isTerminalFailure) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "${formatFileSize(progress.transferredBytes)} of ${formatFileSize(progress.totalBytes)} sent",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontFamily = JetBrainsMonoFamily(),
+                                fontSize = 13.sp
+                            )
+                        }
+                        Text(phase.label, color = MaterialTheme.colorScheme.error, fontFamily = JetBrainsMonoFamily(), fontSize = 12.sp)
                     }
-                    Text(etaLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 12.sp)
+                } else {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                formatSpeed(progress.speedBytesPerSecond),
+                                color = MaterialTheme.colorScheme.primary,
+                                fontFamily = JetBrainsMonoFamily(),
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 22.sp
+                            )
+                            Text(
+                                "${formatFileSize(progress.transferredBytes)} / ${formatFileSize(progress.totalBytes)}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontFamily = JetBrainsMonoFamily(),
+                                fontSize = 12.sp
+                            )
+                        }
+                        val etaSeconds = progress.etaSeconds
+                        val etaLabel = when {
+                            progress.finished -> "Complete"
+                            etaSeconds != null -> "${formatDuration(etaSeconds)} left"
+                            progress.transferredBytes <= 0L -> "Starting…"
+                            else -> "Estimating…"
+                        }
+                        Text(etaLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 12.sp)
+                    }
                 }
                 ExpressiveProgressBar(progress = fraction, style = progressBarStyle, colorOverride = transferAccentColor)
                 val transferError = progress.error
                 if (transferError != null) {
                     Text(transferError, color = MaterialTheme.colorScheme.error, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     val retryTarget = selectedDevice
-                    if (!sending && retryTarget != null && selectedFiles.isNotEmpty() && (phase == SendPhase.FAILED || phase == SendPhase.DECLINED)) {
+                    val canRetry = !sending && retryTarget != null && selectedFiles.isNotEmpty() &&
+                        (phase == SendPhase.FAILED || phase == SendPhase.DECLINED)
+                    if (canRetry && retryTarget != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            LobbyOutlinedButton(
+                                onClick = {
+                                    feedback.selection()
+                                    dropletController?.launch(
+                                        sourceKey = "sendButton",
+                                        targetKey = "device:${retryTarget.baseUrl}",
+                                        seedKey = retryTarget.deviceId ?: retryTarget.name,
+                                        mode = animationMode
+                                    )
+                                    onStartTransfer(retryTarget)
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Retry transfer") }
+                            LobbyPrimaryButton(
+                                text = "Dismiss",
+                                onClick = onDismissTransfer,
+                                compact = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
                         LobbyOutlinedButton(
-                            onClick = {
-                                feedback.selection()
-                                dropletController?.launch(
-                                    sourceKey = "sendButton",
-                                    targetKey = "device:${retryTarget.baseUrl}",
-                                    seedKey = retryTarget.deviceId ?: retryTarget.name,
-                                    mode = animationMode
-                                )
-                                onStartTransfer(retryTarget)
-                            },
+                            onClick = onDismissTransfer,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Retry transfer") }
+                        ) { Text("Dismiss") }
                     }
+                } else if (isComplete) {
+                    LobbyPrimaryButton(
+                        text = "Done",
+                        onClick = onDismissTransfer,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 } else if (progress.currentFile.isNotBlank() && !progress.finished) {
                     Text(
                         if (transferPaused) "Transfer paused · ${progress.currentFile}" else "Current file: ${progress.currentFile}",
@@ -474,7 +542,7 @@ internal fun SendLiveTransferCard(
                 }
             }
         }
-        if (progress.fileBytes.isNotEmpty()) {
+        if (progress.fileBytes.isNotEmpty() && !isComplete) {
             LobbyGroupItem(index = 1, count = 2) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionLabel("PER-FILE PROGRESS")
@@ -573,6 +641,8 @@ internal fun SendTargetAndActionsSection(
                                     trusted = isTrusted,
                                     platform = device.platform,
                                     size = 46.dp,
+                                    avatarId = device.avatarId,
+                                    avatarColorId = device.avatarColorId,
                                     state = if (isSelected) AvatarState.Selected else AvatarState.Idle,
                                     modifier = Modifier.lobbyAnchor("device:${device.baseUrl}")
                                 )

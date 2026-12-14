@@ -8,11 +8,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.os.Build
+import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
@@ -25,7 +27,9 @@ object LobbyNotifications {
         val id: String,
         val name: String,
         val mimeType: String,
-        val sizeBytes: Long = -1L
+        val sizeBytes: Long = -1L,
+        /** Sender-provided base64 JPEG for showing the image before it arrives. */
+        val preview: String? = null
     )
 
     fun createChannel(context: Context) {
@@ -78,8 +82,10 @@ object LobbyNotifications {
         )
 
         val previewBitmap = overridePreviewBitmap ?: previewCandidates.firstNotNullOfOrNull { candidate ->
-            if (candidate.id.isBlank()) null
-            else FileSelectorRepository.loadBitmap(context, candidate.id, candidate.name, candidate.mimeType, 512)
+            val loaded = if (candidate.id.isNotBlank()) {
+                FileSelectorRepository.loadBitmap(context, candidate.id, candidate.name, candidate.mimeType, 512)
+            } else null
+            loaded ?: decodeTransferPreview(candidate.preview)
         }
         val primaryCandidate = previewCandidates.firstOrNull()
         val fallbackBadge = if (previewBitmap == null && primaryCandidate != null) {
@@ -128,6 +134,16 @@ object LobbyNotifications {
         }
 
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(id, builder.build())
+    }
+
+    private fun decodeTransferPreview(encoded: String?): Bitmap? {
+        if (encoded.isNullOrBlank() || encoded.length > 400_000) return null
+        return try {
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            if (bytes.size > 300_000) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun renderFileManagerIconBitmap(mimeType: String, name: String): Bitmap {

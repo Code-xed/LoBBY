@@ -46,6 +46,9 @@ object LobbyWire {
             append("{\"name\":").append(jsonQuote(file.name))
             append(",\"size\":").append(file.size)
             append(",\"mime\":").append(jsonQuote(file.mimeType))
+            file.preview?.takeIf { it.isNotBlank() }?.let {
+                append(",\"preview\":").append(jsonQuote(it))
+            }
             append('}')
         }
         append(']')

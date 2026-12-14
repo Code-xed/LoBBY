@@ -11,7 +11,14 @@ fun MainViewController() = ComposeUIViewController {
 
 /** Blank iOS discovery scaffold (Bonjour/NSNetService integration pending). */
 class IosDiscoveryPort : LobbyDiscoveryPort {
-    override fun advertise(port: Int, deviceName: String, sharePath: String, deviceId: String?) = Unit
+    override fun advertise(
+        port: Int,
+        deviceName: String,
+        sharePath: String,
+        deviceId: String?,
+        avatarId: String,
+        avatarColorId: String
+    ) = Unit
     override fun startDiscovery(onChanged: (List<DiscoveredDevice>) -> Unit) {
         onChanged(emptyList())
     }

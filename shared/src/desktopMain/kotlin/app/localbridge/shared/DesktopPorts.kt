@@ -2,7 +2,14 @@ package app.localbridge.shared
 
 /** Blank Desktop discovery scaffold (mDNS/JmmDNS integration pending). */
 class DesktopDiscoveryPort : LobbyDiscoveryPort {
-    override fun advertise(port: Int, deviceName: String, sharePath: String, deviceId: String?) = Unit
+    override fun advertise(
+        port: Int,
+        deviceName: String,
+        sharePath: String,
+        deviceId: String?,
+        avatarId: String,
+        avatarColorId: String
+    ) = Unit
     override fun startDiscovery(onChanged: (List<DiscoveredDevice>) -> Unit) {
         onChanged(emptyList())
     }

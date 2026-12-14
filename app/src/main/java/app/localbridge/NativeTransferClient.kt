@@ -2,14 +2,18 @@ package app.localbridge
 
 import android.content.ContentResolver
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.util.Base64
+import app.localbridge.shared.LocalProfile
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -29,6 +33,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicLongArray
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.ceil
+import kotlin.math.max
 
 internal data class TransferPayload(val uri: Uri, val name: String, val mimeType: String, val size: Long)
 
@@ -63,22 +68,29 @@ internal class NativeTransferClient(context: Context) {
     private data class PreparedFile(val item: TransferPayload, val size: Long, val staged: File?)
     private data class Chunk(val fileIndex: Int, val chunkIndex: Int, val offset: Long, val length: Long)
 
+    private fun localProfile(): LocalProfile =
+        LobbyPreferencesStore(context).loadLocalProfile(android.os.Build.MODEL ?: "LoBBY Device")
+
     fun beginPairing(
         peer: app.localbridge.shared.DiscoveredDevice,
         onCode: (String, String, String) -> Unit,
-        onFinished: (Boolean, String) -> Unit
+        onFinished: (Boolean, String) -> Unit,
+        onPeerProfile: (app.localbridge.shared.DiscoveredDevice) -> Unit = {}
     ): TransferOperation {
         val cancelled = AtomicBoolean(false)
         val worker = Thread {
             try {
                 val device = resolvePeer(peer)
                 val local = LobbyIdentity.get(context)
+                val profile = localProfile()
                 val nonce = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "")
                 val payload = LobbyWire.pairingPayload(local.deviceId, nonce, local.publicKey)
                 val body = JSONObject()
                     .put("deviceId", local.deviceId)
                     .put("publicKey", local.publicKey)
-                    .put("name", "LoBBY-${android.os.Build.MODEL}")
+                    .put("name", "LoBBY-${profile.displayName}")
+                    .put("avatarId", profile.avatarId)
+                    .put("avatarColorId", profile.avatarColorId)
                     .put("nonce", nonce)
                     .put("signature", LobbyIdentity.sign(context, payload.toByteArray(Charsets.UTF_8)))
                 val start = requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body)
@@ -88,7 +100,19 @@ internal class NativeTransferClient(context: Context) {
                 if (LobbyIdentity.deviceId(remoteKey) != remoteId) throw IOException("Remote identity fingerprint is invalid")
                 val expectedCode = LobbyIdentity.pairingCode(local.publicKey, remoteKey, nonce)
                 if (start.getString("code") != expectedCode) throw IOException("Pairing verification code mismatch")
-                onCode(expectedCode, remote.optString("name", device.name), remoteId)
+                val remoteName = remote.optString("name", device.name).ifBlank { device.name }
+                val resolved = device.copy(
+                    deviceId = remoteId,
+                    name = remoteName,
+                    avatarId = app.localbridge.shared.ProfileAvatarPreset.fromId(
+                        remote.optString("avatarId", "")
+                    ).id,
+                    avatarColorId = app.localbridge.shared.ProfileAvatarColorPreset.fromId(
+                        remote.optString("avatarColorId", "")
+                    ).id
+                )
+                onPeerProfile(resolved)
+                onCode(expectedCode, remoteName, remoteId)
                 var status = "pending"
                 for (attempt in 0 until 180) {
                     if (cancelled.get()) throw InterruptedException("Pairing cancelled")
@@ -98,8 +122,18 @@ internal class NativeTransferClient(context: Context) {
                     Thread.sleep(1000)
                 }
                 if (status != "accepted") throw IOException(if (status == "declined") "Pairing was declined" else "Pairing timed out")
-                LobbyIdentity.trustPeer(context, LobbyIdentity.TrustedPeer(remoteId, remote.optString("name", device.name), remoteKey, System.currentTimeMillis()))
-                onFinished(true, "Paired with ${device.name.removePrefix("LoBBY-")}")
+                LobbyIdentity.trustPeer(
+                    context,
+                    LobbyIdentity.TrustedPeer(
+                        deviceId = remoteId,
+                        name = remoteName,
+                        publicKey = remoteKey,
+                        addedAt = System.currentTimeMillis(),
+                        avatarId = resolved.avatarId,
+                        avatarColorId = resolved.avatarColorId
+                    )
+                )
+                onFinished(true, "Paired with ${remoteName.removePrefix("LoBBY-")}")
             } catch (error: Exception) {
                 onFinished(false, error.message ?: "Pairing failed")
             }
@@ -137,20 +171,37 @@ internal class NativeTransferClient(context: Context) {
                 val prepared = files.map { item -> prepareFile(item).also { it.staged?.let(stagedFiles::add) } }
                 val totalBytes = prepared.sumOf { it.size }
                 transferId = UUID.randomUUID().toString().replace("-", "")
+                val previewIndex = prepared.indexOfFirst { it.item.mimeType.startsWith("image/") }
+                val previewData = if (previewIndex >= 0) encodeTransferPreview(prepared[previewIndex].item) else null
+                val wireFiles = prepared.mapIndexed { index, file ->
+                    TransferFileInfo(
+                        name = file.item.name,
+                        size = file.size,
+                        mimeType = file.item.mimeType,
+                        preview = if (index == previewIndex) previewData else null
+                    )
+                }
                 val filesJson = JSONArray().apply {
-                    prepared.forEach { put(JSONObject().put("name", it.item.name).put("size", it.size).put("mime", it.item.mimeType)) }
+                    wireFiles.forEach { file ->
+                        val json = JSONObject()
+                            .put("name", file.name)
+                            .put("size", file.size)
+                            .put("mime", file.mimeType)
+                        file.preview?.let { json.put("preview", it) }
+                        put(json)
+                    }
                 }
                 val timestamp = System.currentTimeMillis()
                 val chunkSize = tuning.chunkSizeMiB * 1024L * 1024L
                 val senderEphemeral = LobbyCrypto.createEphemeralKeyPair()
                 val senderEphemeralPublicKey = LobbyCrypto.encodePublicKey(senderEphemeral)
-                val senderName = "LoBBY-${android.os.Build.MODEL}"
+                val senderName = "LoBBY-${localProfile().displayName}"
                 val canonical = LobbyWire.transferCanonical(
                     transferId = transferId,
                     timestamp = timestamp,
                     senderId = localIdentity.deviceId,
                     senderPublicKey = localIdentity.publicKey,
-                    files = prepared.map { TransferFileInfo(it.item.name, it.size, it.item.mimeType) },
+                    files = wireFiles,
                     chunkSize = chunkSize,
                     senderEphemeralPublicKey = senderEphemeralPublicKey,
                     senderName = senderName
@@ -856,6 +907,41 @@ internal class NativeTransferClient(context: Context) {
         } finally {
             connection.disconnect()
         }
+    }
+
+    /**
+     * Senders attach a small JPEG preview for the first image in the request.
+     * Receivers can show it in the incoming-transfer notification before any
+     * bytes have arrived, while old peers simply ignore the extra JSON field.
+     */
+    private fun encodeTransferPreview(item: TransferPayload): String? {
+        val bitmap = FileSelectorRepository.loadBitmap(
+            context = context,
+            id = item.uri.toString(),
+            name = item.name,
+            mimeType = item.mimeType,
+            targetPx = 512
+        ) ?: return null
+        val longest = max(bitmap.width, bitmap.height)
+        val scaled = if (longest > 480) {
+            val ratio = 480f / longest
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                true
+            )
+        } else bitmap
+        var quality = 78
+        while (quality >= 52) {
+            val bytes = ByteArrayOutputStream().use { output ->
+                if (!scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)) return null
+                output.toByteArray()
+            }
+            if (bytes.size <= 220_000) return Base64.encodeToString(bytes, Base64.NO_WRAP)
+            quality -= 13
+        }
+        return null
     }
 
     /**

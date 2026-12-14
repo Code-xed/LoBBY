@@ -26,16 +26,27 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
     @Volatile private var onDevicesChanged: ((List<app.localbridge.shared.DiscoveredDevice>) -> Unit)? = null
 
     @Synchronized
-    override fun advertise(port: Int, deviceName: String, sharePath: String, deviceId: String?) {
+    override fun advertise(
+        port: Int,
+        deviceName: String,
+        sharePath: String,
+        deviceId: String?,
+        avatarId: String,
+        avatarColorId: String
+    ) {
         stopAdvertising()
         val isTablet = appContext.resources.configuration.smallestScreenWidthDp >= 600
+        val displayName = deviceName.removePrefix("LoBBY-").take(48)
         val service = NsdServiceInfo().apply {
-    serviceName = deviceName.take(50)
-    serviceType = SERVICE_TYPE
-    setPort(port)
+            serviceName = "LoBBY-$displayName"
+            serviceType = SERVICE_TYPE
+            setPort(port)
             setAttribute("path", sharePath)
+            setAttribute("name", displayName)
             setAttribute("plat", if (isTablet) "tablet" else "android")
             setAttribute("wcap", WifiCapabilityProbe.probeLocal(appContext).toTxt())
+            setAttribute("av", app.localbridge.shared.ProfileAvatarPreset.fromId(avatarId).id)
+            setAttribute("ac", app.localbridge.shared.ProfileAvatarColorPreset.fromId(avatarColorId).id)
             deviceId?.let { setAttribute("id", it.take(64)) }
         }
         val listener = object : NsdManager.RegistrationListener {
@@ -122,14 +133,29 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
         val advertisedWifi = app.localbridge.shared.WifiCapabilityInfo.fromTxt(
             info.attributes["wcap"]?.toString(Charsets.UTF_8)
         )
+        val advertisedName = info.attributes["name"]?.toString(Charsets.UTF_8)
+            ?.removePrefix("LoBBY-")
+            ?.trim()
+            ?.take(48)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { "LoBBY-$it" }
+            ?: info.serviceName
+        val advertisedAvatar = app.localbridge.shared.ProfileAvatarPreset.fromId(
+            info.attributes["av"]?.toString(Charsets.UTF_8)
+        ).id
+        val advertisedAvatarColor = app.localbridge.shared.ProfileAvatarColorPreset.fromId(
+            info.attributes["ac"]?.toString(Charsets.UTF_8)
+        ).id
         found[info.serviceName] = app.localbridge.shared.DiscoveredDevice(
-            name = info.serviceName,
+            name = advertisedName,
             host = host,
             port = info.port,
             sharePath = advertisedPath,
             deviceId = advertisedId,
             platform = advertisedPlatform,
-            wifiCapability = advertisedWifi
+            wifiCapability = advertisedWifi,
+            avatarId = advertisedAvatar,
+            avatarColorId = advertisedAvatarColor
         )
         publish()
     }

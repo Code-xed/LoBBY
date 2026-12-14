@@ -7,6 +7,22 @@ import kotlin.test.assertTrue
 
 class SharedContractsTest {
     @Test
+    fun transferFilesArrayCarriesOptionalPreviewPayload() {
+        val withPreview = app.localbridge.shared.core.LobbyWire.filesArray(
+            listOf(TransferFileInfo("photo.jpg", 10L, "image/jpeg", "abc+/="))
+        )
+        assertEquals(
+            "[{\"name\":\"photo.jpg\",\"size\":10,\"mime\":\"image\\/jpeg\",\"preview\":\"abc+\\/=\"}]",
+            withPreview
+        )
+
+        val withoutPreview = app.localbridge.shared.core.LobbyWire.filesArray(
+            listOf(TransferFileInfo("notes.txt", 4L, "text/plain"))
+        )
+        assertFalse(withoutPreview.contains("preview"))
+    }
+
+    @Test
     fun discoveredDeviceBuildsIpv4AndIpv6BaseUrls() {
         val ipv4 = DiscoveredDevice(name = "Pixel", host = "192.168.1.42", port = 8080)
         assertEquals("http://192.168.1.42:8080", ipv4.baseUrl)

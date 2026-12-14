@@ -188,7 +188,9 @@ internal class LobbyAppearanceController(
                 LobbyServerService.activePort ?: app.localbridge.shared.core.LobbyPorts.DEFAULT,
                 "LoBBY-${updated.displayName}",
                 sharePath,
-                LobbyIdentity.get(context).deviceId
+                LobbyIdentity.get(context).deviceId,
+                updated.avatarId,
+                updated.avatarColorId
             )
         }
         return "Profile saved: ${updated.displayName}"

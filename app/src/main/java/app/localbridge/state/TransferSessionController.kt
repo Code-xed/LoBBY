@@ -129,7 +129,7 @@ internal class TransferSessionController(
     fun beginDevicePairing(
         selectedPeer: DiscoveredDevice,
         runOnUi: (() -> Unit) -> Unit,
-        onPeerUpdated: (String) -> Unit
+        onPeerUpdated: (DiscoveredDevice) -> Unit
     ) {
         pairingInProgress = true
         pairingSucceeded = false
@@ -141,8 +141,7 @@ internal class TransferSessionController(
                 runOnUi {
                     pairingCode = code
                     pairingDeviceName = name
-                    selectedDevice = selectedPeer.copy(deviceId = remoteId)
-                    onPeerUpdated(remoteId)
+                    selectedDevice = (selectedDevice ?: selectedPeer).copy(deviceId = remoteId)
                 }
             },
             onFinished = { success, message ->
@@ -152,6 +151,12 @@ internal class TransferSessionController(
                     pairingStatus = message
                     if (success) serverRevision++ else pairingCode = null
                     transferStatus = message
+                }
+            },
+            onPeerProfile = { resolved ->
+                runOnUi {
+                    selectedDevice = resolved
+                    onPeerUpdated(resolved)
                 }
             }
         )
@@ -167,10 +172,28 @@ internal class TransferSessionController(
             runOnUi {
                 transferProgress = progress
                 transferStatus = progress.status
-                if (progress.finished) sending = false
+                if (progress.finished) {
+                    sending = false
+                    when (progress.resolvedPhase()) {
+                        app.localbridge.shared.SendPhase.COMPLETED -> {
+                            val count = if (progress.fileCount > 0) progress.fileCount else selectedFiles.size
+                            selectedFiles = emptyList()
+                            transferStatus = "Sent $count ${if (count == 1) "file" else "files"} to ${target.name.removePrefix("LoBBY-")}"
+                        }
+                        else -> {
+                            transferStatus = progress.error ?: progress.status
+                        }
+                    }
+                }
             }
         }
         activeTransferRef = transferOperation
+    }
+
+    fun dismissTransferResult() {
+        transferProgress = null
+        transferOperation = null
+        syncQueueStatus()
     }
 
     fun decidePairing(nonce: String, accept: Boolean): String? {

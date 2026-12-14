@@ -2,7 +2,14 @@ package app.localbridge.shared
 
 /** Platform-neutral contract for local-network mDNS discovery and advertisement. */
 interface LobbyDiscoveryPort {
-    fun advertise(port: Int, deviceName: String, sharePath: String = "/files", deviceId: String? = null)
+    fun advertise(
+        port: Int,
+        deviceName: String,
+        sharePath: String = "/files",
+        deviceId: String? = null,
+        avatarId: String = ProfileAvatarPreset.SIGIL.id,
+        avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
+    )
     fun startDiscovery(onChanged: (List<DiscoveredDevice>) -> Unit)
     fun stopDiscovery()
     fun stopAdvertising()

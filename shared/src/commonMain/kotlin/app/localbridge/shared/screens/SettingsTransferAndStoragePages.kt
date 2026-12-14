@@ -29,6 +29,7 @@ import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.WebdavInterfaceInfo
 import app.localbridge.shared.WifiCapabilityInfo
 import app.localbridge.shared.home.WebdavSecuritySettings
+import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyExpressiveShape
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
@@ -351,7 +352,18 @@ internal fun SettingsTrustPage(
             } else {
                 trustedPeers.forEachIndexed { index, peer ->
                     LobbyGroupItem(index = index, count = trustedPeers.size) {
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            DeviceAvatarV2(
+                                name = peer.name,
+                                trusted = true,
+                                size = 40.dp,
+                                avatarId = peer.avatarId,
+                                avatarColorId = peer.avatarColorId
+                            )
                             Column(Modifier.weight(1f)) {
                                 Text(peer.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
                                 Text(peer.deviceId, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 10.sp)

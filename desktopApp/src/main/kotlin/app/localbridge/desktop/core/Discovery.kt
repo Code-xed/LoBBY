@@ -3,6 +3,8 @@ package app.localbridge.desktop.core
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.LobbyDiscoveryPort
+import app.localbridge.shared.ProfileAvatarColorPreset
+import app.localbridge.shared.ProfileAvatarPreset
 import java.util.concurrent.ConcurrentHashMap
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceEvent
@@ -30,14 +32,24 @@ class DesktopDiscoveryPort : LobbyDiscoveryPort {
     @Volatile private var advertisedDeviceId: String? = null
 
     @Synchronized
-    override fun advertise(port: Int, deviceName: String, sharePath: String, deviceId: String?) {
+    override fun advertise(
+        port: Int,
+        deviceName: String,
+        sharePath: String,
+        deviceId: String?,
+        avatarId: String,
+        avatarColorId: String
+    ) {
         stopAdvertising()
         advertisedDeviceId = deviceId
         runCatching {
             val dns = ensureDns()
             val properties = mutableMapOf<String, String>(
                 "path" to sharePath,
-                "plat" to DesktopPlatform.current.txtKey
+                "name" to deviceName.removePrefix("LoBBY-").take(48),
+                "plat" to DesktopPlatform.current.txtKey,
+                "av" to avatarId.take(32),
+                "ac" to avatarColorId.take(32)
             )
             deviceId?.takeIf { it.isNotBlank() }?.let { properties["id"] = it.take(64) }
             val info = ServiceInfo.create(
@@ -82,13 +94,22 @@ class DesktopDiscoveryPort : LobbyDiscoveryPort {
                     val advertisedId = info.getPropertyString("id")
                         ?.takeIf { it.matches(Regex("[a-fA-F0-9]{16,64}")) }
                     if (!advertisedId.isNullOrBlank() && advertisedId == advertisedDeviceId) return
+                    val advertisedName = info.getPropertyString("name")
+                        ?.removePrefix("LoBBY-")
+                        ?.trim()
+                        ?.take(48)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { "LoBBY-$it" }
+                        ?: info.name
                     found[info.name] = DiscoveredDevice(
-                        name = info.name,
+                        name = advertisedName,
                         host = host,
                         port = info.port,
                         sharePath = advertisedPath,
                         deviceId = advertisedId,
-                        platform = DevicePlatform.fromTxt(info.getPropertyString("plat"))
+                        platform = DevicePlatform.fromTxt(info.getPropertyString("plat")),
+                        avatarId = ProfileAvatarPreset.fromId(info.getPropertyString("av")).id,
+                        avatarColorId = ProfileAvatarColorPreset.fromId(info.getPropertyString("ac")).id
                     )
                     publish()
                 }

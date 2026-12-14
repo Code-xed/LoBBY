@@ -341,6 +341,8 @@ fun CircuitFlashRadar(
                                     trusted = isTrusted,
                                     platform = device.platform,
                                     size = 50.dp,
+                                    avatarId = device.avatarId,
+                                    avatarColorId = device.avatarColorId,
                                     state = if (isSelected) AvatarState.Selected else AvatarState.Idle
                                 )
                                 Text(

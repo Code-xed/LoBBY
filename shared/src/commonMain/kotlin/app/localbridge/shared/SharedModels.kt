@@ -3,7 +3,9 @@ package app.localbridge.shared
 data class TransferFileInfo(
     val name: String,
     val size: Long,
-    val mimeType: String
+    val mimeType: String,
+    /** Optional sender-generated image thumbnail, base64-encoded JPEG. */
+    val preview: String? = null
 )
 
 data class TransferHistoryEntry(
@@ -249,7 +251,9 @@ data class DiscoveredDevice(
     val sharePath: String = "/files",
     val deviceId: String? = null,
     val platform: DevicePlatform = DevicePlatform.UNKNOWN,
-    val wifiCapability: WifiCapabilityInfo? = null
+    val wifiCapability: WifiCapabilityInfo? = null,
+    val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
 ) {
     val baseUrl: String get() = "http://${if (host.contains(':')) "[$host]" else host}:$port"
 }
@@ -263,7 +267,9 @@ data class TrustedPeerInfo(
     val deviceId: String,
     val name: String,
     val publicKey: String,
-    val addedAt: Long
+    val addedAt: Long,
+    val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
 )
 
 /** Explicit lifecycle phase for an outgoing native transfer (S5). */

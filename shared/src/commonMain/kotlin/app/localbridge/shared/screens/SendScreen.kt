@@ -77,6 +77,7 @@ fun SendScreen(
     running: Boolean = true,
     onToggleServer: () -> Unit = {},
     onClearFiles: () -> Unit = {},
+    onDismissTransfer: () -> Unit = {},
     onOpenQueuedFiles: (() -> Unit)? = null,
     thumbnailLoader: (suspend (QueuedSendFileUi) -> ImageBitmap?)? = null
 ) {
@@ -200,7 +201,8 @@ fun SendScreen(
                 onStartTransfer = onStartTransfer,
                 onPauseTransfer = onPauseTransfer,
                 onResumeTransfer = onResumeTransfer,
-                onCancelTransfer = onCancelTransfer
+                onCancelTransfer = onCancelTransfer,
+                onDismissTransfer = onDismissTransfer
             )
         }
     }

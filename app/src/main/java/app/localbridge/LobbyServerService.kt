@@ -155,10 +155,16 @@ class LobbyServerService : Service() {
         val server = startAdaptive(webdavOnly = false, tls = null)
         activeServer = server
         activePort = server.listeningPort
-        val profileName = prefs.getString("profile_display_name", null)?.takeIf { it.isNotBlank() }
-            ?: (Build.MODEL ?: "LoBBY Device")
+        val profile = LobbyPreferencesStore(this).loadLocalProfile(Build.MODEL ?: "LoBBY Device")
         val advertiser = LobbyDiscovery(this)
-        advertiser.advertise(server.listeningPort, "LoBBY-$profileName", sharePath, LobbyIdentity.get(this).deviceId)
+        advertiser.advertise(
+            server.listeningPort,
+            "LoBBY-${profile.displayName}",
+            sharePath,
+            LobbyIdentity.get(this).deviceId,
+            profile.avatarId,
+            profile.avatarColorId
+        )
         discovery = advertiser
         activeDiscovery = advertiser
 

@@ -117,7 +117,9 @@ class DesktopController(root: File = AppPaths.dataDir) {
                 port = actualPort,
                 deviceName = settings.deviceName.take(50),
                 sharePath = "/",
-                deviceId = identity.deviceId
+                deviceId = identity.deviceId,
+                avatarId = app.localbridge.shared.ProfileAvatarPreset.SIGIL.id,
+                avatarColorId = app.localbridge.shared.ProfileAvatarColorPreset.ACCENT.id
             )
             discovery.startDiscovery { devices -> ui { discovered = devices } }
         } catch (error: Exception) {

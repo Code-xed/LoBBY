@@ -6,6 +6,7 @@ import androidx.documentfile.provider.DocumentFile
 import app.localbridge.IncomingTransferInfo
 import app.localbridge.LobbyIdentity
 import app.localbridge.LobbyNotifications
+import app.localbridge.LobbyPreferencesStore
 import app.localbridge.TransferFileInfo
 import app.localbridge.TransferHistoryEntry
 import app.localbridge.TransferHistoryStore
@@ -49,6 +50,8 @@ internal class NativeTransferHandler(
         val nonce: String,
         val peerId: String,
         val peerName: String,
+        val peerAvatarId: String,
+        val peerAvatarColorId: String,
         val publicKey: String,
         val code: String,
         val createdAt: Long,
@@ -155,10 +158,15 @@ internal class NativeTransferHandler(
 
     private fun ownIdentity(): LobbyIdentity.Identity = LobbyIdentity.get(context)
 
-    private fun identityJson(identity: LobbyIdentity.Identity): JSONObject = JSONObject()
-        .put("deviceId", identity.deviceId)
-        .put("publicKey", identity.publicKey)
-        .put("name", "LoBBY-${android.os.Build.MODEL}")
+    private fun identityJson(identity: LobbyIdentity.Identity): JSONObject {
+        val profile = LobbyPreferencesStore(context).loadLocalProfile(android.os.Build.MODEL ?: "LoBBY Device")
+        return JSONObject()
+            .put("deviceId", identity.deviceId)
+            .put("publicKey", identity.publicKey)
+            .put("name", "LoBBY-${profile.displayName}")
+            .put("avatarId", profile.avatarId)
+            .put("avatarColorId", profile.avatarColorId)
+    }
 
     private fun identityResponse(): Response {
         val identity = ownIdentity()
@@ -182,7 +190,16 @@ internal class NativeTransferHandler(
         }
         val own = ownIdentity()
         val code = LobbyIdentity.pairingCode(publicKey, own.publicKey, nonce)
-        val request = PendingPair(nonce, peerId, body.optString("name", "LoBBY device"), publicKey, code, System.currentTimeMillis())
+        val request = PendingPair(
+            nonce = nonce,
+            peerId = peerId,
+            peerName = body.optString("name", "LoBBY device"),
+            peerAvatarId = app.localbridge.shared.ProfileAvatarPreset.fromId(body.optString("avatarId", "")).id,
+            peerAvatarColorId = app.localbridge.shared.ProfileAvatarColorPreset.fromId(body.optString("avatarColorId", "")).id,
+            publicKey = publicKey,
+            code = code,
+            createdAt = System.currentTimeMillis()
+        )
         pendingPairs[nonce] = request
         onTransferChanged?.invoke()
         notify(nonce.hashCode(), "LoBBY pairing request", "${request.peerName} · verification code ${request.code}", openInbox = false)
@@ -199,6 +216,8 @@ internal class NativeTransferHandler(
                 .put("nonce", it.nonce)
                 .put("deviceId", it.peerId)
                 .put("name", it.peerName)
+                .put("avatarId", it.peerAvatarId)
+                .put("avatarColorId", it.peerAvatarColorId)
                 .put("code", it.code)
                 .put("createdAt", it.createdAt)
         }
@@ -257,7 +276,14 @@ internal class NativeTransferHandler(
                 return errorResponse(Response.Status.BAD_REQUEST, "File size is invalid or total size overflows")
             }
             total += size
-            files += TransferFileInfo(name, size, item.optString("mime", "application/octet-stream"))
+            val preview = item.optString("preview", "")
+                .takeIf { it.length in 32..400_000 }
+            files += TransferFileInfo(
+                name = name,
+                size = size,
+                mimeType = item.optString("mime", "application/octet-stream"),
+                preview = preview
+            )
         }
         val nowForCleanup = System.currentTimeMillis()
         incomingTransfers.entries.removeIf {
@@ -295,7 +321,9 @@ internal class NativeTransferHandler(
                     "$senderName: ${files.size} file(s) · ${formatTransferBytes(total)}",
                     transferId,
                     openInbox = false,
-                    previewCandidates = files.map { LobbyNotifications.PreviewCandidate("", it.name, it.mimeType, it.size) }
+                    previewCandidates = files.map {
+                        LobbyNotifications.PreviewCandidate("", it.name, it.mimeType, it.size, it.preview)
+                    }
                 )
             } catch (e: Exception) {
                 transfer.state = "failed"
@@ -313,7 +341,9 @@ internal class NativeTransferHandler(
                 "$senderName: ${files.size} file(s) · ${formatTransferBytes(total)}",
                 transferId,
                 openInbox = false,
-                previewCandidates = files.map { LobbyNotifications.PreviewCandidate("", it.name, it.mimeType, it.size) }
+                previewCandidates = files.map {
+                    LobbyNotifications.PreviewCandidate("", it.name, it.mimeType, it.size, it.preview)
+                }
             )
         }
         onTransferChanged?.invoke()
@@ -362,7 +392,14 @@ internal class NativeTransferHandler(
         if (accept) {
             LobbyIdentity.trustPeer(
                 context,
-                LobbyIdentity.TrustedPeer(request.peerId, request.peerName, request.publicKey, System.currentTimeMillis())
+                LobbyIdentity.TrustedPeer(
+                    deviceId = request.peerId,
+                    name = request.peerName,
+                    publicKey = request.publicKey,
+                    addedAt = System.currentTimeMillis(),
+                    avatarId = request.peerAvatarId,
+                    avatarColorId = request.peerAvatarColorId
+                )
             )
         }
         onTransferChanged?.invoke()
@@ -540,7 +577,7 @@ internal class NativeTransferHandler(
                 "Received ${transfer.info.files.size} file(s) from ${transfer.info.senderName}",
                 id,
                 previewCandidates = transfer.info.files.mapIndexed { idx, spec ->
-                    LobbyNotifications.PreviewCandidate(destinations.getOrElse(idx) { "" }, spec.name, spec.mimeType, spec.size)
+                    LobbyNotifications.PreviewCandidate(destinations.getOrElse(idx) { "" }, spec.name, spec.mimeType, spec.size, spec.preview)
                 }
             )
             onTransferChanged?.invoke()

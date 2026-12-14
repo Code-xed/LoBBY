@@ -22,7 +22,14 @@ object LobbyIdentity {
     private const val PEERS_KEY = "trusted_peers"
 
     data class Identity(val deviceId: String, val publicKey: String)
-    data class TrustedPeer(val deviceId: String, val name: String, val publicKey: String, val addedAt: Long)
+    data class TrustedPeer(
+        val deviceId: String,
+        val name: String,
+        val publicKey: String,
+        val addedAt: Long,
+        val avatarId: String = "sigil",
+        val avatarColorId: String = "accent"
+    )
 
     @Synchronized
     fun get(context: Context): Identity {
@@ -83,16 +90,31 @@ object LobbyIdentity {
             val array = JSONArray(raw)
             (0 until array.length()).map { index ->
                 val item = array.getJSONObject(index)
-                TrustedPeer(item.getString("id"), item.optString("name", "LoBBY device"), item.getString("key"), item.optLong("added", 0L))
+                TrustedPeer(
+                    deviceId = item.getString("id"),
+                    name = item.optString("name", "LoBBY device"),
+                    publicKey = item.getString("key"),
+                    addedAt = item.optLong("added", 0L),
+                    avatarId = item.optString("avatar", "sigil"),
+                    avatarColorId = item.optString("avatarColor", "accent")
+                )
             }
         } catch (_: Exception) { emptyList() }
     }
+
+    private fun peerJson(peer: TrustedPeer): JSONObject = JSONObject()
+        .put("id", peer.deviceId)
+        .put("name", peer.name)
+        .put("key", peer.publicKey)
+        .put("added", peer.addedAt)
+        .put("avatar", peer.avatarId)
+        .put("avatarColor", peer.avatarColorId)
 
     @Synchronized
     fun trustPeer(context: Context, peer: TrustedPeer) {
         val peers = trustedPeers(context).filterNot { it.deviceId == peer.deviceId } + peer
         val array = JSONArray()
-        peers.forEach { array.put(JSONObject().put("id", it.deviceId).put("name", it.name).put("key", it.publicKey).put("added", it.addedAt)) }
+        peers.forEach { array.put(peerJson(it)) }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PEERS_KEY, array.toString()).apply()
     }
 
@@ -105,7 +127,7 @@ object LobbyIdentity {
             if (peer.deviceId == deviceId) peer.copy(name = cleanName) else peer
         }
         val array = JSONArray()
-        peers.forEach { array.put(JSONObject().put("id", it.deviceId).put("name", it.name).put("key", it.publicKey).put("added", it.addedAt)) }
+        peers.forEach { array.put(peerJson(it)) }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PEERS_KEY, array.toString()).apply()
     }
 
@@ -118,7 +140,7 @@ object LobbyIdentity {
     fun removeTrustedPeer(context: Context, deviceId: String) {
         val array = JSONArray()
         trustedPeers(context).filterNot { it.deviceId == deviceId }.forEach {
-            array.put(JSONObject().put("id", it.deviceId).put("name", it.name).put("key", it.publicKey).put("added", it.addedAt))
+            array.put(peerJson(it))
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PEERS_KEY, array.toString()).apply()
     }

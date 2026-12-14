@@ -572,6 +572,8 @@ fun HomeScreen(
                                     trusted = trusted,
                                     platform = device.platform,
                                     size = 46.dp,
+                                    avatarId = device.avatarId,
+                                    avatarColorId = device.avatarColorId,
                                     state = if (selectedDevice?.baseUrl == device.baseUrl) AvatarState.Selected else AvatarState.Idle
                                 )
                                 Column(Modifier.weight(1f)) {
@@ -618,6 +620,8 @@ fun HomeScreen(
                     trusted = trusted,
                     platform = peer.platform,
                     size = 56.dp,
+                    avatarId = peer.avatarId,
+                    avatarColorId = peer.avatarColorId,
                     state = if (selectedDevice?.baseUrl == peer.baseUrl) AvatarState.Selected else AvatarState.Idle
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

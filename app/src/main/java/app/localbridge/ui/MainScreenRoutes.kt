@@ -94,9 +94,12 @@ internal fun MainScreenRoutes(
         transfer.beginDevicePairing(
             selectedPeer = peer,
             runOnUi = runOnUi,
-            onPeerUpdated = { remoteId ->
+            onPeerUpdated = { resolved ->
                 discoveryStorage.nearbyDevices = discoveryStorage.nearbyDevices.map {
-                    if (it.baseUrl == peer.baseUrl) it.copy(deviceId = remoteId) else it
+                    if (it.baseUrl == peer.baseUrl) resolved else it
+                }
+                if (transfer.selectedDevice?.baseUrl == peer.baseUrl) {
+                    transfer.selectedDevice = resolved
                 }
             }
         )
@@ -292,6 +295,7 @@ internal fun MainScreenRoutes(
                         running = discoveryStorage.running,
                         onToggleServer = { discoveryStorage.toggleServer() },
                         onClearFiles = { transfer.clearSelectedFiles() },
+                        onDismissTransfer = { transfer.dismissTransferResult() },
                         onOpenQueuedFiles = { discoveryStorage.showQueuedFilesSheet = true },
                         historyEntries = transfer.historyEntries,
                         onBackHome = { navigator.switchTab(LobbyRoute.Home) },
@@ -409,7 +413,9 @@ internal fun MainScreenRoutes(
                         onSelectProgressStyle = { appearance.selectProgressStyle(it) },
                         receiveWithoutConfirmation = transfer.receiveWithoutConfirmation,
                         autoAcceptTrusted = transfer.autoAcceptTrusted,
-                        trustedPeers = trustedPeers.map { TrustedPeerInfo(it.deviceId, it.name, it.publicKey, it.addedAt) },
+                        trustedPeers = trustedPeers.map {
+                            TrustedPeerInfo(it.deviceId, it.name, it.publicKey, it.addedAt, it.avatarId, it.avatarColorId)
+                        },
                         onToggleReceiveWithoutConfirmation = { enabled ->
                             transfer.receiveWithoutConfirmation = enabled
                             store.securityPrefs.edit().putBoolean("receive_without_confirmation", enabled).apply()

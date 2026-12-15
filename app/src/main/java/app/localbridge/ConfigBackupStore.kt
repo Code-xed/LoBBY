@@ -60,6 +60,7 @@ object ConfigBackupStore {
             .put("webdav_file_root", main.getString("webdav_file_root", null))
             .put("webdav_uri", main.getString("webdav_uri", null))
             .put("website_uri", main.getString("website_uri", null))
+            .put("auto_stop_minutes", main.getInt("auto_stop_minutes", LobbyServerService.DEFAULT_AUTO_STOP_MINUTES))
             .put("storage_onboarding_shown", main.getBoolean("storage_onboarding_shown", false))
             .put("auto_accept_trusted", security.getBoolean("auto_accept_trusted", false))
             .put("receive_without_confirmation", security.getBoolean("receive_without_confirmation", false))
@@ -127,6 +128,10 @@ object ConfigBackupStore {
         restoreString("webdav_file_root")
         restoreString("webdav_uri")
         restoreString("website_uri")
+        if (!main.contains("auto_stop_minutes") && json.has("auto_stop_minutes")) {
+            mainEd.putInt("auto_stop_minutes", json.optInt("auto_stop_minutes", LobbyServerService.DEFAULT_AUTO_STOP_MINUTES))
+            mainChanged = true
+        }
         restoreBool("storage_onboarding_shown")
         if (mainChanged) mainEd.apply()
 

@@ -171,6 +171,8 @@ fun SettingsScreen(
     localWifiCapability: WifiCapabilityInfo? = null,
     autoAdaptWifiLink: Boolean = true,
     onToggleAutoAdaptWifiLink: (Boolean) -> Unit = {},
+    autoStopMinutes: Int = 15,
+    onSelectAutoStopMinutes: (Int) -> Unit = {},
     onOpenHotspotSettings: () -> Unit = {},
     transportMode: DiscoveryTransportMode = DiscoveryTransportMode.LAN_MDNS,
     onSelectTransportMode: (DiscoveryTransportMode) -> Unit = {},
@@ -394,10 +396,12 @@ fun SettingsScreen(
             touchToShareEnabled = touchToShareEnabled,
             autoAdaptWifiLink = autoAdaptWifiLink,
             localWifiCapability = localWifiCapability,
+            autoStopMinutes = autoStopMinutes,
             onSelectTransportMode = onSelectTransportMode,
             onToggleServer = onToggleServer,
             onToggleTouchToShare = onToggleTouchToShare,
             onToggleAutoAdaptWifiLink = onToggleAutoAdaptWifiLink,
+            onSelectAutoStopMinutes = onSelectAutoStopMinutes,
             onOpenHotspotSettings = onOpenHotspotSettings,
             onBack = { onSelectCategory(null) }
         )

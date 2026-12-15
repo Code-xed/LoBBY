@@ -559,6 +559,8 @@ internal fun MainScreenRoutes(
                         localWifiCapability = discoveryStorage.localWifiCapability,
                         autoAdaptWifiLink = discoveryStorage.autoAdaptWifiLink,
                         onToggleAutoAdaptWifiLink = { discoveryStorage.toggleAutoAdaptWifi(it) },
+                        autoStopMinutes = discoveryStorage.autoStopMinutes,
+                        onSelectAutoStopMinutes = { discoveryStorage.setAutoStopMinutes(it) },
                         onOpenHotspotSettings = { WifiCapabilityProbe.openHotspotSettings(context) },
                         transportMode = discoveryStorage.transportMode,
                         onSelectTransportMode = { discoveryStorage.selectTransportMode(it, onRequestWifiDirectPermission) },

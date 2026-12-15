@@ -66,6 +66,8 @@ internal class DiscoveryAndStorageController(
     var sharePath by mutableStateOf(store.prefs.getString("share_path", "/files") ?: "/files")
 
     var autoAdaptWifiLink by mutableStateOf(store.prefs.getBoolean("auto_adapt_wifi_link", true))
+    var autoStopMinutes by mutableStateOf(LobbyServerService.autoStopMinutes(context))
+        private set
     var localWifiCapability by mutableStateOf(WifiCapabilityProbe.probeLocal(context))
     var transportMode by mutableStateOf(store.loadTransportMode())
     var webdavEnabled by mutableStateOf(
@@ -139,7 +141,20 @@ internal class DiscoveryAndStorageController(
         webdavEnabled = enabled
         LobbyServerService.webdavEnabled = enabled
         store.prefs.edit().putBoolean("webdav_enabled", enabled).apply()
+        LobbyServerService.noteActivity()
         ConfigBackupStore.saveSnapshot(context)
+    }
+
+    fun setAutoStopMinutes(minutes: Int) {
+        autoStopMinutes = minutes.coerceIn(0, 24 * 60)
+        LobbyServerService.setAutoStopMinutes(context, autoStopMinutes)
+        LobbyServerService.noteActivity()
+        ConfigBackupStore.saveSnapshot(context)
+        status = if (autoStopMinutes == 0) {
+            "Auto-off disabled"
+        } else {
+            "Auto-off after $autoStopMinutes min without activity"
+        }
     }
 
     private fun loadWebdavSecurity(): WebdavSecuritySettings {
@@ -208,6 +223,8 @@ internal class DiscoveryAndStorageController(
         webdavPort = LobbyServerService.activeWebdavPort ?: LobbyServerService.activePort
         if (!running) {
             url = null
+            urlHost = null
+            LobbyServerService.lastStopReason?.let { status = it }
             return
         }
         val host = urlHost ?: AndroidPlatformHelpers.lanIp()
@@ -228,6 +245,7 @@ internal class DiscoveryAndStorageController(
     fun toggleServer() {
         if (!running) {
             try {
+                LobbyServerService.clearStopReason()
                 if (allFilesMode && !allFilesGranted) throw IllegalStateException("Grant All Files Access before starting")
                 if (allFilesMode && (!browserFolder.exists() || !browserFolder.isDirectory)) {
                     throw IllegalStateException("Selected folder is unavailable")
@@ -250,6 +268,7 @@ internal class DiscoveryAndStorageController(
                 status = "Start failed: ${e.message}"
             }
         } else {
+            LobbyServerService.clearStopReason()
             context.stopService(Intent(context, LobbyServerService::class.java))
             running = false
             urlHost = null
@@ -292,6 +311,7 @@ internal class DiscoveryAndStorageController(
             refreshServerUrl()
         } else {
             url = null
+            LobbyServerService.lastStopReason?.let { status = it }
         }
     }
 

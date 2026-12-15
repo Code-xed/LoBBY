@@ -131,6 +131,7 @@ internal class TransferSessionController(
         runOnUi: (() -> Unit) -> Unit,
         onPeerUpdated: (DiscoveredDevice) -> Unit
     ) {
+        LobbyServerService.noteActivity()
         pairingInProgress = true
         pairingSucceeded = false
         pairingCode = null
@@ -164,11 +165,13 @@ internal class TransferSessionController(
     }
 
     fun startTransfer(target: DiscoveredDevice, runOnUi: (() -> Unit) -> Unit) {
+        LobbyServerService.noteActivity()
         sending = true
         transferProgress = null
         transferStatus = "Requesting permission from ${target.name.removePrefix("LoBBY-")}…"
         val payloads = selectedFiles.map { TransferPayload(it.uri, it.name, it.mimeType, it.size) }
         transferOperation = NativeTransferClient(context).startTransfer(target, payloads, performanceTuning) { progress ->
+            LobbyServerService.noteActivity()
             runOnUi {
                 transferProgress = progress
                 transferStatus = progress.status
@@ -197,6 +200,7 @@ internal class TransferSessionController(
     }
 
     fun decidePairing(nonce: String, accept: Boolean): String? {
+        LobbyServerService.noteActivity()
         val result = server?.decidePairingLocally(nonce, accept) ?: "expired"
         serverRevision++
         return if (accept) {
@@ -205,6 +209,7 @@ internal class TransferSessionController(
     }
 
     fun decideTransfer(id: String, accept: Boolean): String {
+        LobbyServerService.noteActivity()
         val result = server?.decideTransferLocally(id, accept) ?: "expired"
         serverRevision++
         return if (accept) {
@@ -215,6 +220,7 @@ internal class TransferSessionController(
     }
 
     fun runBenchmark(runOnUi: (() -> Unit) -> Unit) {
+        LobbyServerService.noteActivity()
         benchmarkRunning = true
         benchmarkPeer = null
         benchmarkStatus = if (benchmarkLoopback) {

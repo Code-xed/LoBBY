@@ -230,6 +230,7 @@ class MainActivity : ComponentActivity() {
                     }
                 )
                 val page = navigator.currentRoute.toLegacyPageId()
+                LaunchedEffect(page) { LobbyServerService.noteActivity() }
                 val historyListState = rememberLazyListState()
 
                 BackHandler(enabled = true) {
@@ -256,6 +257,7 @@ class MainActivity : ComponentActivity() {
                                 ConfigBackupStore.saveSnapshot(this@MainActivity)
                             }
                             Lifecycle.Event.ON_RESUME -> {
+                                LobbyServerService.noteActivity()
                                 discoveryStorage.refreshOnResume()
                                 notificationsGranted = Build.VERSION.SDK_INT < 33 ||
                                     checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED

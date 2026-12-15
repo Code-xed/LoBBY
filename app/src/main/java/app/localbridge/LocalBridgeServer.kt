@@ -13,6 +13,7 @@ import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.Method
 import org.json.JSONObject
 import java.io.File
+import java.io.FilterInputStream
 import javax.net.ssl.SSLContext
 
 /**
@@ -77,6 +78,7 @@ class LocalBridgeServer(
     }
 
     override fun serve(session: IHTTPSession): Response {
+        LobbyServerService.noteActivity()
         return try {
             val rawPath = session.uri.substringBefore('?')
             val response = when {
@@ -84,12 +86,32 @@ class LocalBridgeServer(
                 rawPath.startsWith("${LobbyApi.ROOT}/") -> transferHandler.handle(session, rawPath)
                 else -> serveWebdav(session, rawPath)
             }
-            response.withCommonHeaders()
+            response.withCommonHeaders().trackStreamActivity()
         } catch (e: IllegalArgumentException) {
-            textResponse(Response.Status.BAD_REQUEST, e.message ?: "Bad request").withCommonHeaders()
+            textResponse(Response.Status.BAD_REQUEST, e.message ?: "Bad request").withCommonHeaders().trackStreamActivity()
         } catch (e: Exception) {
-            textResponse(Response.Status.INTERNAL_ERROR, e.message ?: "Server error").withCommonHeaders()
+            textResponse(Response.Status.INTERNAL_ERROR, e.message ?: "Server error").withCommonHeaders().trackStreamActivity()
         }
+    }
+
+    /**
+     * Large downloads and streamed responses can outlive the request itself, so
+     * every read also refreshes the service idle timer.
+     */
+    private fun Response.trackStreamActivity(): Response {
+        val source = data ?: return this
+        data = object : FilterInputStream(source) {
+            override fun read(): Int {
+                LobbyServerService.noteActivity()
+                return super.read()
+            }
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                LobbyServerService.noteActivity()
+                return super.read(buffer, offset, length)
+            }
+        }
+        return this
     }
 
     private fun serveWebdav(session: IHTTPSession, rawPath: String): Response {

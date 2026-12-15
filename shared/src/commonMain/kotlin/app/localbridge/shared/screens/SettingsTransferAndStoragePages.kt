@@ -693,10 +693,12 @@ internal fun SettingsDiscoveryPage(
     touchToShareEnabled: Boolean,
     autoAdaptWifiLink: Boolean,
     localWifiCapability: WifiCapabilityInfo?,
+    autoStopMinutes: Int,
     onSelectTransportMode: (DiscoveryTransportMode) -> Unit,
     onToggleServer: () -> Unit,
     onToggleTouchToShare: (Boolean) -> Unit,
     onToggleAutoAdaptWifiLink: (Boolean) -> Unit,
+    onSelectAutoStopMinutes: (Int) -> Unit,
     onOpenHotspotSettings: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -738,6 +740,27 @@ internal fun SettingsDiscoveryPage(
                         subtitle = "Hold two LoBBY devices together to start",
                         checked = touchToShareEnabled,
                         onCheckedChange = onToggleTouchToShare
+                    )
+                }
+            }
+        }
+        LobbySection(title = "Auto-off", accent = Color(0xFF26A69A)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "Stop sharing after a period without native transfers or WebDAV/browser traffic. Active uploads and downloads postpone shutdown.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
+                )
+                listOf(0, 5, 15, 30, 60).forEach { minutes ->
+                    SettingsSelectable(
+                        title = if (minutes == 0) "Never" else "After $minutes min",
+                        subtitle = when {
+                            minutes == 0 -> "Keep LoBBY visible until you stop it"
+                            minutes == 15 -> "Recommended"
+                            else -> "Counts native transfers, WebDAV, and browser requests"
+                        },
+                        selected = autoStopMinutes == minutes,
+                        onClick = { onSelectAutoStopMinutes(minutes) }
                     )
                 }
             }

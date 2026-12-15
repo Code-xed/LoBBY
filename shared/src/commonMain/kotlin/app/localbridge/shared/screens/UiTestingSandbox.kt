@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
+import app.localbridge.shared.LoopbackSelfTestSection
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.SendPhase
@@ -79,7 +80,12 @@ fun UiTestingSandboxPage(
     activeProgressStyle: ProgressBarStyle,
     onBack: () -> Unit,
     onTriggerTestNotification: (String) -> Unit = {},
-    onLaunchOnboarding: () -> Unit = {}
+    onLaunchOnboarding: () -> Unit = {},
+    lifecycleRunning: Boolean = false,
+    lifecycleCopied: Boolean = false,
+    lifecycleSteps: List<String> = emptyList(),
+    onRunLifecycle: () -> Unit = {},
+    onCopyLifecycleLogs: () -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
 
@@ -171,6 +177,20 @@ fun UiTestingSandboxPage(
         tileShape = LobbyExpressiveShape.SOFT_BURST,
         onBack = onBack
     ) {
+        // 0. Full send/receive lifecycle diagnostic
+        LoopbackSelfTestSection(
+            loopbackRunning = lifecycleRunning,
+            loopbackCopied = lifecycleCopied,
+            loopbackSteps = lifecycleSteps,
+            onRunLoopback = onRunLifecycle,
+            onCopyLoopbackLogs = onCopyLifecycleLogs,
+            title = "Full send/receive lifecycle",
+            description = "Runs a real isolated receiver on 127.0.0.1: pairing, embedded image preview, notification, approval, encrypted transfer, completion state, history, decline, cancel, and benchmark. Temporary files and test history are cleaned up.",
+            runLabel = "Run full lifecycle test",
+            runningLabel = "Running full lifecycle test…",
+            accent = Color(0xFF22C55E)
+        )
+
         // 1. Incoming Transfer & Progress Bar Simulator
         LobbySection(title = "Incoming transfer & progress bar", accent = Color(0xFF25C7B2)) {
             LobbyGroupItem(index = 0, count = 2) {

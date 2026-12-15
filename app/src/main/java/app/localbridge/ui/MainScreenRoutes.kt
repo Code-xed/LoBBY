@@ -31,6 +31,7 @@ import app.localbridge.AndroidPlatformHelpers
 import app.localbridge.BrowseLocation
 import app.localbridge.ConfigBackupStore
 import app.localbridge.FileSelectorRepository
+import app.localbridge.FullLifecycleSelfTest
 import app.localbridge.LobbyIdentity
 import app.localbridge.LobbyPreferencesStore
 import app.localbridge.LoopbackSelfTest
@@ -137,6 +138,8 @@ internal fun MainScreenRoutes(
         val activeScrollState = scrollPositions.getOrPut(scrollKey) { ScrollState(0) }
         var loopbackState by remember { mutableStateOf(LoopbackSelfTest.State()) }
         var loopbackCopied by remember { mutableStateOf(false) }
+        var lifecycleState by remember { mutableStateOf(FullLifecycleSelfTest.State()) }
+        var lifecycleCopied by remember { mutableStateOf(false) }
 
         if (currentPage == "home" || currentPage == "settings" || currentPage == "send") {
             Column(
@@ -608,6 +611,21 @@ internal fun MainScreenRoutes(
                                 loopbackState.steps.joinToString("\n")
                             )
                             loopbackCopied = true
+                        },
+                        lifecycleRunning = lifecycleState.running,
+                        lifecycleCopied = lifecycleCopied,
+                        lifecycleSteps = lifecycleState.steps,
+                        onRunLifecycle = {
+                            lifecycleCopied = false
+                            FullLifecycleSelfTest.run(context) { lifecycleState = it }
+                        },
+                        onCopyLifecycleLogs = {
+                            AndroidPlatformHelpers.copyToClipboard(
+                                context,
+                                "LoBBY full lifecycle logs",
+                                lifecycleState.steps.joinToString("\n")
+                            )
+                            lifecycleCopied = true
                         },
                         localProfile = appearance.localProfile,
                         localPlatform = appearance.localPlatform,

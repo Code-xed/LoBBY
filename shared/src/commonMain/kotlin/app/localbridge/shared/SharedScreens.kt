@@ -166,19 +166,24 @@ fun LoopbackSelfTestSection(
     loopbackCopied: Boolean,
     loopbackSteps: List<String>,
     onRunLoopback: () -> Unit,
-    onCopyLoopbackLogs: () -> Unit
+    onCopyLoopbackLogs: () -> Unit,
+    title: String = "Native loopback self-test",
+    description: String = "Test pairing, encrypted chunk transfer, and benchmark PUT over 127.0.0.1.",
+    runLabel: String = "Run loopback test",
+    runningLabel: String = "Running loopback test…",
+    accent: Color = Color(0xFF64B5F6)
 ) {
     val feedback = LocalFeedback.current
-    LobbySection(title = "Native loopback self-test", accent = Color(0xFF64B5F6)) {
+    LobbySection(title = title, accent = accent) {
         LobbyGroupItem(index = 0, count = 1) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Test pairing, encrypted chunk transfer, and benchmark PUT over 127.0.0.1.",
+                    description,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )
                 LobbyPrimaryButton(
-                    text = if (loopbackRunning) "Running loopback test…" else "Run loopback test",
+                    text = if (loopbackRunning) runningLabel else runLabel,
                     icon = PhosphorIcons.Bold.Lightning,
                     loading = loopbackRunning,
                     enabled = !loopbackRunning,

@@ -136,7 +136,7 @@ object LobbyNotifications {
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(id, builder.build())
     }
 
-    private fun decodeTransferPreview(encoded: String?): Bitmap? {
+    internal fun decodeTransferPreview(encoded: String?): Bitmap? {
         if (encoded.isNullOrBlank() || encoded.length > 400_000) return null
         return try {
             val bytes = Base64.decode(encoded, Base64.DEFAULT)

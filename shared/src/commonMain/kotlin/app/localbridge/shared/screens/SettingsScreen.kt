@@ -209,6 +209,11 @@ fun SettingsScreen(
     loopbackSteps: List<String> = emptyList(),
     onRunLoopback: () -> Unit = {},
     onCopyLoopbackLogs: () -> Unit = {},
+    lifecycleRunning: Boolean = false,
+    lifecycleCopied: Boolean = false,
+    lifecycleSteps: List<String> = emptyList(),
+    onRunLifecycle: () -> Unit = {},
+    onCopyLifecycleLogs: () -> Unit = {},
     localProfile: LocalProfile = LocalProfile("This device"),
     localPlatform: DevicePlatform = DevicePlatform.ANDROID,
     defaultDeviceName: String = "This device",
@@ -413,7 +418,12 @@ fun SettingsScreen(
             activeProgressStyle = progressBarStyle,
             onBack = { onSelectCategory(null) },
             onTriggerTestNotification = onTriggerTestNotification,
-            onLaunchOnboarding = onLaunchOnboarding
+            onLaunchOnboarding = onLaunchOnboarding,
+            lifecycleRunning = lifecycleRunning,
+            lifecycleCopied = lifecycleCopied,
+            lifecycleSteps = lifecycleSteps,
+            onRunLifecycle = onRunLifecycle,
+            onCopyLifecycleLogs = onCopyLifecycleLogs
         )
 
         "about_diagnostics" -> SettingsAboutDiagnosticsPage(

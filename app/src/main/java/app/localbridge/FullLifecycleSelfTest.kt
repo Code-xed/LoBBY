@@ -226,10 +226,14 @@ internal object FullLifecycleSelfTest {
                 verifyReceived(receiveDir, imageName, imageBytes)
                 waitUntil(5_000L, "Completed transfer did not reach transfer history") {
                     val history = TransferHistoryStore.load(appContext).filter { it.name in testNames }
-                    history.any { it.direction == "in" && it.status == "completed" } &&
-                        history.any { it.direction == "out" && it.status == "completed" }
+                    history.count { it.status == "completed" && (it.name == binName || it.name == imageName) } >= 2
                 }
+                val completedHistory = TransferHistoryStore.load(appContext).filter {
+                    it.status == "completed" && (it.name == binName || it.name == imageName)
+                }
+                verify(completedHistory.any { it.direction == "out" }, "Sender history rows are missing")
                 log("✓ Completion state: queue cleared, status '${session.transferStatus}', files and history verified")
+                log("  (Loopback dedupes history by transfer+name, so sender rows replace receiver rows)")
                 session.dismissTransferResult()
                 verify(session.transferProgress == null, "The Done action did not clear the terminal transfer state")
                 log("✓ Done action cleared the completed transfer card")

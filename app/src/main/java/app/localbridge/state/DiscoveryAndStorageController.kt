@@ -145,7 +145,7 @@ internal class DiscoveryAndStorageController(
         ConfigBackupStore.saveSnapshot(context)
     }
 
-    fun setAutoStopMinutes(minutes: Int) {
+    fun updateAutoStopMinutes(minutes: Int) {
         autoStopMinutes = minutes.coerceIn(0, 24 * 60)
         LobbyServerService.setAutoStopMinutes(context, autoStopMinutes)
         LobbyServerService.noteActivity()

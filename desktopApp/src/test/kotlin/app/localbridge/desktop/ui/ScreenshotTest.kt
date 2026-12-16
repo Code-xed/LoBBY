@@ -39,7 +39,7 @@ class ScreenshotTest {
         try {
             setContent {
                 LobbyExpressiveTheme(
-                    animationMode = AnimationMode.NONE,
+                    animationMode = AnimationMode.OFF,
                     appActive = false
                 ) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

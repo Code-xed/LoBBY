@@ -176,6 +176,13 @@ jobs:
         if: failure()
         shell: bash
         run: |
+          if [ -f desktop-test.log ]; then
+            tail -n 12 desktop-test.log | while IFS= read -r line; do
+              escaped="${line//%/%25}"
+              escaped="${escaped//$'\r'/%0D}"
+              echo "::error title=Desktop build/test failure::${escaped}"
+            done
+          fi
           {
             echo '### Desktop build/test failure'
             echo '```text'

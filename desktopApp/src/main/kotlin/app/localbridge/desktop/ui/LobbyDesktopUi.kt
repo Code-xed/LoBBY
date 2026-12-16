@@ -720,7 +720,7 @@ private fun IncomingOfferCard(controller: DesktopController, offer: IncomingOffe
             offer.files.take(4).forEach { file ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        PhosphorIcons.Bold.File,
+                        PhosphorIcons.Bold.FileIcon,
                         contentDescription = null,
                         tint = colors.onSecondaryContainer.copy(alpha = 0.7f),
                         modifier = Modifier.size(13.dp)
@@ -1488,7 +1488,7 @@ private fun SettingsScreen(controller: DesktopController) {
                         },
                         shape = CircleShape
                     ) {
-                        Icon(PhosphorIcons.Bold.File, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Icon(PhosphorIcons.Bold.FileIcon, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(7.dp))
                         Text("Choose keystore", fontSize = 12.sp)
                     }

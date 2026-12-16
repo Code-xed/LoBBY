@@ -4,12 +4,14 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
+import org.junit.jupiter.api.Timeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class WebdavHandlerTest {
     @Test
+    @Timeout(120)
     fun `browser routes upload list download and delete`() {
         val dataDir = Files.createTempDirectory("lobby-webdav-data").toFile()
         val shareDir = Files.createTempDirectory("lobby-webdav-share").toFile()

@@ -267,8 +267,8 @@ class TransferClient(
             try {
                 val futures = prepared.mapIndexedNotNull { fileIndex, meta ->
                     if (meta.size <= 0L) return@mapIndexedNotNull null
-                    filePool.submit {
-                        if (abort.get()) return@submit
+                    val task = Runnable {
+                        if (abort.get()) return@Runnable
                         val chunkCount = (((meta.size - 1L) / chunkSize) + 1L).toInt()
                         val nextChunk = AtomicInteger(0)
                         val workers = minOf(tuning.connectionsPerFile, chunkCount).coerceAtLeast(1)
@@ -310,6 +310,7 @@ class TransferClient(
                         latch.await()
                         errors.peek()?.let { throw it }
                     }
+                    filePool.submit(task)
                 }
                 futures.forEach { future ->
                     try {

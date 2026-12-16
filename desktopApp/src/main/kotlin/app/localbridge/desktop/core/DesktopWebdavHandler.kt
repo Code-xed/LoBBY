@@ -6,7 +6,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
+import java.net.URLDecoder
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyStore
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 
@@ -22,13 +29,6 @@ internal fun webdavSslContext(keystorePath: String, password: String): SSLContex
         init(keyManagers.keyManagers, null, null)
     }
 }
-import java.io.RandomAccessFile
-import java.net.URLDecoder
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.util.Base64
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * File-backed browser and WebDAV handler for the desktop receiver.

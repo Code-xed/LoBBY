@@ -66,8 +66,8 @@ object DesktopNotifier {
         }
         if (trayAttempted) return null
         trayAttempted = true
-        if (!SystemTray.isSupported()) return null
         return runCatching {
+            if (!SystemTray.isSupported()) return null
             val added = TrayIcon(trayIconImage(), "LoBBY").apply {
                 isImageAutoSize = true
                 toolTip = "LoBBY"

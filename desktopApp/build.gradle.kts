@@ -20,6 +20,7 @@ dependencies {
     implementation("com.adamglin:phosphor-icon:1.0.0")
     implementation("org.jmdns:jmdns:3.5.9")
     implementation("org.json:json:20240303")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")
     testImplementation("org.jetbrains.compose.ui:ui-test:1.7.3")
     testImplementation(kotlin("test-junit5"))

@@ -4,7 +4,11 @@ import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.TransferProfile
+import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.core.LobbyPorts
+import app.localbridge.shared.design.LobbyThemePack
+import app.localbridge.shared.design.ThemeMode
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -51,8 +55,38 @@ data class DesktopSettings(
     val downloadDir: String = AppPaths.defaultDownloadDir.absolutePath,
     val autoAcceptTrusted: Boolean = false,
     val autoAcceptAll: Boolean = false,
-    val port: Int = LobbyPorts.DEFAULT
-)
+    val port: Int = LobbyPorts.DEFAULT,
+    val autoOffMinutes: Int = 15,
+    val transferProfile: TransferProfile = TransferProfile.BALANCED,
+    val customMaxParallelFiles: Int = 3,
+    val customConnectionsPerFile: Int = 2,
+    val customMaxConnections: Int = 6,
+    val customChunkSizeMiB: Int = 8,
+    val customBufferKiB: Int = 256,
+    val webdavEnabled: Boolean = false,
+    val webdavDir: String = AppPaths.defaultDownloadDir.absolutePath,
+    val webdavRequireAuth: Boolean = false,
+    val webdavUser: String = "",
+    val webdavPassword: String = "",
+    val webdavHttps: Boolean = false,
+    val webdavKeystorePath: String = "",
+    val webdavKeystorePassword: String = "",
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val themePack: LobbyThemePack = LobbyThemePack.OBSIDIAN
+) {
+    fun transferTuning(): TransferTuning =
+        if (transferProfile == TransferProfile.CUSTOM) {
+            TransferTuning(
+                maxParallelFiles = customMaxParallelFiles,
+                connectionsPerFile = customConnectionsPerFile,
+                maxConnections = customMaxConnections,
+                chunkSizeMiB = customChunkSizeMiB,
+                bufferKiB = customBufferKiB
+            ).normalized()
+        } else {
+            TransferTuning.preset(transferProfile)
+        }
+}
 
 class SettingsStore(private val dataDir: File) {
     private val file = File(dataDir, "settings.json")
@@ -70,7 +104,31 @@ class SettingsStore(private val dataDir: File) {
                     .ifBlank { AppPaths.defaultDownloadDir.absolutePath },
                 autoAcceptTrusted = json.optBoolean("autoAcceptTrusted", false),
                 autoAcceptAll = json.optBoolean("autoAcceptAll", false),
-                port = json.optInt("port", LobbyPorts.DEFAULT).coerceIn(1024, 65535)
+                port = json.optInt("port", LobbyPorts.DEFAULT).coerceIn(1024, 65535),
+                autoOffMinutes = json.optInt("autoOffMinutes", 15).coerceIn(0, 24 * 60),
+                transferProfile = runCatching {
+                    TransferProfile.valueOf(json.optString("transferProfile", TransferProfile.BALANCED.name))
+                }.getOrDefault(TransferProfile.BALANCED),
+                customMaxParallelFiles = json.optInt("customMaxParallelFiles", 3),
+                customConnectionsPerFile = json.optInt("customConnectionsPerFile", 2),
+                customMaxConnections = json.optInt("customMaxConnections", 6),
+                customChunkSizeMiB = json.optInt("customChunkSizeMiB", 8),
+                customBufferKiB = json.optInt("customBufferKiB", 256),
+                webdavEnabled = json.optBoolean("webdavEnabled", false),
+                webdavDir = json.optString("webdavDir", AppPaths.defaultDownloadDir.absolutePath)
+                    .ifBlank { AppPaths.defaultDownloadDir.absolutePath },
+                webdavRequireAuth = json.optBoolean("webdavRequireAuth", false),
+                webdavUser = json.optString("webdavUser", ""),
+                webdavPassword = json.optString("webdavPassword", ""),
+                webdavHttps = json.optBoolean("webdavHttps", false),
+                webdavKeystorePath = json.optString("webdavKeystorePath", ""),
+                webdavKeystorePassword = json.optString("webdavKeystorePassword", ""),
+                themeMode = runCatching {
+                    ThemeMode.valueOf(json.optString("themeMode", ThemeMode.SYSTEM.name))
+                }.getOrDefault(ThemeMode.SYSTEM),
+                themePack = runCatching {
+                    LobbyThemePack.valueOf(json.optString("themePack", LobbyThemePack.OBSIDIAN.name))
+                }.getOrDefault(LobbyThemePack.OBSIDIAN)
             )
         }.getOrDefault(DesktopSettings())
     }
@@ -84,6 +142,23 @@ class SettingsStore(private val dataDir: File) {
             .put("autoAcceptTrusted", settings.autoAcceptTrusted)
             .put("autoAcceptAll", settings.autoAcceptAll)
             .put("port", settings.port)
+            .put("autoOffMinutes", settings.autoOffMinutes.coerceIn(0, 24 * 60))
+            .put("transferProfile", settings.transferProfile.name)
+            .put("customMaxParallelFiles", settings.customMaxParallelFiles.coerceIn(1, 8))
+            .put("customConnectionsPerFile", settings.customConnectionsPerFile.coerceIn(1, 8))
+            .put("customMaxConnections", settings.customMaxConnections.coerceIn(1, 24))
+            .put("customChunkSizeMiB", settings.customChunkSizeMiB.coerceIn(1, 32))
+            .put("customBufferKiB", settings.customBufferKiB.coerceIn(64, 1024))
+            .put("webdavEnabled", settings.webdavEnabled)
+            .put("webdavDir", settings.webdavDir)
+            .put("webdavRequireAuth", settings.webdavRequireAuth)
+            .put("webdavUser", settings.webdavUser)
+            .put("webdavPassword", settings.webdavPassword)
+            .put("webdavHttps", settings.webdavHttps)
+            .put("webdavKeystorePath", settings.webdavKeystorePath)
+            .put("webdavKeystorePassword", settings.webdavKeystorePassword)
+            .put("themeMode", settings.themeMode.name)
+            .put("themePack", settings.themePack.name)
         file.writeText(json.toString(), Charsets.UTF_8)
     }
 }

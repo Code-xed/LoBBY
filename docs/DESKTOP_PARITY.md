@@ -10,40 +10,41 @@ and iOS backends remain separate roadmap items.
 
 ## Milestones
 
-### D1 — Identity, profile and trust (in progress)
-- [x] Persistent desktop identity and trusted peers (already present)
-- [x] Display-name editing and mDNS name advertisement (already present)
-- [ ] Avatar preset + colour selection, persisted and advertised over mDNS
-- [ ] Avatar sent and received in pairing requests/responses, persisted in trusted peers
-- [ ] Render peer avatars from Android (and other desktop) profiles
-- [ ] Trusted-peer rename and revoke controls (revoke present; rename missing)
+### D1 — Identity, profile and trust (complete)
+- [x] Persistent desktop identity and trusted peers
+- [x] Display-name editing and mDNS name advertisement
+- [x] Avatar preset + colour selection, persisted and advertised over mDNS
+- [x] Avatar sent and received in pairing requests/responses, persisted in trusted peers
+- [x] Render peer avatars from Android (and other desktop) profiles
+- [x] Trusted-peer rename and revoke controls
 
-### D2 — Transfers and notifications
-- [ ] Sender embeds the first-image JPEG preview; receiver decodes it before data arrives
-- [ ] Incoming request card shows the image preview and full file list
-- [ ] Desktop OS tray notifications for incoming requests and completed transfers
-- [ ] Success/failure terminal states with explicit Done/Retry actions
-- [ ] Per-file progress and a transfer queue card matching Android's incoming card
-- [ ] Parallel files/chunks with Android transfer profiles and custom ceilings
-- [ ] Peer/direction benchmark and persisted tuning (Android has this; desktop does not)
-- [ ] History filters/details and completed-file actions
+### D2 — Transfers and notifications (complete except automatic benchmark)
+- [x] Sender embeds the first-image JPEG preview; receiver decodes it before data arrives
+- [x] Incoming request card shows the image preview and full file list
+- [x] Desktop OS tray notifications for incoming requests and completed transfers
+- [x] Success/failure terminal states with explicit Done/Retry actions
+- [x] Per-file progress and a transfer queue card matching Android's incoming card
+- [x] Parallel files/chunks with Android transfer profiles and custom ceilings
+- [x] History filters, details and completed-file actions
+- [ ] Peer/direction automatic benchmark (Android can tune against a paired desktop;
+      desktop currently uses the selected profile and custom ceilings)
 
-### D3 — WebDAV and browser mode
-- [ ] Enable/disable WebDAV server alongside native transfers
-- [ ] Folder listing, ranged downloads, uploads, deletes and HEAD (file-backed)
-- [ ] Bundled WebDAV-UI interface picker and static website fallback
-- [ ] Copyable local URL and QR code
-- [ ] Optional Basic authentication
-- [ ] Optional HTTPS/PKCS#12 listener
-- [ ] WebDAV activity resets the idle auto-off timer
+### D3 — WebDAV and browser mode (complete)
+- [x] Enable/disable WebDAV server alongside native transfers
+- [x] Folder listing, ranged downloads, uploads, deletes and HEAD (file-backed)
+- [x] Self-contained browser UI fallback served by the desktop listener
+- [x] Copyable local URL and QR code
+- [x] Optional Basic authentication
+- [x] Optional HTTPS listener on a separate WebDAV-only port, using a PKCS#12 keystore
+- [x] WebDAV request activity resets the idle auto-off timer
 
-### D4 — Desktop shell and lifecycle
-- [ ] Tray icon with Show / Start–Stop / Quit
-- [ ] Minimise-to-tray and run receiver while the window is hidden
-- [ ] Auto-off after inactivity (Off / 5 / 15 / 30 / 60 min), matching Android
-- [ ] Idle shutdown blocked while a receive is active; reason shown in the UI
-- [ ] Theme mode/pack selection through the shared expressive theme
-- [ ] Drag-and-drop files onto a device card
+### D4 — Desktop shell and lifecycle (complete except drag-and-drop)
+- [x] Tray icon with Show / Start–Stop / Quit
+- [x] Minimise-to-tray and run receiver while the window is hidden
+- [x] Auto-off after inactivity (Off / 5 / 15 / 30 / 60 min), matching Android
+- [x] Idle shutdown blocked while a receive is active; reason shown in the UI
+- [x] Theme mode/pack selection through the shared expressive theme
+- [ ] Drag-and-drop files onto a device card (send via the file picker for now)
 
 ### D5 — Deliberate exclusions (mobile-only or later platform work)
 - Android Share Sheet intake → desktop drag-and-drop/open-with
@@ -52,6 +53,11 @@ and iOS backends remain separate roadmap items.
 - Haptics and Android sound pools → optional desktop UI sounds, not parity-critical
 - Onboarding carousel/radar customisers → expressive polish, tracked separately
 - macOS packaging and iOS backends → roadmap, not part of this milestone
+
+## Remaining follow-ups
+- Automatic pair/direction transfer benchmark and persisted tuning, shared with Android.
+- Drag-and-drop sending from the Devices screen.
+- Bundle the rich WebDAV-UI assets instead of the self-contained fallback page.
 
 ## Verification
 - Desktop CI: `:desktopApp:test` plus Windows MSI and Linux DEB/RPM install smoke tests.

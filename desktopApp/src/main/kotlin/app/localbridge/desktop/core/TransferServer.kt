@@ -10,6 +10,8 @@ import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyWire
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import com.sun.net.httpserver.HttpsConfigurator
+import com.sun.net.httpserver.HttpsServer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -27,7 +29,8 @@ import javax.crypto.spec.SecretKeySpec
  *
  * Implements the same `/api/lobby/v1` routes as the Android server for identity,
  * pairing, transfer approval, encrypted chunks, completion and cancellation.
- * WebDAV/browser mode is intentionally out of scope for the first desktop milestone.
+ * When [webdavEnabled] is set, the same listener also serves the Android-compatible
+ * browser/WebDAV surface (`/api/files` and `/files/...`) from a plain folder.
  */
 class TransferServer(
     private val identityStore: IdentityStore,
@@ -40,8 +43,27 @@ class TransferServer(
     private val autoAcceptPairs: Boolean = false,
     private val avatarId: String = ProfileAvatarPreset.SIGIL.id,
     private val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id,
-    private val onTransferCompleted: ((String, List<File>) -> Unit)? = null
+    private val onTransferCompleted: ((String, List<File>) -> Unit)? = null,
+    private val onActivity: (() -> Unit)? = null,
+    private val webdavEnabled: Boolean = false,
+    private val webdavDir: File? = null,
+    private val webdavAuth: DesktopWebdavHandler.Auth? = null,
+    private val webdavHttps: Boolean = false,
+    private val webdavKeystorePath: String = "",
+    private val webdavKeystorePassword: String = "",
+    private val onWebdavUpload: ((File) -> Unit)? = null
 ) {
+    private val webdav = if (webdavEnabled) {
+        webdavDir?.let { root ->
+            DesktopWebdavHandler(
+                rootProvider = { root },
+                historyStore = historyStore,
+                auth = webdavAuth,
+                onActivity = { onActivity?.invoke() },
+                onUploadCompleted = onWebdavUpload
+            )
+        }
+    } else null
     private companion object {
         val CHUNK_ROUTE = Regex("^${LobbyApi.ROOT}/transfers/([A-Za-z0-9_-]+)/files/(\\d+)/chunks/(\\d+)$")
         const val API = LobbyApi.ROOT
@@ -64,7 +86,12 @@ class TransferServer(
         val temp: File,
         val completedChunks: MutableSet<Int> = ConcurrentHashMap.newKeySet(),
         val inFlightChunks: MutableSet<Int> = ConcurrentHashMap.newKeySet()
-    )
+    ) {
+        fun receivedBytes(chunkSize: Long): Long = completedChunks.sumOf { index ->
+            val offset = index.toLong() * chunkSize
+            if (offset >= meta.size) 0L else minOf(chunkSize, meta.size - offset)
+        }
+    }
 
     private class Incoming(
         val id: String,
@@ -96,6 +123,13 @@ class TransferServer(
     private val incomingTransfers = ConcurrentHashMap<String, Incoming>()
     private val usedTransferIds = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var http: HttpServer? = null
+    @Volatile private var https: HttpsServer? = null
+    @Volatile var webdavTlsPort: Int? = null
+        private set
+    @Volatile var webdavTlsError: String? = null
+        private set
+
+    val webdavTlsActive: Boolean get() = https != null
 
     @Synchronized
     fun start(preferredPort: Int = port): Int {
@@ -105,12 +139,16 @@ class TransferServer(
         for (candidate in candidates) {
             try {
                 val server = HttpServer.create(InetSocketAddress("0.0.0.0", candidate), 0)
-                server.executor = Executors.newFixedThreadPool(8) { runnable ->
+                server.executor = Executors.newFixedThreadPool(24) { runnable ->
                     Thread(runnable, "LoBBY-http").apply { isDaemon = true }
                 }
                 server.createContext(API) { exchange -> handle(exchange) }
+                webdav?.let { handler ->
+                    server.createContext("/") { exchange -> handler.handle(exchange) }
+                }
                 server.start()
                 http = server
+                startSecureWebdav()
                 return server.address.port
             } catch (error: Exception) {
                 lastError = error
@@ -119,10 +157,42 @@ class TransferServer(
         throw lastError ?: IllegalStateException("No free LoBBY server port")
     }
 
+    /**
+     * Android exposes HTTPS WebDAV on a second, WebDAV-only listener so the
+     * native transfer endpoint stays on plain HTTP for older peers. Mirror that
+     * here instead of turning the main listener into TLS-only.
+     */
+    private fun startSecureWebdav() {
+        if (!webdavEnabled || !webdavHttps) return
+        val handler = webdav ?: return
+        webdavTlsError = null
+        runCatching {
+            val secure = HttpsServer.create(InetSocketAddress("0.0.0.0", 0), 0)
+            secure.executor = Executors.newFixedThreadPool(12) { runnable ->
+                Thread(runnable, "LoBBY-https").apply { isDaemon = true }
+            }
+            secure.createContext("/") { exchange -> handler.handle(exchange) }
+            secure.setHttpsConfigurator(
+                HttpsConfigurator(webdavSslContext(webdavKeystorePath, webdavKeystorePassword))
+            )
+            secure.start()
+            https = secure
+            webdavTlsPort = secure.address.port
+        }.onFailure {
+            https = null
+            webdavTlsPort = null
+            webdavTlsError = it.message ?: "The HTTPS WebDAV listener could not start"
+        }
+    }
+
     @Synchronized
     fun stop() {
         http?.stop(0)
         http = null
+        https?.stop(0)
+        https = null
+        webdavTlsPort = null
+        webdavTlsError = null
         incomingTransfers.clear()
         pendingPairs.clear()
         usedTransferIds.clear()
@@ -138,9 +208,14 @@ class TransferServer(
                 files = it.files,
                 totalBytes = it.totalBytes,
                 receivedBytes = it.completedBytes.get(),
-                status = it.state
+                status = it.state,
+                fileReceivedBytes = it.fileStates.map { file -> file.receivedBytes(it.chunkSize) }
             )
         }
+
+    fun hasActiveTransfers(): Boolean = incomingTransfers.values.any {
+        it.state in setOf("accepted", "receiving")
+    } || webdav?.hasActiveUploads() == true
 
     fun pendingPairRequests(): List<PairingRequestUi> {
         val now = System.currentTimeMillis()
@@ -201,6 +276,7 @@ class TransferServer(
 
     private fun handle(exchange: HttpExchange) {
         try {
+            onActivity?.invoke()
             val path = exchange.requestURI.path
             val method = exchange.requestMethod.uppercase()
             when {

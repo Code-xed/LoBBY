@@ -25,10 +25,22 @@ data class IncomingOfferUi(
     val files: List<TransferFileInfo>,
     val totalBytes: Long,
     val receivedBytes: Long,
-    val status: String
+    val status: String,
+    val fileReceivedBytes: List<Long> = emptyList()
 ) {
     val progress: Float
         get() = if (totalBytes <= 0L) 0f else (receivedBytes.toFloat() / totalBytes).coerceIn(0f, 1f)
+}
+
+/** Progress for one file in an active outgoing transfer. */
+data class SendFileUi(
+    val name: String,
+    val size: Long,
+    val transferredBytes: Long = 0L
+) {
+    val done: Boolean get() = size <= 0L || transferredBytes >= size
+    val progress: Float
+        get() = if (size <= 0L) 1f else (transferredBytes.toFloat() / size).coerceIn(0f, 1f)
 }
 
 data class SendUiState(
@@ -39,6 +51,7 @@ data class SendUiState(
     val speedBytesPerSecond: Double = 0.0,
     val etaSeconds: Long? = null,
     val currentFile: String = "",
+    val files: List<SendFileUi> = emptyList(),
     val paused: Boolean = false,
     val finished: Boolean = false,
     val error: String? = null

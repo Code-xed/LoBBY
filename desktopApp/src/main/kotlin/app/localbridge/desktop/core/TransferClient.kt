@@ -4,6 +4,8 @@ import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferFileInfo
+import app.localbridge.shared.TransferProfile
+import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyWire
@@ -15,6 +17,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -27,7 +36,8 @@ class TransferClient(
     private val identityStore: IdentityStore,
     private val deviceName: String,
     private val avatarId: String = ProfileAvatarPreset.SIGIL.id,
-    private val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
+    private val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id,
+    private val transferTuning: TransferTuning = TransferTuning.preset(TransferProfile.BALANCED)
 ) {
     data class SendOutcome(
         val transferId: String,
@@ -99,8 +109,10 @@ class TransferClient(
     ): SendOutcome {
         require(files.isNotEmpty()) { "Choose at least one file" }
         val local = identityStore.identity()
+        val tuning = transferTuning.normalized()
         var transferId: String? = null
         var completed = false
+        var progressFiles = files.map { SendFileUi(it.name, it.length()) }
         try {
             onProgress(SendUiState(device.name, "Checking device…"))
 
@@ -132,9 +144,11 @@ class TransferClient(
             val wireFiles = prepared.mapIndexed { index, meta ->
                 if (index == previewIndex && preview != null) meta.copy(preview = preview) else meta
             }
+            val initialFiles = prepared.map { SendFileUi(name = it.name, size = it.size) }
+            progressFiles = initialFiles
             val filesText = filesArrayJson(wireFiles)
             val senderName = deviceName.take(80)
-            val chunkSize = 8L * 1024L * 1024L
+            val chunkSize = tuning.chunkSizeMiB.toLong() * 1024L * 1024L
             val newTransferId = UUID.randomUUID().toString().replace("-", "")
             transferId = newTransferId
             val timestamp = System.currentTimeMillis()
@@ -169,7 +183,8 @@ class TransferClient(
                 SendUiState(
                     deviceName = device.name,
                     status = "Waiting for approval…",
-                    totalBytes = totalBytes
+                    totalBytes = totalBytes,
+                    files = initialFiles
                 )
             )
             val accepted = awaitAcceptance(
@@ -180,6 +195,7 @@ class TransferClient(
                 senderId = local.deviceId,
                 trustedReceiverKey = remoteKey,
                 totalBytes = totalBytes,
+                files = initialFiles,
                 onProgress = onProgress,
                 isCancelled = isCancelled
             )
@@ -191,75 +207,122 @@ class TransferClient(
                 local.deviceId,
                 remoteId
             )
-            var transferred = 0L
+            val fileBytes = Array(prepared.size) { AtomicLong(0L) }
+            val transferred = AtomicLong(0L)
+            val abort = AtomicBoolean(false)
             val startedAt = System.nanoTime()
-            onProgress(
-                SendUiState(
-                    deviceName = device.name,
-                    status = "Sending…",
-                    totalBytes = totalBytes
-                )
-            )
-            prepared.forEachIndexed { fileIndex, meta ->
-                val file = files[fileIndex]
-                val chunkCount = if (meta.size <= 0L) 0 else (((meta.size - 1L) / chunkSize) + 1L).toInt()
-                for (chunkIndex in 0 until chunkCount) {
-                    while (isPaused()) {
-                        if (isCancelled()) throw InterruptedException("Transfer cancelled")
-                        onProgress(
-                            SendUiState(
-                                deviceName = device.name,
-                                status = "Paused",
-                                totalBytes = totalBytes,
-                                transferredBytes = transferred,
-                                speedBytesPerSecond = 0.0,
-                                etaSeconds = null,
-                                currentFile = meta.name,
-                                paused = true
-                            )
+            val progressLock = Any()
+            var lastPublishAt = 0L
+
+            fun publish(statusText: String, paused: Boolean = false, force: Boolean = false) {
+                synchronized(progressLock) {
+                    val now = System.nanoTime()
+                    if (!force && now - lastPublishAt < 90_000_000L) return
+                    lastPublishAt = now
+                    val doneBytes = transferred.get()
+                    val elapsed = ((now - startedAt) / 1_000_000_000.0).coerceAtLeast(0.001)
+                    val speed = if (paused) 0.0 else doneBytes / elapsed
+                    val progressList = prepared.mapIndexed { index, info ->
+                        SendFileUi(
+                            name = info.name,
+                            size = info.size,
+                            transferredBytes = fileBytes[index].get()
                         )
-                        Thread.sleep(150L)
                     }
-                    if (isCancelled()) throw InterruptedException("Transfer cancelled")
-                    val offset = chunkIndex.toLong() * chunkSize
-                    val length = minOf(chunkSize, meta.size - offset)
-                    uploadChunk(
-                        device = device,
-                        transferId = newTransferId,
-                        file = file,
-                        fileIndex = fileIndex,
-                        chunkIndex = chunkIndex,
-                        offset = offset,
-                        length = length,
-                        sessionKey = sessionKey,
-                        isCancelled = isCancelled
-                    )
-                    transferred += length
-                    val elapsed = ((System.nanoTime() - startedAt) / 1_000_000_000.0).coerceAtLeast(0.001)
-                    val speed = transferred / elapsed
-                    val remaining = (totalBytes - transferred).coerceAtLeast(0L)
+                    progressFiles = progressList
+                    val remaining = (totalBytes - doneBytes).coerceAtLeast(0L)
                     onProgress(
                         SendUiState(
                             deviceName = device.name,
-                            status = "Sending…",
+                            status = statusText,
                             totalBytes = totalBytes,
-                            transferredBytes = transferred,
+                            transferredBytes = doneBytes,
                             speedBytesPerSecond = speed,
-                            etaSeconds = if (speed > 0.0) (remaining / speed).toLong() else null,
-                            currentFile = meta.name
+                            etaSeconds = if (speed > 0.0 && !paused) (remaining / speed).toLong() else null,
+                            currentFile = progressList.firstOrNull { !it.done }?.name
+                                ?: progressList.lastOrNull()?.name.orEmpty(),
+                            files = progressList,
+                            paused = paused
                         )
                     )
                 }
             }
-            onProgress(
-                SendUiState(
-                    deviceName = device.name,
-                    status = "Finalizing…",
-                    totalBytes = totalBytes,
-                    transferredBytes = totalBytes,
-                    currentFile = prepared.lastOrNull()?.name.orEmpty()
-                )
-            )
+
+            fun awaitResume() {
+                while (isPaused()) {
+                    if (abort.get() || isCancelled()) throw InterruptedException("Transfer cancelled")
+                    publish("Paused", paused = true, force = true)
+                    Thread.sleep(150L)
+                }
+            }
+
+            publish("Sending…", force = true)
+            val pendingFiles = prepared.count { it.size > 0L }
+            val filePool = Executors.newFixedThreadPool(
+                minOf(tuning.maxParallelFiles, pendingFiles.coerceAtLeast(1)).coerceAtLeast(1)
+            ) { runnable -> Thread(runnable, "LoBBY-send-file").apply { isDaemon = true } }
+            val chunkPool = Executors.newFixedThreadPool(tuning.maxConnections.coerceAtLeast(1)) { runnable ->
+                Thread(runnable, "LoBBY-send-chunk").apply { isDaemon = true }
+            }
+            try {
+                val futures = prepared.mapIndexedNotNull { fileIndex, meta ->
+                    if (meta.size <= 0L) return@mapIndexedNotNull null
+                    filePool.submit {
+                        if (abort.get()) return@submit
+                        val chunkCount = (((meta.size - 1L) / chunkSize) + 1L).toInt()
+                        val nextChunk = AtomicInteger(0)
+                        val workers = minOf(tuning.connectionsPerFile, chunkCount).coerceAtLeast(1)
+                        val latch = CountDownLatch(workers)
+                        val errors = ConcurrentLinkedQueue<Throwable>()
+                        repeat(workers) {
+                            chunkPool.execute {
+                                try {
+                                    while (!abort.get()) {
+                                        val chunkIndex = nextChunk.getAndIncrement()
+                                        if (chunkIndex >= chunkCount) break
+                                        awaitResume()
+                                        val offset = chunkIndex.toLong() * chunkSize
+                                        val length = minOf(chunkSize, meta.size - offset)
+                                        uploadChunk(
+                                            device = device,
+                                            transferId = newTransferId,
+                                            file = files[fileIndex],
+                                            fileIndex = fileIndex,
+                                            chunkIndex = chunkIndex,
+                                            offset = offset,
+                                            length = length,
+                                            sessionKey = sessionKey,
+                                            bufferSize = tuning.bufferKiB * 1024,
+                                            isCancelled = { abort.get() || isCancelled() }
+                                        )
+                                        fileBytes[fileIndex].addAndGet(length)
+                                        transferred.addAndGet(length)
+                                        if (!isPaused()) publish("Sending…")
+                                    }
+                                } catch (error: Throwable) {
+                                    errors.add(error)
+                                    abort.set(true)
+                                } finally {
+                                    latch.countDown()
+                                }
+                            }
+                        }
+                        latch.await()
+                        errors.peek()?.let { throw it }
+                    }
+                }
+                futures.forEach { future ->
+                    try {
+                        future.get()
+                    } catch (error: ExecutionException) {
+                        throw error.cause ?: error
+                    }
+                }
+            } finally {
+                filePool.shutdownNow()
+                chunkPool.shutdownNow()
+            }
+            publish("Finalizing…", force = true)
             requestJson(
                 device.baseUrl + LobbyApi.transferComplete(newTransferId),
                 "POST",
@@ -289,6 +352,7 @@ class TransferClient(
                 SendUiState(
                     deviceName = device.name,
                     status = message,
+                    files = progressFiles,
                     finished = true,
                     error = message
                 )
@@ -305,6 +369,7 @@ class TransferClient(
         senderId: String,
         trustedReceiverKey: String,
         totalBytes: Long,
+        files: List<SendFileUi>,
         onProgress: (SendUiState) -> Unit,
         isCancelled: () -> Boolean
     ): JSONObject {
@@ -333,7 +398,8 @@ class TransferClient(
                 SendUiState(
                     deviceName = device.name,
                     status = "Waiting for approval…",
-                    totalBytes = totalBytes
+                    totalBytes = totalBytes,
+                    files = files
                 )
             )
             Thread.sleep(1_000L)
@@ -352,6 +418,7 @@ class TransferClient(
         offset: Long,
         length: Long,
         sessionKey: SecretKeySpec,
+        bufferSize: Int,
         isCancelled: () -> Boolean
     ) {
         val path = LobbyApi.transferChunk(transferId, fileIndex, chunkIndex)
@@ -387,7 +454,7 @@ class TransferClient(
                                 fileIndex = fileIndex,
                                 chunkIndex = chunkIndex,
                                 offset = offset,
-                                bufferSize = 256 * 1024,
+                                bufferSize = bufferSize,
                                 cancelled = isCancelled,
                                 onPlainBytes = { }
                             )

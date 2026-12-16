@@ -6,22 +6,35 @@ import androidx.compose.runtime.setValue
 import app.localbridge.desktop.core.AppPaths
 import app.localbridge.desktop.core.DesktopDiscoveryPort
 import app.localbridge.desktop.core.DesktopSettings
+import app.localbridge.desktop.core.DesktopWebdavHandler
 import app.localbridge.desktop.core.HistoryStore
 import app.localbridge.desktop.core.IdentityStore
 import app.localbridge.desktop.core.IncomingOfferUi
 import app.localbridge.desktop.core.LocalIdentity
 import app.localbridge.desktop.core.PairCodeUi
 import app.localbridge.desktop.core.PairingRequestUi
+import app.localbridge.desktop.core.SendFileUi
 import app.localbridge.desktop.core.SendUiState
 import app.localbridge.desktop.core.SettingsStore
 import app.localbridge.desktop.core.TransferClient
 import app.localbridge.desktop.core.TransferServer
 import app.localbridge.desktop.core.TrustedPeer
+import app.localbridge.desktop.core.formatBytes
 import app.localbridge.desktop.core.mimeTypeOf
+import app.localbridge.desktop.core.webdavSslContext
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.core.LobbyPorts
 import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.swing.SwingUtilities
 
 enum class DesktopSection { DEVICES, TRANSFERS, SETTINGS }
@@ -44,6 +57,14 @@ class DesktopController(root: File = AppPaths.dataDir) {
     var serverPort by mutableStateOf<Int?>(null)
         private set
     var serverError by mutableStateOf<String?>(null)
+        private set
+    var receiverRunning by mutableStateOf(false)
+        private set
+    var serverUrl by mutableStateOf<String?>(null)
+        private set
+    var autoOffDeferred by mutableStateOf(false)
+        private set
+    var webdavTlsError by mutableStateOf<String?>(null)
         private set
     var incomingOffers by mutableStateOf<List<IncomingOfferUi>>(emptyList())
         private set
@@ -69,14 +90,23 @@ class DesktopController(root: File = AppPaths.dataDir) {
         private set
 
     @Volatile private var historyDirty = true
+    @Volatile private var receiverActive = false
+    private val lastActivityAt = AtomicLong(System.currentTimeMillis())
+    private val autoOffScheduler: ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "LoBBY-auto-off").apply { isDaemon = true }
+        }
     private val pairCancel = AtomicBoolean(false)
     private val sendCancel = AtomicBoolean(false)
     private val sendPaused = AtomicBoolean(false)
     private val notifiedOffers = mutableSetOf<String>()
     private val notifiedPairs = mutableSetOf<String>()
+    private var lastSendDevice: DiscoveredDevice? = null
+    private var lastSendFiles: List<File> = emptyList()
 
     init {
         startServices()
+        autoOffScheduler.scheduleWithFixedDelay({ checkAutoOff() }, 15L, 15L, TimeUnit.SECONDS)
     }
 
     fun identity(): LocalIdentity = identity
@@ -99,6 +129,11 @@ class DesktopController(root: File = AppPaths.dataDir) {
     private fun startServices() {
         stopServices()
         val downloadDir = File(settings.downloadDir).apply { mkdirs() }
+        val webdavAuth = if (settings.webdavRequireAuth &&
+            settings.webdavUser.isNotBlank() && settings.webdavPassword.isNotBlank()
+        ) {
+            DesktopWebdavHandler.Auth(settings.webdavUser, settings.webdavPassword)
+        } else null
         val receiver = TransferServer(
             identityStore = identityStore,
             downloadDir = downloadDir,
@@ -118,6 +153,25 @@ class DesktopController(root: File = AppPaths.dataDir) {
                         else "${files.size} files from ${senderName.removePrefix("LoBBY-")}"
                     )
                 }
+            },
+            onActivity = {
+                lastActivityAt.set(System.currentTimeMillis())
+                if (autoOffDeferred) ui { autoOffDeferred = false }
+            },
+            webdavEnabled = settings.webdavEnabled,
+            webdavDir = File(settings.webdavDir),
+            webdavAuth = webdavAuth,
+            webdavHttps = settings.webdavHttps,
+            webdavKeystorePath = settings.webdavKeystorePath,
+            webdavKeystorePassword = settings.webdavKeystorePassword,
+            onWebdavUpload = { file ->
+                historyDirty = true
+                ui {
+                    DesktopNotifier.notify(
+                        "Browser upload received",
+                        "${file.name} · ${formatBytes(file.length())}"
+                    )
+                }
             }
         )
         receiver.onIncomingChanged = { historyDirty = true }
@@ -126,7 +180,14 @@ class DesktopController(root: File = AppPaths.dataDir) {
         try {
             val actualPort = receiver.start(settings.port)
             serverPort = actualPort
+            val securePort = if (receiver.webdavTlsActive) receiver.webdavTlsPort else null
+            serverUrl = localUrl(securePort ?: actualPort, secure = securePort != null)
+            webdavTlsError = receiver.webdavTlsError
             serverError = null
+            receiverRunning = true
+            receiverActive = true
+            autoOffDeferred = false
+            lastActivityAt.set(System.currentTimeMillis())
             discovery.advertise(
                 port = actualPort,
                 deviceName = settings.deviceName.take(50),
@@ -140,17 +201,73 @@ class DesktopController(root: File = AppPaths.dataDir) {
             serverError = error.message ?: "Could not start the LoBBY receiver"
             receiver.stop()
             server = null
+            receiverRunning = false
+            receiverActive = false
+            serverUrl = null
+            webdavTlsError = null
         }
     }
 
     private fun stopServices() {
+        receiverActive = false
+        autoOffDeferred = false
         discovery.stop()
         discovered = emptyList()
         server?.stop()
         server = null
         serverPort = null
+        serverUrl = null
+        receiverRunning = false
+        webdavTlsError = null
         incomingOffers = emptyList()
         pairingRequests = emptyList()
+    }
+
+    fun startReceiver() {
+        if (receiverActive) return
+        startServices()
+        if (receiverActive) notice = "Receiver started"
+    }
+
+    fun stopReceiver() {
+        if (!receiverActive) return
+        stopServices()
+        notice = "Receiver stopped"
+    }
+
+    private fun checkAutoOff() {
+        val minutes = settings.autoOffMinutes
+        if (minutes <= 0 || !receiverActive) return
+        val idleMs = System.currentTimeMillis() - lastActivityAt.get()
+        if (idleMs < minutes * 60_000L) return
+        val receiver = server ?: return
+        if (receiver.hasActiveTransfers()) {
+            ui { autoOffDeferred = true }
+            return
+        }
+        ui {
+            val current = server ?: return@ui
+            if (!receiverActive || current.hasActiveTransfers()) {
+                autoOffDeferred = true
+                return@ui
+            }
+            stopServices()
+            autoOffDeferred = false
+            notice = "LoBBY turned off after $minutes min of inactivity"
+        }
+    }
+
+    private fun localUrl(port: Int, secure: Boolean): String {
+        val address = runCatching {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .asSequence()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList().asSequence() }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull { it.isSiteLocalAddress }
+                ?.hostAddress
+        }.getOrNull() ?: "127.0.0.1"
+        return LobbyPorts.webdavUrl(address, port, secure = secure)
     }
 
     /** Called from the Compose frame clock while the window is open. */
@@ -235,7 +352,8 @@ class DesktopController(root: File = AppPaths.dataDir) {
                     identityStore,
                     settings.deviceName,
                     settings.avatarId,
-                    settings.avatarColorId
+                    settings.avatarColorId,
+                    settings.transferTuning()
                 ).pair(
                     device = device,
                     onCode = { code -> ui { pairCode = code } },
@@ -276,10 +394,13 @@ class DesktopController(root: File = AppPaths.dataDir) {
         sending = true
         sendCancel.set(false)
         sendPaused.set(false)
+        lastSendDevice = device
+        lastSendFiles = selected
         sendStateCache = SendUiState(
             deviceName = device.name,
             status = "Preparing…",
-            totalBytes = selected.sumOf { it.length() }
+            totalBytes = selected.sumOf { it.length() },
+            files = selected.map { SendFileUi(it.name, it.length()) }
         )
         navigate(DesktopSection.TRANSFERS)
         Thread({
@@ -288,7 +409,8 @@ class DesktopController(root: File = AppPaths.dataDir) {
                     identityStore,
                     settings.deviceName,
                     settings.avatarId,
-                    settings.avatarColorId
+                    settings.avatarColorId,
+                    settings.transferTuning()
                 ).send(
                     device = device,
                     files = selected,
@@ -307,7 +429,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
                             mimeType = mimeTypeOf(file),
                             timestamp = now,
                             status = "completed",
-                            uri = "",
+                            uri = file.absolutePath,
                             direction = "out"
                         )
                     )
@@ -348,29 +470,49 @@ class DesktopController(root: File = AppPaths.dataDir) {
         sendState = null
     }
 
-    fun applySettings(
-        deviceName: String,
-        downloadDir: String,
-        autoAcceptTrusted: Boolean,
-        autoAcceptAll: Boolean,
-        avatarId: String? = null,
-        avatarColorId: String? = null
-    ): Boolean {
-        val cleanName = deviceName.trim().ifBlank { AppPaths.defaultDeviceName }.take(80)
-        val folder = File(downloadDir)
+    fun retrySend() {
+        val device = lastSendDevice ?: return
+        val files = lastSendFiles
+        if (files.isEmpty()) return
+        clearSendStatus()
+        sendFiles(device, files)
+    }
+
+    fun applySettings(candidate: DesktopSettings): Boolean {
+        val cleanName = candidate.deviceName.trim().ifBlank { AppPaths.defaultDeviceName }.take(80)
+        val folder = File(candidate.downloadDir)
         if ((!folder.exists() && !folder.mkdirs()) || !folder.isDirectory || !folder.canWrite()) {
             notice = "That download folder is not writable"
             return false
         }
-        val updated = settings.copy(
+        val webdavFolder = File(candidate.webdavDir)
+        if (candidate.webdavEnabled &&
+            ((!webdavFolder.exists() && !webdavFolder.mkdirs()) || !webdavFolder.isDirectory || !webdavFolder.canRead())
+        ) {
+            notice = "That WebDAV folder is not readable"
+            return false
+        }
+        if (candidate.webdavEnabled && candidate.webdavRequireAuth &&
+            (candidate.webdavUser.isBlank() || candidate.webdavPassword.isBlank())
+        ) {
+            notice = "Enter a WebDAV username and password"
+            return false
+        }
+        if (candidate.webdavEnabled && candidate.webdavHttps) {
+            runCatching {
+                webdavSslContext(candidate.webdavKeystorePath, candidate.webdavKeystorePassword)
+            }.onFailure {
+                notice = "HTTPS keystore: ${it.message ?: "could not be loaded"}"
+                return false
+            }
+        }
+        val updated = candidate.copy(
             deviceName = cleanName,
-            avatarId = app.localbridge.shared.ProfileAvatarPreset.fromId(avatarId ?: settings.avatarId).id,
-            avatarColorId = app.localbridge.shared.ProfileAvatarColorPreset.fromId(
-                avatarColorId ?: settings.avatarColorId
-            ).id,
+            avatarId = app.localbridge.shared.ProfileAvatarPreset.fromId(candidate.avatarId).id,
+            avatarColorId = app.localbridge.shared.ProfileAvatarColorPreset.fromId(candidate.avatarColorId).id,
             downloadDir = folder.absolutePath,
-            autoAcceptTrusted = autoAcceptTrusted,
-            autoAcceptAll = autoAcceptAll
+            webdavDir = webdavFolder.absolutePath,
+            autoOffMinutes = candidate.autoOffMinutes.coerceIn(0, 24 * 60)
         )
         settingsStore.save(updated)
         settings = updated
@@ -383,6 +525,14 @@ class DesktopController(root: File = AppPaths.dataDir) {
         identityStore.forget(peer.deviceId)
         trustedPeers = identityStore.peers()
         notice = "Forgot ${peer.name.removePrefix("LoBBY-")}"
+    }
+
+    fun renamePeer(peer: TrustedPeer, name: String): Boolean {
+        val clean = name.trim().ifBlank { "LoBBY device" }.take(80)
+        identityStore.rename(peer.deviceId, clean)
+        trustedPeers = identityStore.peers()
+        notice = "Renamed to ${clean.removePrefix("LoBBY-")}"
+        return true
     }
 
     fun removeHistory(entry: TransferHistoryEntry) {
@@ -401,6 +551,12 @@ class DesktopController(root: File = AppPaths.dataDir) {
             .onFailure { notice = "Could not open the download folder" }
     }
 
+    fun copyText(text: String, label: String = "Copied") {
+        runCatching {
+            Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
+        }.onSuccess { notice = label }.onFailure { notice = "Could not copy to the clipboard" }
+    }
+
     fun openFile(entry: TransferHistoryEntry) {
         if (entry.uri.isBlank()) return
         val file = File(entry.uri)
@@ -413,6 +569,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
     fun shutdown() {
         pairCancel.set(true)
         sendCancel.set(true)
+        autoOffScheduler.shutdownNow()
         stopServices()
         DesktopNotifier.dispose()
     }

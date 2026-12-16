@@ -129,6 +129,24 @@ class IdentityStore(root: File) {
         peersFile.writeText(array.toString(), Charsets.UTF_8)
     }
 
+    fun rename(deviceId: String, name: String) = synchronized(lock) {
+        val clean = name.trim().ifBlank { "LoBBY device" }.take(80)
+        val updated = peers().map { if (it.deviceId == deviceId) it.copy(name = clean) else it }
+        val array = JSONArray()
+        updated.forEach {
+            array.put(
+                JSONObject()
+                    .put("id", it.deviceId)
+                    .put("name", it.name)
+                    .put("key", it.publicKey)
+                    .put("added", it.addedAt)
+                    .put("avatar", it.avatarId)
+                    .put("avatarColor", it.avatarColorId)
+            )
+        }
+        peersFile.writeText(array.toString(), Charsets.UTF_8)
+    }
+
     companion object {
         fun verify(publicKeyBase64: String, payload: ByteArray, signatureBase64: String): Boolean = try {
             val key = KeyFactory.getInstance("EC")

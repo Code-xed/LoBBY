@@ -82,7 +82,10 @@ import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.StatusPill
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.components.DeviceAvatarV2
+import app.localbridge.shared.design.LobbyThemePack
+import app.localbridge.shared.design.ThemeMode
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.AndroidLogo
@@ -91,7 +94,7 @@ import com.adamglin.phosphoricons.bold.CaretRight
 import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.bold.DeviceTablet
 import com.adamglin.phosphoricons.bold.Devices
-import com.adamglin.phosphoricons.bold.File
+import com.adamglin.phosphoricons.bold.File as FileIcon
 import com.adamglin.phosphoricons.bold.FolderOpen
 import com.adamglin.phosphoricons.bold.Gear
 import com.adamglin.phosphoricons.bold.Laptop
@@ -103,9 +106,14 @@ import com.adamglin.phosphoricons.bold.Trash
 import com.adamglin.phosphoricons.bold.Tray
 import com.adamglin.phosphoricons.bold.WindowsLogo
 import com.adamglin.phosphoricons.bold.X
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.delay
 import java.awt.FileDialog
 import java.awt.Frame
+import java.awt.image.BufferedImage
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -127,7 +135,10 @@ fun LobbyDesktopApp(controller: DesktopController) {
 
 @Composable
 internal fun LobbyDesktopContent(controller: DesktopController) {
-    LobbyExpressiveTheme {
+    LobbyExpressiveTheme(
+        themeMode = controller.settings.themeMode,
+        themePack = controller.settings.themePack
+    ) {
         Box(Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier.fillMaxSize().padding(18.dp),
@@ -186,9 +197,9 @@ private fun DesktopSidebar(controller: DesktopController) {
             )
             Spacer(Modifier.height(18.dp))
             StatusPill(
-                active = controller.serverPort != null,
+                active = controller.receiverRunning,
                 activeText = "VISIBLE :${controller.serverPort}",
-                idleText = "RECEIVER OFFLINE"
+                idleText = if (controller.settings.autoOffMinutes > 0) "AUTO-OFF ${controller.settings.autoOffMinutes}M" else "RECEIVER OFFLINE"
             )
             Spacer(Modifier.height(22.dp))
             NavItem(
@@ -245,20 +256,13 @@ private fun SmallIdentityCard(controller: DesktopController) {
         color = colors.surfaceContainerLow.copy(alpha = 0.8f)
     ) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = colors.primaryContainer,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        platformIcon(DesktopPlatform.current),
-                        contentDescription = null,
-                        tint = colors.onPrimaryContainer,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
+            DeviceAvatarV2(
+                name = controller.settings.deviceName,
+                trusted = false,
+                size = 38.dp,
+                avatarId = controller.settings.avatarId,
+                avatarColorId = controller.settings.avatarColorId
+            )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -768,6 +772,35 @@ private fun IncomingOfferCard(controller: DesktopController, offer: IncomingOffe
                     fontSize = 11.sp,
                     color = colors.onSecondaryContainer.copy(alpha = 0.8f)
                 )
+                if (offer.files.size > 1 && offer.fileReceivedBytes.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    offer.files.forEachIndexed { index, file ->
+                        val received = offer.fileReceivedBytes.getOrElse(index) { 0L }
+                        val fileProgress = if (file.size <= 0L) 1f
+                        else (received.toFloat() / file.size).coerceIn(0f, 1f)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = file.name,
+                                fontSize = 10.sp,
+                                color = colors.onSecondaryContainer.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${(fileProgress * 100).toInt()}%",
+                                fontSize = 10.sp,
+                                color = colors.onSecondaryContainer.copy(alpha = 0.65f)
+                            )
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        ExpressiveProgressBar(
+                            progress = fileProgress,
+                            modifier = Modifier.fillMaxWidth().height(3.dp)
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
             }
         }
     }
@@ -829,6 +862,12 @@ private fun PairingRequestCard(controller: DesktopController, request: PairingRe
 
 @Composable
 private fun TransfersScreen(controller: DesktopController) {
+    var historyFilter by remember { mutableStateOf("all") }
+    val filteredHistory = when (historyFilter) {
+        "in" -> controller.history.filter { it.direction != "out" }
+        "out" -> controller.history.filter { it.direction == "out" }
+        else -> controller.history
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -862,9 +901,35 @@ private fun TransfersScreen(controller: DesktopController) {
                 )
             }
         } else {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("all" to "All", "in" to "Received", "out" to "Sent").forEach { (key, label) ->
+                        val selected = historyFilter == key
+                        if (selected) {
+                            Button(onClick = { historyFilter = key }, shape = CircleShape) {
+                                Text(label, fontSize = 11.sp)
+                            }
+                        } else {
+                            OutlinedButton(onClick = { historyFilter = key }, shape = CircleShape) {
+                                Text(label, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
             item { SectionHeader("History") }
-            itemsIndexed(controller.history) { _, entry ->
-                HistoryRow(controller, entry)
+            if (filteredHistory.isEmpty()) {
+                item {
+                    EmptyState(
+                        icon = PhosphorIcons.Bold.Tray,
+                        title = "Nothing in this filter",
+                        text = "Transfers in the other direction are still listed under their own filter."
+                    )
+                }
+            } else {
+                itemsIndexed(filteredHistory) { _, entry ->
+                    HistoryRow(controller, entry)
+                }
             }
         }
     }
@@ -921,8 +986,14 @@ private fun ActiveSendCard(controller: DesktopController, state: SendUiState) {
                         Text("Cancel", fontSize = 12.sp)
                     }
                 } else {
+                    if (state.error != null && !state.error.contains("cancel", ignoreCase = true)) {
+                        Button(onClick = controller::retrySend, shape = CircleShape) {
+                            Text("Retry", fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                    }
                     TextButton(onClick = controller::clearSendStatus) {
-                        Text("Dismiss", fontSize = 12.sp)
+                        Text("Done", fontSize = 12.sp)
                     }
                 }
             }
@@ -950,6 +1021,46 @@ private fun ActiveSendCard(controller: DesktopController, state: SendUiState) {
                         color = if (state.error != null) colors.error else colors.onPrimaryContainer.copy(alpha = 0.8f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (state.files.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                state.files.take(6).forEach { file ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (file.done) PhosphorIcons.Bold.Check else PhosphorIcons.Bold.FileIcon,
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer.copy(alpha = 0.75f),
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = file.name,
+                            fontSize = 11.sp,
+                            color = colors.onPrimaryContainer.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${formatBytes(file.transferredBytes)} / ${formatBytes(file.size)}",
+                            fontSize = 10.sp,
+                            color = colors.onPrimaryContainer.copy(alpha = 0.65f)
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    ExpressiveProgressBar(
+                        progress = file.progress,
+                        modifier = Modifier.fillMaxWidth().height(4.dp)
+                    )
+                    Spacer(Modifier.height(7.dp))
+                }
+                if (state.files.size > 6) {
+                    Text(
+                        text = "+${state.files.size - 6} more file(s)",
+                        fontSize = 10.sp,
+                        color = colors.onPrimaryContainer.copy(alpha = 0.7f)
                     )
                 }
             }
@@ -1007,11 +1118,11 @@ private fun HistoryRow(controller: DesktopController, entry: TransferHistoryEntr
                 )
                 Spacer(Modifier.width(6.dp))
             }
-            if (incoming && entry.uri.isNotBlank()) {
+            if (entry.uri.isNotBlank()) {
                 IconButton(onClick = { controller.openFile(entry) }) {
                     Icon(
-                        PhosphorIcons.Bold.CaretRight,
-                        contentDescription = "Open",
+                        imageVector = if (incoming) PhosphorIcons.Bold.CaretRight else PhosphorIcons.Bold.FolderOpen,
+                        contentDescription = if (incoming) "Open" else "Show in folder",
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
@@ -1033,6 +1144,25 @@ private fun SettingsScreen(controller: DesktopController) {
     var acceptAll by remember(controller.settings.autoAcceptAll) { mutableStateOf(controller.settings.autoAcceptAll) }
     var avatarId by remember(controller.settings.avatarId) { mutableStateOf(controller.settings.avatarId) }
     var avatarColorId by remember(controller.settings.avatarColorId) { mutableStateOf(controller.settings.avatarColorId) }
+    var autoOff by remember(controller.settings.autoOffMinutes) { mutableStateOf(controller.settings.autoOffMinutes) }
+    var transferProfile by remember(controller.settings.transferProfile) { mutableStateOf(controller.settings.transferProfile) }
+    var customFiles by remember(controller.settings.customMaxParallelFiles) { mutableStateOf(controller.settings.customMaxParallelFiles.toString()) }
+    var customPerFile by remember(controller.settings.customConnectionsPerFile) { mutableStateOf(controller.settings.customConnectionsPerFile.toString()) }
+    var customConnections by remember(controller.settings.customMaxConnections) { mutableStateOf(controller.settings.customMaxConnections.toString()) }
+    var customChunk by remember(controller.settings.customChunkSizeMiB) { mutableStateOf(controller.settings.customChunkSizeMiB.toString()) }
+    var customBuffer by remember(controller.settings.customBufferKiB) { mutableStateOf(controller.settings.customBufferKiB.toString()) }
+    var webdavEnabled by remember(controller.settings.webdavEnabled) { mutableStateOf(controller.settings.webdavEnabled) }
+    var webdavDir by remember(controller.settings.webdavDir) { mutableStateOf(controller.settings.webdavDir) }
+    var webdavAuth by remember(controller.settings.webdavRequireAuth) { mutableStateOf(controller.settings.webdavRequireAuth) }
+    var webdavUser by remember(controller.settings.webdavUser) { mutableStateOf(controller.settings.webdavUser) }
+    var webdavPassword by remember(controller.settings.webdavPassword) { mutableStateOf(controller.settings.webdavPassword) }
+    var webdavHttps by remember(controller.settings.webdavHttps) { mutableStateOf(controller.settings.webdavHttps) }
+    var keystorePath by remember(controller.settings.webdavKeystorePath) { mutableStateOf(controller.settings.webdavKeystorePath) }
+    var keystorePassword by remember(controller.settings.webdavKeystorePassword) { mutableStateOf(controller.settings.webdavKeystorePassword) }
+    var themeMode by remember(controller.settings.themeMode) { mutableStateOf(controller.settings.themeMode) }
+    var themePack by remember(controller.settings.themePack) { mutableStateOf(controller.settings.themePack) }
+    var renamingPeer by remember { mutableStateOf<TrustedPeer?>(null) }
+    var renameValue by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -1149,16 +1279,39 @@ private fun SettingsScreen(controller: DesktopController) {
         SettingsCard("This device") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "Receiver port",
+                    text = "Receiver",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = controller.serverPort?.toString() ?: "offline",
+                    text = if (controller.receiverRunning) "on :${controller.serverPort}" else "offline",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (controller.receiverRunning) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (controller.receiverRunning) {
+                    OutlinedButton(onClick = controller::stopReceiver, shape = CircleShape) {
+                        Text("Stop receiving", fontSize = 12.sp)
+                    }
+                } else {
+                    Button(onClick = controller::startReceiver, shape = CircleShape) {
+                        Text("Start receiving", fontSize = 12.sp)
+                    }
+                }
+            }
+            if (controller.serverUrl != null && controller.settings.webdavEnabled) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = controller.serverUrl.orEmpty(),
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
             Text(
@@ -1166,8 +1319,48 @@ private fun SettingsScreen(controller: DesktopController) {
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp)
+                modifier = Modifier.padding(top = 8.dp)
             )
+            Spacer(Modifier.height(14.dp))
+            Text("Turn off after inactivity", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0, 5, 15, 30, 60).forEach { minutes ->
+                    val label = if (minutes == 0) "Off" else "${minutes}m"
+                    val selected = autoOff == minutes
+                    if (selected) {
+                        Button(
+                            onClick = { autoOff = minutes },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text(label, fontSize = 11.sp, maxLines = 1) }
+                    } else {
+                        OutlinedButton(
+                            onClick = { autoOff = minutes },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.weight(1f)
+                        ) { Text(label, fontSize = 11.sp, maxLines = 1) }
+                    }
+                }
+            }
+            Text(
+                text = "Any native, browser or WebDAV request resets the timer. Active transfers postpone shutdown.",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 14.sp,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+            if (controller.autoOffDeferred) {
+                Text(
+                    text = "Auto-off paused: a transfer or upload is still active.",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
         }
         SettingsCard("Download folder") {
             Text(
@@ -1196,6 +1389,291 @@ private fun SettingsScreen(controller: DesktopController) {
                 Text("Choose folder", fontSize = 12.sp)
             }
         }
+        SettingsCard("Browser & WebDAV") {
+            SwitchRow(
+                label = "Enable browser access",
+                description = "Browse, download, upload and delete files from any browser or WebDAV client on this network.",
+                checked = webdavEnabled,
+                onCheckedChange = { webdavEnabled = it }
+            )
+            if (webdavEnabled) {
+                Spacer(Modifier.height(12.dp))
+                Text("Shared folder", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = webdavDir,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        val chooser = JFileChooser(File(webdavDir).takeIf { it.isDirectory }).apply {
+                            dialogTitle = "Choose the folder shared over WebDAV"
+                            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+                            isAcceptAllFileFilterUsed = false
+                        }
+                        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                            webdavDir = chooser.selectedFile.absolutePath
+                        }
+                    },
+                    shape = CircleShape
+                ) {
+                    Icon(PhosphorIcons.Bold.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text("Choose folder", fontSize = 12.sp)
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                SwitchRow(
+                    label = "Require a username and password",
+                    description = "Basic authentication for browser and WebDAV clients.",
+                    checked = webdavAuth,
+                    onCheckedChange = { webdavAuth = it }
+                )
+                if (webdavAuth) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = webdavUser,
+                        onValueChange = { webdavUser = it.take(64) },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = webdavPassword,
+                        onValueChange = { webdavPassword = it.take(128) },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "Stored locally in the LoBBY settings file.",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                SwitchRow(
+                    label = "Use HTTPS",
+                    description = "Serve the browser and WebDAV endpoints over TLS using a PKCS#12 keystore.",
+                    checked = webdavHttps,
+                    onCheckedChange = { webdavHttps = it }
+                )
+                if (webdavHttps) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (keystorePath.isBlank()) "No keystore selected" else keystorePath,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val chooser = JFileChooser(File(keystorePath).takeIf { it.isFile }?.parentFile).apply {
+                                dialogTitle = "Choose a PKCS#12 keystore"
+                                fileSelectionMode = JFileChooser.FILES_ONLY
+                            }
+                            if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                keystorePath = chooser.selectedFile.absolutePath
+                            }
+                        },
+                        shape = CircleShape
+                    ) {
+                        Icon(PhosphorIcons.Bold.File, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text("Choose keystore", fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = keystorePassword,
+                        onValueChange = { keystorePassword = it.take(128) },
+                        label = { Text("Keystore password") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "The browser will warn about a self-signed certificate unless the certificate is trusted.",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                controller.webdavTlsError?.let { error ->
+                    Text(
+                        text = "HTTPS listener: ${error.take(180)}",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+                val shareUrl = controller.serverUrl
+                if (shareUrl != null && controller.settings.webdavEnabled) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("Open from another device", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = shareUrl,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { controller.copyText(shareUrl, "WebDAV URL copied") }) {
+                            Text("Copy", fontSize = 11.sp)
+                        }
+                        TextButton(
+                            onClick = {
+                                runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(shareUrl)) }
+                            }
+                        ) {
+                            Text("Open", fontSize = 11.sp)
+                        }
+                    }
+                    val qr = remember(shareUrl) { qrBitmap(shareUrl) }
+                    if (qr != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Image(
+                            bitmap = qr,
+                            contentDescription = "WebDAV URL QR code",
+                            modifier = Modifier.size(150.dp).clip(RoundedCornerShape(12.dp))
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Apply changes to start the browser listener.",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            }
+        }
+        SettingsCard("Transfer performance") {
+            Text(
+                text = "Choose a profile or tune workers and chunks manually. Higher values can saturate Wi-Fi and disk queues.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 16.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            TransferProfile.values().forEach { profile ->
+                val selected = transferProfile == profile
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { transferProfile = profile }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .border(
+                                width = 2.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outlineVariant,
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Box(
+                                Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .then(Modifier)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.fillMaxSize()
+                                ) {}
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(profile.title, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        val tuning = app.localbridge.shared.TransferTuning.preset(profile)
+                        Text(
+                            text = if (profile == TransferProfile.CUSTOM) "Manual ceilings"
+                            else "${tuning.maxParallelFiles} files · ${tuning.connectionsPerFile} connections each · ${tuning.chunkSizeMiB} MiB chunks",
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            if (transferProfile == TransferProfile.CUSTOM) {
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TransferNumberField("Parallel files", customFiles, Modifier.weight(1f)) {
+                        customFiles = it.filter { ch -> ch.isDigit() }.take(2)
+                    }
+                    TransferNumberField("Connections/file", customPerFile, Modifier.weight(1f)) {
+                        customPerFile = it.filter { ch -> ch.isDigit() }.take(2)
+                    }
+                    TransferNumberField("Total connections", customConnections, Modifier.weight(1f)) {
+                        customConnections = it.filter { ch -> ch.isDigit() }.take(2)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TransferNumberField("Chunk MiB", customChunk, Modifier.weight(1f)) {
+                        customChunk = it.filter { ch -> ch.isDigit() }.take(2)
+                    }
+                    TransferNumberField("Buffer KiB", customBuffer, Modifier.weight(1f)) {
+                        customBuffer = it.filter { ch -> ch.isDigit() }.take(4)
+                    }
+                }
+            }
+        }
+        SettingsCard("Appearance") {
+            Text("Theme mode", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeMode.values().forEach { mode ->
+                    val selected = themeMode == mode
+                    if (selected) {
+                        Button(onClick = { themeMode = mode }, shape = CircleShape) {
+                            Text(mode.title, fontSize = 11.sp)
+                        }
+                    } else {
+                        OutlinedButton(onClick = { themeMode = mode }, shape = CircleShape) {
+                            Text(mode.title, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("Theme pack", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LobbyThemePack.values().forEach { pack ->
+                    val selected = themePack == pack
+                    if (selected) {
+                        Button(onClick = { themePack = pack }, shape = CircleShape) {
+                            Text(pack.title, fontSize = 11.sp)
+                        }
+                    } else {
+                        OutlinedButton(onClick = { themePack = pack }, shape = CircleShape) {
+                            Text(pack.title, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
         SettingsCard("Approval") {
             SwitchRow(
                 label = "Auto-accept paired devices",
@@ -1213,12 +1691,54 @@ private fun SettingsScreen(controller: DesktopController) {
         }
         Button(
             onClick = {
-                val applied = controller.applySettings(name, folder, trusted, acceptAll, avatarId, avatarColorId)
+                val candidate = controller.settings.copy(
+                    deviceName = name,
+                    downloadDir = folder,
+                    autoAcceptTrusted = trusted,
+                    autoAcceptAll = acceptAll,
+                    avatarId = avatarId,
+                    avatarColorId = avatarColorId,
+                    autoOffMinutes = autoOff,
+                    transferProfile = transferProfile,
+                    customMaxParallelFiles = customFiles.toIntOrNull() ?: 3,
+                    customConnectionsPerFile = customPerFile.toIntOrNull() ?: 2,
+                    customMaxConnections = customConnections.toIntOrNull() ?: 6,
+                    customChunkSizeMiB = customChunk.toIntOrNull() ?: 8,
+                    customBufferKiB = customBuffer.toIntOrNull() ?: 256,
+                    webdavEnabled = webdavEnabled,
+                    webdavDir = webdavDir,
+                    webdavRequireAuth = webdavAuth,
+                    webdavUser = webdavUser,
+                    webdavPassword = webdavPassword,
+                    webdavHttps = webdavHttps,
+                    webdavKeystorePath = keystorePath,
+                    webdavKeystorePassword = keystorePassword,
+                    themeMode = themeMode,
+                    themePack = themePack
+                )
+                val applied = controller.applySettings(candidate)
                 if (applied) {
                     name = controller.settings.deviceName
                     folder = controller.settings.downloadDir
                     avatarId = controller.settings.avatarId
                     avatarColorId = controller.settings.avatarColorId
+                    autoOff = controller.settings.autoOffMinutes
+                    transferProfile = controller.settings.transferProfile
+                    customFiles = controller.settings.customMaxParallelFiles.toString()
+                    customPerFile = controller.settings.customConnectionsPerFile.toString()
+                    customConnections = controller.settings.customMaxConnections.toString()
+                    customChunk = controller.settings.customChunkSizeMiB.toString()
+                    customBuffer = controller.settings.customBufferKiB.toString()
+                    webdavEnabled = controller.settings.webdavEnabled
+                    webdavDir = controller.settings.webdavDir
+                    webdavAuth = controller.settings.webdavRequireAuth
+                    webdavUser = controller.settings.webdavUser
+                    webdavPassword = controller.settings.webdavPassword
+                    webdavHttps = controller.settings.webdavHttps
+                    keystorePath = controller.settings.webdavKeystorePath
+                    keystorePassword = controller.settings.webdavKeystorePassword
+                    themeMode = controller.settings.themeMode
+                    themePack = controller.settings.themePack
                 }
             },
             shape = CircleShape,
@@ -1244,11 +1764,12 @@ private fun SettingsScreen(controller: DesktopController) {
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            PhosphorIcons.Bold.ShieldCheck,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(17.dp)
+                        DeviceAvatarV2(
+                            name = peer.name,
+                            trusted = true,
+                            size = 36.dp,
+                            avatarId = peer.avatarId,
+                            avatarColorId = peer.avatarColorId
                         )
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
@@ -1259,6 +1780,12 @@ private fun SettingsScreen(controller: DesktopController) {
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        TextButton(onClick = {
+                            renamingPeer = peer
+                            renameValue = peer.name
+                        }) {
+                            Text("Rename", fontSize = 12.sp)
                         }
                         TextButton(onClick = { controller.forgetPeer(peer) }) {
                             Text("Forget", fontSize = 12.sp)
@@ -1278,6 +1805,32 @@ private fun SettingsScreen(controller: DesktopController) {
             )
         }
         Spacer(Modifier.height(8.dp))
+    }
+    val editing = renamingPeer
+    if (editing != null) {
+        AlertDialog(
+            onDismissRequest = { renamingPeer = null },
+            title = { Text("Rename ${editing.name.removePrefix("LoBBY-")}") },
+            text = {
+                OutlinedTextField(
+                    value = renameValue,
+                    onValueChange = { renameValue = it.take(80) },
+                    label = { Text("Display name on this desktop") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (controller.renamePeer(editing, renameValue)) renamingPeer = null
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingPeer = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -1539,6 +2092,42 @@ private fun formatEta(seconds: Long): String {
 
 private fun formatTime(timestamp: Long): String =
     SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(timestamp))
+
+@Composable
+private fun TransferNumberField(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    onValueChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label, fontSize = 10.sp) },
+        singleLine = true,
+        modifier = modifier
+    )
+}
+
+private fun qrBitmap(text: String): ImageBitmap? = runCatching {
+    val matrix = QRCodeWriter().encode(
+        text,
+        BarcodeFormat.QR_CODE,
+        360,
+        360,
+        mapOf(
+            EncodeHintType.MARGIN to 1,
+            EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M
+        )
+    )
+    val image = BufferedImage(matrix.width, matrix.height, BufferedImage.TYPE_INT_RGB)
+    for (x in 0 until matrix.width) {
+        for (y in 0 until matrix.height) {
+            image.setRGB(x, y, if (matrix[x, y]) 0xFF0B1220.toInt() else 0xFFFFFFFF.toInt())
+        }
+    }
+    image.toComposeImageBitmap()
+}.getOrNull()
 
 private fun chooseFiles(): List<File> {
     val dialog = FileDialog(null as Frame?, "Choose files to send with LoBBY", FileDialog.LOAD).apply {

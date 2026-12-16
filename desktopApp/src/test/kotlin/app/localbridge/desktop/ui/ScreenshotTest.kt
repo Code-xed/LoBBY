@@ -10,16 +10,19 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.localbridge.desktop.DesktopController
 import app.localbridge.desktop.DesktopSection
 import app.localbridge.shared.LobbyExpressiveTheme
+import app.localbridge.shared.design.AnimationMode
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import java.io.File
 import java.nio.file.Files
 
 class ScreenshotTest {
     @OptIn(ExperimentalTestApi::class)
     @Test
+    @Timeout(240)
     fun `render desktop screens for CI artifacts`() = runDesktopComposeUiTest(width = 1180, height = 780) {
         val root = Files.createTempDirectory("lobby-screenshots").toFile()
         val output = File(System.getProperty("lobby.screenshotDir") ?: "build/screenshots").apply { mkdirs() }
@@ -35,7 +38,10 @@ class ScreenshotTest {
 
         try {
             setContent {
-                LobbyExpressiveTheme {
+                LobbyExpressiveTheme(
+                    animationMode = AnimationMode.NONE,
+                    appActive = false
+                ) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         LobbyDesktopContent(controller)
                     }

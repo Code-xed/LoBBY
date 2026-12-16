@@ -84,6 +84,7 @@ import app.localbridge.shared.StatusPill
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.components.DeviceAvatarV2
+import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.ThemeMode
 import com.adamglin.PhosphorIcons
@@ -134,10 +135,16 @@ fun LobbyDesktopApp(controller: DesktopController) {
 }
 
 @Composable
-internal fun LobbyDesktopContent(controller: DesktopController) {
+internal fun LobbyDesktopContent(
+    controller: DesktopController,
+    animationMode: AnimationMode = AnimationMode.FULL,
+    appActive: Boolean = true
+) {
     LobbyExpressiveTheme(
         themeMode = controller.settings.themeMode,
-        themePack = controller.settings.themePack
+        themePack = controller.settings.themePack,
+        animationMode = animationMode,
+        appActive = appActive
     ) {
         Box(Modifier.fillMaxSize()) {
             Row(

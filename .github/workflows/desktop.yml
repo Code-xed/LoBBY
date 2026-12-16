@@ -176,13 +176,39 @@ jobs:
         if: failure()
         shell: bash
         run: |
+          annotate() {
+            local line="$1"
+            line="${line//%/%25}"
+            line="${line//$'\r'/%0D}"
+            line="${line//$'\n'/%0A}"
+            echo "::error title=Desktop build/test failure::${line}"
+          }
           if [ -f desktop-test.log ]; then
-            tail -n 12 desktop-test.log | while IFS= read -r line; do
-              escaped="${line//%/%25}"
-              escaped="${escaped//$'\r'/%0D}"
-              echo "::error title=Desktop build/test failure::${escaped}"
-            done
+            if grep -qE 'LOBBY_SCREENSHOT|^e: |FAILED|What went wrong|Execution failed for task' desktop-test.log; then
+              grep -E 'LOBBY_SCREENSHOT|^e: |FAILED|What went wrong|Execution failed for task|Caused by:' desktop-test.log \
+                | tail -n 30 | while IFS= read -r line; do annotate "$line"; done
+            else
+              tail -n 40 desktop-test.log | while IFS= read -r line; do annotate "$line"; done
+            fi
           fi
+          python3 - <<'PY' || true
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          for path in glob.glob('desktopApp/build/test-results/test/*.xml'):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception as exc:
+                  print(f"::error title=Unreadable test report::{os.path.basename(path)}: {exc}")
+                  continue
+              for case in root.iter('testcase'):
+                  for failure in list(case.findall('failure')) + list(case.findall('error')):
+                      message = (failure.get('message') or failure.text or '').strip()[:1200]
+                      message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                      name = '.'.join(filter(None, [case.get('classname'), case.get('name')]))
+                      print(f"::error title=Test failure::{name}: {message}")
+          PY
           {
             echo '### Desktop build/test failure'
             echo '```text'

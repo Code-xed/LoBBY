@@ -167,7 +167,29 @@ jobs:
           gradle-version: '8.9'
 
       - name: Compile and test desktop app
-        run: gradle --no-daemon :desktopApp:test
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle --no-daemon :desktopApp:test 2>&1 | tee desktop-test.log
+
+      - name: Publish failure details
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo '### Desktop build/test failure'
+            echo '```text'
+            tail -n 300 desktop-test.log 2>/dev/null || echo 'No Gradle output captured.'
+            echo '```'
+            if compgen -G 'desktopApp/build/test-results/test/*.xml' > /dev/null; then
+              for report in desktopApp/build/test-results/test/*.xml; do
+                echo "#### $(basename "$report")"
+                echo '```text'
+                grep -E '<testsuite|<failure|<error' "$report" | head -n 80 || true
+                echo '```'
+              done
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload devices screenshot
         if: always()

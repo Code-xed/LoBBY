@@ -1,5 +1,7 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.ProfileAvatarColorPreset
+import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.core.LobbyApi
@@ -35,7 +37,10 @@ class TransferServer(
     private val port: Int = LobbyPorts.DEFAULT,
     private val autoAcceptTrusted: Boolean = false,
     private val autoAcceptAll: Boolean = false,
-    private val autoAcceptPairs: Boolean = false
+    private val autoAcceptPairs: Boolean = false,
+    private val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    private val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id,
+    private val onTransferCompleted: ((String, List<File>) -> Unit)? = null
 ) {
     private companion object {
         val CHUNK_ROUTE = Regex("^${LobbyApi.ROOT}/transfers/([A-Za-z0-9_-]+)/files/(\\d+)/chunks/(\\d+)$")
@@ -49,6 +54,8 @@ class TransferServer(
         val publicKey: String,
         val code: String,
         val createdAt: Long,
+        val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+        val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id,
         @Volatile var state: String = "pending"
     )
 
@@ -140,7 +147,16 @@ class TransferServer(
         return pendingPairs.values
             .filter { it.state == "pending" && now - it.createdAt < 180_000L }
             .sortedBy { it.createdAt }
-            .map { PairingRequestUi(it.nonce, it.peerId, it.peerName, it.code) }
+            .map {
+                PairingRequestUi(
+                    nonce = it.nonce,
+                    peerId = it.peerId,
+                    peerName = it.peerName,
+                    code = it.code,
+                    avatarId = it.avatarId,
+                    avatarColorId = it.avatarColorId
+                )
+            }
     }
 
     fun decideTransfer(id: String, accept: Boolean): String {
@@ -170,7 +186,14 @@ class TransferServer(
         request.state = if (accept) "accepted" else "declined"
         if (accept) {
             identityStore.trust(
-                TrustedPeer(request.peerId, request.peerName, request.publicKey, System.currentTimeMillis())
+                TrustedPeer(
+                    deviceId = request.peerId,
+                    name = request.peerName,
+                    publicKey = request.publicKey,
+                    addedAt = System.currentTimeMillis(),
+                    avatarId = request.avatarId,
+                    avatarColorId = request.avatarColorId
+                )
             )
         }
         return request.state
@@ -182,7 +205,7 @@ class TransferServer(
             val method = exchange.requestMethod.uppercase()
             when {
                 method == "GET" && path == "$API/identity" ->
-                    respondJson(exchange, identityJson(identityStore.identity(), deviceName))
+                    respondJson(exchange, identityJson(identityStore.identity(), deviceName, avatarId, avatarColorId))
 
                 method == "POST" && path == "$API/pair/request" ->
                     handlePairRequest(exchange)
@@ -231,6 +254,8 @@ class TransferServer(
         val nonce = body.optString("nonce")
         val signature = body.optString("signature")
         val peerName = body.optString("name", "LoBBY device").take(80)
+        val peerAvatarId = ProfileAvatarPreset.fromId(body.optString("avatarId", "")).id
+        val peerAvatarColorId = ProfileAvatarColorPreset.fromId(body.optString("avatarColorId", "")).id
         if (peerId.isBlank() || publicKey.isBlank() || nonce.length !in 16..128) {
             return respondError(exchange, 400, "Invalid device identity")
         }
@@ -249,14 +274,27 @@ class TransferServer(
             peerName = peerName,
             publicKey = publicKey,
             code = code,
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            avatarId = peerAvatarId,
+            avatarColorId = peerAvatarColorId
         )
         pendingPairs[nonce] = request
         if (autoAcceptPairs) {
             request.state = "accepted"
-            identityStore.trust(TrustedPeer(peerId, peerName, publicKey, System.currentTimeMillis()))
+            identityStore.trust(
+                TrustedPeer(
+                    deviceId = peerId,
+                    name = peerName,
+                    publicKey = publicKey,
+                    addedAt = System.currentTimeMillis(),
+                    avatarId = peerAvatarId,
+                    avatarColorId = peerAvatarColorId
+                )
+            )
         } else {
-            onPairRequest?.invoke(PairingRequestUi(nonce, peerId, peerName, code))
+            onPairRequest?.invoke(
+                PairingRequestUi(nonce, peerId, peerName, code, peerAvatarId, peerAvatarColorId)
+            )
         }
         respondJson(
             exchange,
@@ -264,7 +302,7 @@ class TransferServer(
                 .put("status", request.state)
                 .put("nonce", nonce)
                 .put("code", code)
-                .put("identity", identityJson(own, deviceName))
+                .put("identity", identityJson(own, deviceName, avatarId, avatarColorId))
         )
     }
 
@@ -280,7 +318,7 @@ class TransferServer(
             exchange,
             JSONObject()
                 .put("status", request.state)
-                .put("identity", identityJson(identityStore.identity(), deviceName))
+                .put("identity", identityJson(identityStore.identity(), deviceName, avatarId, avatarColorId))
         )
     }
 
@@ -294,6 +332,8 @@ class TransferServer(
                 .put("name", it.peerName)
                 .put("code", it.code)
                 .put("createdAt", it.createdAt)
+                .put("avatarId", it.avatarId)
+                .put("avatarColorId", it.avatarColorId)
         }
 
     private fun handleTransferRequest(exchange: HttpExchange) {
@@ -359,7 +399,8 @@ class TransferServer(
             files += TransferFileInfo(
                 name = sanitizeFileName(item.getString("name")),
                 size = size,
-                mimeType = item.optString("mime", "application/octet-stream")
+                mimeType = item.optString("mime", "application/octet-stream"),
+                preview = item.optString("preview", "").takeIf { it.isNotBlank() }
             )
         }
 
@@ -554,6 +595,7 @@ class TransferServer(
             }
             incoming.state = "completed"
             onIncomingChanged?.invoke()
+            onTransferCompleted?.invoke(incoming.senderName, destinations)
             respondJson(exchange, JSONObject().put("status", "completed").put("files", destinations.size))
         } catch (error: Exception) {
             incoming.state = "failed"

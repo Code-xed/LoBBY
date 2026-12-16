@@ -1,6 +1,8 @@
 package app.localbridge.desktop.core
 
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.ProfileAvatarColorPreset
+import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
@@ -23,7 +25,9 @@ import javax.crypto.spec.SecretKeySpec
  */
 class TransferClient(
     private val identityStore: IdentityStore,
-    private val deviceName: String
+    private val deviceName: String,
+    private val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    private val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
 ) {
     data class SendOutcome(
         val transferId: String,
@@ -42,6 +46,8 @@ class TransferClient(
             .put("deviceId", local.deviceId)
             .put("publicKey", local.publicKey)
             .put("name", deviceName.take(80))
+            .put("avatarId", ProfileAvatarPreset.fromId(avatarId).id)
+            .put("avatarColorId", ProfileAvatarColorPreset.fromId(avatarColorId).id)
             .put("nonce", nonce)
             .put(
                 "signature",
@@ -65,7 +71,14 @@ class TransferClient(
         for (attempt in 0 until 180) {
             if (cancelled()) throw InterruptedException("Pairing cancelled")
             if (status == "accepted") {
-                val peer = TrustedPeer(remoteId, remoteName, remoteKey, System.currentTimeMillis())
+                val peer = TrustedPeer(
+                    deviceId = remoteId,
+                    name = remoteName,
+                    publicKey = remoteKey,
+                    addedAt = System.currentTimeMillis(),
+                    avatarId = ProfileAvatarPreset.fromId(remote.optString("avatarId", "")).id,
+                    avatarColorId = ProfileAvatarColorPreset.fromId(remote.optString("avatarColorId", "")).id
+                )
                 identityStore.trust(peer)
                 return peer
             }
@@ -112,7 +125,14 @@ class TransferClient(
                 )
             }
             val totalBytes = prepared.sumOf { it.size }
-            val filesText = filesArrayJson(prepared)
+            val previewIndex = prepared.indexOfFirst { it.mimeType.startsWith("image/") }
+            val preview = if (previewIndex >= 0) {
+                encodeTransferPreview(files[previewIndex], prepared[previewIndex].mimeType)
+            } else null
+            val wireFiles = prepared.mapIndexed { index, meta ->
+                if (index == previewIndex && preview != null) meta.copy(preview = preview) else meta
+            }
+            val filesText = filesArrayJson(wireFiles)
             val senderName = deviceName.take(80)
             val chunkSize = 8L * 1024L * 1024L
             val newTransferId = UUID.randomUUID().toString().replace("-", "")
@@ -125,7 +145,7 @@ class TransferClient(
                 timestamp = timestamp,
                 senderId = local.deviceId,
                 senderPublicKey = local.publicKey,
-                files = prepared,
+                files = wireFiles,
                 chunkSize = chunkSize,
                 senderEphemeralPublicKey = senderEphemeralPublicKey,
                 senderName = senderName

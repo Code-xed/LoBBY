@@ -72,6 +72,8 @@ class DesktopController(root: File = AppPaths.dataDir) {
     private val pairCancel = AtomicBoolean(false)
     private val sendCancel = AtomicBoolean(false)
     private val sendPaused = AtomicBoolean(false)
+    private val notifiedOffers = mutableSetOf<String>()
+    private val notifiedPairs = mutableSetOf<String>()
 
     init {
         startServices()
@@ -104,7 +106,19 @@ class DesktopController(root: File = AppPaths.dataDir) {
             historyStore = historyStore,
             port = settings.port,
             autoAcceptTrusted = settings.autoAcceptTrusted,
-            autoAcceptAll = settings.autoAcceptAll
+            autoAcceptAll = settings.autoAcceptAll,
+            avatarId = settings.avatarId,
+            avatarColorId = settings.avatarColorId,
+            onTransferCompleted = { senderName, files ->
+                historyDirty = true
+                ui {
+                    DesktopNotifier.notify(
+                        "Transfer complete",
+                        if (files.size == 1) "${files.first().name} from ${senderName.removePrefix("LoBBY-")}"
+                        else "${files.size} files from ${senderName.removePrefix("LoBBY-")}"
+                    )
+                }
+            }
         )
         receiver.onIncomingChanged = { historyDirty = true }
         receiver.onPairRequest = { ui { refreshPairRequests() } }
@@ -118,8 +132,8 @@ class DesktopController(root: File = AppPaths.dataDir) {
                 deviceName = settings.deviceName.take(50),
                 sharePath = "/",
                 deviceId = identity.deviceId,
-                avatarId = app.localbridge.shared.ProfileAvatarPreset.SIGIL.id,
-                avatarColorId = app.localbridge.shared.ProfileAvatarColorPreset.ACCENT.id
+                avatarId = settings.avatarId,
+                avatarColorId = settings.avatarColorId
             )
             discovery.startDiscovery { devices -> ui { discovered = devices } }
         } catch (error: Exception) {
@@ -144,7 +158,20 @@ class DesktopController(root: File = AppPaths.dataDir) {
         val receiver = server
         if (receiver != null) {
             val offers = receiver.pendingOffers()
-            if (offers != incomingOffers) incomingOffers = offers
+            if (offers != incomingOffers) {
+                incomingOffers = offers
+                offers.filter { it.status == "pending" }.forEach { offer ->
+                    if (notifiedOffers.add(offer.id)) {
+                        val detail = if (offer.files.size == 1) offer.files.first().name
+                        else "${offer.files.size} files · ${app.localbridge.desktop.core.formatBytes(offer.totalBytes)}"
+                        DesktopNotifier.notify(
+                            "Incoming from ${offer.senderName.removePrefix("LoBBY-")}",
+                            detail
+                        )
+                    }
+                }
+                notifiedOffers.retainAll(offers.map { it.id }.toSet())
+            }
             refreshPairRequests()
         }
         sendStateCache?.let { current ->
@@ -159,7 +186,18 @@ class DesktopController(root: File = AppPaths.dataDir) {
 
     private fun refreshPairRequests() {
         val pairs = server?.pendingPairRequests().orEmpty()
-        if (pairs != pairingRequests) pairingRequests = pairs
+        if (pairs != pairingRequests) {
+            pairingRequests = pairs
+            pairs.forEach { request ->
+                if (notifiedPairs.add(request.nonce)) {
+                    DesktopNotifier.notify(
+                        "Pairing request",
+                        "${request.peerName.removePrefix("LoBBY-")} wants to pair · code ${request.code}"
+                    )
+                }
+            }
+            notifiedPairs.retainAll(pairs.map { it.nonce }.toSet())
+        }
     }
 
     fun decidePairing(nonce: String, accept: Boolean) {
@@ -193,7 +231,12 @@ class DesktopController(root: File = AppPaths.dataDir) {
         pairCode = PairCodeUi(device.name.removePrefix("LoBBY-"), "")
         Thread({
             try {
-                val peer = TransferClient(identityStore, settings.deviceName).pair(
+                val peer = TransferClient(
+                    identityStore,
+                    settings.deviceName,
+                    settings.avatarId,
+                    settings.avatarColorId
+                ).pair(
                     device = device,
                     onCode = { code -> ui { pairCode = code } },
                     cancelled = { pairCancel.get() }
@@ -241,7 +284,12 @@ class DesktopController(root: File = AppPaths.dataDir) {
         navigate(DesktopSection.TRANSFERS)
         Thread({
             try {
-                val outcome = TransferClient(identityStore, settings.deviceName).send(
+                val outcome = TransferClient(
+                    identityStore,
+                    settings.deviceName,
+                    settings.avatarId,
+                    settings.avatarColorId
+                ).send(
                     device = device,
                     files = selected,
                     onProgress = { state -> sendStateCache = state },
@@ -267,6 +315,10 @@ class DesktopController(root: File = AppPaths.dataDir) {
                 historyDirty = true
                 ui {
                     notice = "Sent ${outcome.files.size} file(s) to ${device.name.removePrefix("LoBBY-")}"
+                    DesktopNotifier.notify(
+                        "Transfer complete",
+                        "Sent ${outcome.files.size} file(s) to ${device.name.removePrefix("LoBBY-")}"
+                    )
                     sending = false
                 }
             } catch (error: Exception) {
@@ -300,7 +352,9 @@ class DesktopController(root: File = AppPaths.dataDir) {
         deviceName: String,
         downloadDir: String,
         autoAcceptTrusted: Boolean,
-        autoAcceptAll: Boolean
+        autoAcceptAll: Boolean,
+        avatarId: String? = null,
+        avatarColorId: String? = null
     ): Boolean {
         val cleanName = deviceName.trim().ifBlank { AppPaths.defaultDeviceName }.take(80)
         val folder = File(downloadDir)
@@ -310,6 +364,10 @@ class DesktopController(root: File = AppPaths.dataDir) {
         }
         val updated = settings.copy(
             deviceName = cleanName,
+            avatarId = app.localbridge.shared.ProfileAvatarPreset.fromId(avatarId ?: settings.avatarId).id,
+            avatarColorId = app.localbridge.shared.ProfileAvatarColorPreset.fromId(
+                avatarColorId ?: settings.avatarColorId
+            ).id,
             downloadDir = folder.absolutePath,
             autoAcceptTrusted = autoAcceptTrusted,
             autoAcceptAll = autoAcceptAll
@@ -356,6 +414,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
         pairCancel.set(true)
         sendCancel.set(true)
         stopServices()
+        DesktopNotifier.dispose()
     }
 
     companion object {

@@ -1,5 +1,7 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.ProfileAvatarColorPreset
+import app.localbridge.shared.ProfileAvatarPreset
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -25,7 +27,9 @@ data class TrustedPeer(
     val deviceId: String,
     val name: String,
     val publicKey: String,
-    val addedAt: Long
+    val addedAt: Long,
+    val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
 )
 
 /**
@@ -81,7 +85,9 @@ class IdentityStore(root: File) {
                     deviceId = item.getString("id"),
                     name = item.optString("name", "LoBBY device"),
                     publicKey = item.getString("key"),
-                    addedAt = item.optLong("added", 0L)
+                    addedAt = item.optLong("added", 0L),
+                    avatarId = ProfileAvatarPreset.fromId(item.optString("avatar", "")).id,
+                    avatarColorId = ProfileAvatarColorPreset.fromId(item.optString("avatarColor", "")).id
                 )
             }
         }.getOrDefault(emptyList())
@@ -99,6 +105,8 @@ class IdentityStore(root: File) {
                     .put("name", it.name)
                     .put("key", it.publicKey)
                     .put("added", it.addedAt)
+                    .put("avatar", it.avatarId)
+                    .put("avatarColor", it.avatarColorId)
             )
         }
         peersFile.writeText(array.toString(), Charsets.UTF_8)
@@ -114,6 +122,8 @@ class IdentityStore(root: File) {
                     .put("name", it.name)
                     .put("key", it.publicKey)
                     .put("added", it.addedAt)
+                    .put("avatar", it.avatarId)
+                    .put("avatarColor", it.avatarColorId)
             )
         }
         peersFile.writeText(array.toString(), Charsets.UTF_8)

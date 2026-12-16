@@ -1,6 +1,8 @@
 package app.localbridge.desktop.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,8 +51,11 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -66,14 +71,18 @@ import app.localbridge.desktop.core.PairCodeUi
 import app.localbridge.desktop.core.PairingRequestUi
 import app.localbridge.desktop.core.SendUiState
 import app.localbridge.desktop.core.TrustedPeer
+import app.localbridge.desktop.core.decodeTransferPreview
 import app.localbridge.desktop.core.formatBytes
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.ExpressiveBeacon
 import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.LobbyExpressiveTheme
+import app.localbridge.shared.ProfileAvatarColorPreset
+import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.StatusPill
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.components.DeviceAvatarV2
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.AndroidLogo
@@ -551,7 +560,13 @@ private fun DeviceCard(controller: DesktopController, device: DiscoveredDevice) 
             Modifier.fillMaxWidth().padding(18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            app.localbridge.shared.DeviceAvatar(name = device.name, trusted = trusted)
+            DeviceAvatarV2(
+                name = device.name,
+                trusted = trusted,
+                platform = device.platform,
+                avatarId = device.avatarId,
+                avatarColorId = device.avatarColorId
+            )
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -631,11 +646,12 @@ private fun TrustedPeerRow(peer: TrustedPeer) {
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.35f))
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                PhosphorIcons.Bold.ShieldCheck,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(18.dp)
+            DeviceAvatarV2(
+                name = peer.name,
+                trusted = true,
+                size = 38.dp,
+                avatarId = peer.avatarId,
+                avatarColorId = peer.avatarColorId
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -679,6 +695,21 @@ private fun IncomingOfferCard(controller: DesktopController, offer: IncomingOffe
                     text = "${offer.files.size} file(s) · ${formatBytes(offer.totalBytes)}",
                     fontSize = 11.sp,
                     color = colors.onSecondaryContainer.copy(alpha = 0.8f)
+                )
+            }
+            val preview = remember(offer.id, offer.files.firstOrNull()?.preview) {
+                offer.files.firstNotNullOfOrNull { it.preview }?.let { previewBitmap(it) }
+            }
+            if (preview != null) {
+                Spacer(Modifier.height(10.dp))
+                Image(
+                    bitmap = preview,
+                    contentDescription = "Incoming image preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(150.dp)
+                        .clip(RoundedCornerShape(14.dp))
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -751,6 +782,14 @@ private fun PairingRequestCard(controller: DesktopController, request: PairingRe
         border = BorderStroke(1.dp, colors.tertiary.copy(alpha = 0.35f))
     ) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            DeviceAvatarV2(
+                name = request.peerName,
+                trusted = false,
+                size = 42.dp,
+                avatarId = request.avatarId,
+                avatarColorId = request.avatarColorId
+            )
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = "${request.peerName.removePrefix("LoBBY-")} wants to pair",
@@ -992,6 +1031,8 @@ private fun SettingsScreen(controller: DesktopController) {
     var folder by remember(controller.settings.downloadDir) { mutableStateOf(controller.settings.downloadDir) }
     var trusted by remember(controller.settings.autoAcceptTrusted) { mutableStateOf(controller.settings.autoAcceptTrusted) }
     var acceptAll by remember(controller.settings.autoAcceptAll) { mutableStateOf(controller.settings.autoAcceptAll) }
+    var avatarId by remember(controller.settings.avatarId) { mutableStateOf(controller.settings.avatarId) }
+    var avatarColorId by remember(controller.settings.avatarColorId) { mutableStateOf(controller.settings.avatarColorId) }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
@@ -1001,7 +1042,31 @@ private fun SettingsScreen(controller: DesktopController) {
             title = "Settings",
             subtitle = "Receiver identity, destination folder and trust policy"
         )
-        SettingsCard("This device") {
+        SettingsCard("My profile") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                DeviceAvatarV2(
+                    name = name,
+                    trusted = false,
+                    size = 64.dp,
+                    avatarId = avatarId,
+                    avatarColorId = avatarColorId
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = name.removePrefix("LoBBY-"),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Name and avatar are advertised over mDNS and carried through pairing.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 15.sp
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it.take(80) },
@@ -1009,7 +1074,79 @@ private fun SettingsScreen(controller: DesktopController) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(14.dp))
+            Text("Avatar", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            ProfileAvatarPreset.values().toList().chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { preset ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { avatarId = preset.id }
+                                .padding(vertical = 3.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .border(
+                                        width = 2.dp,
+                                        color = if (avatarId == preset.id) MaterialTheme.colorScheme.primary
+                                        else Color.Transparent,
+                                        shape = RoundedCornerShape(16.dp)
+                                    )
+                                    .padding(3.dp)
+                            ) {
+                                DeviceAvatarV2(
+                                    name = name,
+                                    trusted = false,
+                                    size = 44.dp,
+                                    avatarId = preset.id,
+                                    avatarColorId = avatarColorId
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = preset.label,
+                                fontSize = 10.sp,
+                                color = if (avatarId == preset.id) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Avatar colour", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            ProfileAvatarColorPreset.values().toList().chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { preset ->
+                        val selected = avatarColorId == preset.id
+                        if (selected) {
+                            Button(
+                                onClick = { avatarColorId = preset.id },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(preset.label, fontSize = 10.sp, maxLines = 1)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { avatarColorId = preset.id },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(preset.label, fontSize = 10.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SettingsCard("This device") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "Receiver port",
@@ -1076,10 +1213,12 @@ private fun SettingsScreen(controller: DesktopController) {
         }
         Button(
             onClick = {
-                val applied = controller.applySettings(name, folder, trusted, acceptAll)
+                val applied = controller.applySettings(name, folder, trusted, acceptAll, avatarId, avatarColorId)
                 if (applied) {
                     name = controller.settings.deviceName
                     folder = controller.settings.downloadDir
+                    avatarId = controller.settings.avatarId
+                    avatarColorId = controller.settings.avatarColorId
                 }
             },
             shape = CircleShape,
@@ -1382,6 +1521,9 @@ private fun platformIcon(platform: DevicePlatform): ImageVector = when (platform
     DevicePlatform.MACOS -> PhosphorIcons.Bold.Laptop
     DevicePlatform.UNKNOWN -> PhosphorIcons.Bold.Devices
 }
+
+private fun previewBitmap(encoded: String?): ImageBitmap? =
+    decodeTransferPreview(encoded)?.toComposeImageBitmap()
 
 private fun spacedCode(code: String): String =
     if (code.length == 6) "${code.take(3)} ${code.drop(3)}" else code

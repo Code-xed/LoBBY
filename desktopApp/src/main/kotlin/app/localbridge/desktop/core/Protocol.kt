@@ -1,5 +1,7 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.ProfileAvatarColorPreset
+import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONObject
@@ -12,7 +14,9 @@ data class PairingRequestUi(
     val nonce: String,
     val peerId: String,
     val peerName: String,
-    val code: String
+    val code: String,
+    val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
 )
 
 data class IncomingOfferUi(
@@ -48,10 +52,17 @@ data class PairCodeUi(
     val code: String
 )
 
-internal fun identityJson(identity: LocalIdentity, name: String): JSONObject = JSONObject()
+internal fun identityJson(
+    identity: LocalIdentity,
+    name: String,
+    avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
+): JSONObject = JSONObject()
     .put("deviceId", identity.deviceId)
     .put("publicKey", identity.publicKey)
     .put("name", name)
+    .put("avatarId", ProfileAvatarPreset.fromId(avatarId).id)
+    .put("avatarColorId", ProfileAvatarColorPreset.fromId(avatarColorId).id)
     .put("protocol", 1)
 
 /**
@@ -66,11 +77,13 @@ internal fun TransferFileInfo.toJson(): JSONObject = JSONObject()
     .put("name", name)
     .put("size", size)
     .put("mime", mimeType)
+    .apply { preview?.takeIf { it.isNotBlank() }?.let { put("preview", it) } }
 
 internal fun parseFileInfo(item: JSONObject): TransferFileInfo = TransferFileInfo(
     name = sanitizeFileName(item.getString("name")),
     size = item.getLong("size"),
-    mimeType = item.optString("mime", "application/octet-stream")
+    mimeType = item.optString("mime", "application/octet-stream"),
+    preview = item.optString("preview", "").takeIf { it.isNotBlank() }
 )
 
 internal fun queryParameter(rawQuery: String?, key: String): String? {

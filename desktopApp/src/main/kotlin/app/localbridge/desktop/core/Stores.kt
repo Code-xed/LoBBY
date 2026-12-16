@@ -1,6 +1,8 @@
 package app.localbridge.desktop.core
 
 import app.localbridge.shared.DevicePlatform
+import app.localbridge.shared.ProfileAvatarColorPreset
+import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.core.LobbyPorts
 import org.json.JSONArray
@@ -44,6 +46,8 @@ object AppPaths {
 
 data class DesktopSettings(
     val deviceName: String = AppPaths.defaultDeviceName,
+    val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id,
     val downloadDir: String = AppPaths.defaultDownloadDir.absolutePath,
     val autoAcceptTrusted: Boolean = false,
     val autoAcceptAll: Boolean = false,
@@ -60,6 +64,8 @@ class SettingsStore(private val dataDir: File) {
             DesktopSettings(
                 deviceName = json.optString("deviceName", AppPaths.defaultDeviceName)
                     .trim().ifBlank { AppPaths.defaultDeviceName },
+                avatarId = ProfileAvatarPreset.fromId(json.optString("avatarId", "")).id,
+                avatarColorId = ProfileAvatarColorPreset.fromId(json.optString("avatarColorId", "")).id,
                 downloadDir = json.optString("downloadDir", AppPaths.defaultDownloadDir.absolutePath)
                     .ifBlank { AppPaths.defaultDownloadDir.absolutePath },
                 autoAcceptTrusted = json.optBoolean("autoAcceptTrusted", false),
@@ -72,6 +78,8 @@ class SettingsStore(private val dataDir: File) {
     fun save(settings: DesktopSettings) {
         val json = JSONObject()
             .put("deviceName", settings.deviceName)
+            .put("avatarId", ProfileAvatarPreset.fromId(settings.avatarId).id)
+            .put("avatarColorId", ProfileAvatarColorPreset.fromId(settings.avatarColorId).id)
             .put("downloadDir", settings.downloadDir)
             .put("autoAcceptTrusted", settings.autoAcceptTrusted)
             .put("autoAcceptAll", settings.autoAcceptAll)

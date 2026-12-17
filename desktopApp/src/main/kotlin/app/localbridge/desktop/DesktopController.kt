@@ -520,7 +520,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
         benchmarkPayloadMiB = sizeMiB.coerceIn(1, 16)
     }
 
-    fun setBenchmarkFile(file: File?) {
+    fun selectBenchmarkFile(file: File?) {
         if (benchmarkRunning) return
         benchmarkFile = file?.takeIf { it.isFile && it.canRead() }
     }

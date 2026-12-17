@@ -1789,7 +1789,7 @@ private fun SettingsScreen(controller: DesktopController) {
                 }
                 Spacer(Modifier.width(8.dp))
                 OutlinedButton(
-                    onClick = { chooseBenchmarkFile()?.let(controller::setBenchmarkFile) },
+                    onClick = { chooseBenchmarkFile()?.let(controller::selectBenchmarkFile) },
                     enabled = !controller.benchmarkRunning,
                     shape = CircleShape
                 ) {

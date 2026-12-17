@@ -13,6 +13,15 @@ kotlin {
     jvmToolchain(17)
 }
 
+// WebDAV-UI/scripts/build-interfaces.mjs writes the offline browser bundle to
+// app/src/main/assets/webdav. Reuse the generated folder as classpath
+// resources so desktop packages ship the same rich UI as Android.
+sourceSets {
+    main {
+        resources.srcDir(rootProject.file("app/src/main/assets"))
+    }
+}
+
 dependencies {
     implementation(project(":shared"))
     implementation(compose.desktop.currentOs)

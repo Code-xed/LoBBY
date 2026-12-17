@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'desktopApp/**'
+      - 'WebDAV-UI/**'
       - 'shared/src/commonMain/**'
       - 'shared/src/commonTest/**'
       - 'shared/src/desktopMain/**'
@@ -23,6 +24,7 @@ on:
       - main
     paths:
       - 'desktopApp/**'
+      - 'WebDAV-UI/**'
       - 'shared/src/commonMain/**'
       - 'shared/src/commonTest/**'
       - 'shared/src/desktopMain/**'
@@ -155,6 +157,18 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build WebDAV interfaces for desktop assets
+        shell: bash
+        working-directory: WebDAV-UI
+        run: |
+          yarn install --no-progress
+          node scripts/build-interfaces.mjs
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -265,6 +279,18 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build WebDAV interfaces for desktop assets
+        shell: bash
+        working-directory: WebDAV-UI
+        run: |
+          yarn install --no-progress
+          node scripts/build-interfaces.mjs
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -426,6 +452,18 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build WebDAV interfaces for desktop assets
+        shell: bash
+        working-directory: WebDAV-UI
+        run: |
+          yarn install --no-progress
+          node scripts/build-interfaces.mjs
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4

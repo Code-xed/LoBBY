@@ -3,6 +3,7 @@ package app.localbridge.desktop.core
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
+import app.localbridge.shared.PairBenchmark
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
@@ -63,6 +64,7 @@ data class DesktopSettings(
     val customMaxConnections: Int = 6,
     val customChunkSizeMiB: Int = 8,
     val customBufferKiB: Int = 256,
+    val automaticBenchmark: Boolean = true,
     val webdavEnabled: Boolean = false,
     val webdavDir: String = AppPaths.defaultDownloadDir.absolutePath,
     val webdavRequireAuth: Boolean = false,
@@ -81,10 +83,11 @@ data class DesktopSettings(
                 connectionsPerFile = customConnectionsPerFile,
                 maxConnections = customMaxConnections,
                 chunkSizeMiB = customChunkSizeMiB,
-                bufferKiB = customBufferKiB
+                bufferKiB = customBufferKiB,
+                automaticBenchmark = automaticBenchmark
             ).normalized()
         } else {
-            TransferTuning.preset(transferProfile)
+            TransferTuning.preset(transferProfile).copy(automaticBenchmark = automaticBenchmark)
         }
 }
 
@@ -114,6 +117,7 @@ class SettingsStore(private val dataDir: File) {
                 customMaxConnections = json.optInt("customMaxConnections", 6),
                 customChunkSizeMiB = json.optInt("customChunkSizeMiB", 8),
                 customBufferKiB = json.optInt("customBufferKiB", 256),
+                automaticBenchmark = json.optBoolean("automaticBenchmark", true),
                 webdavEnabled = json.optBoolean("webdavEnabled", false),
                 webdavDir = json.optString("webdavDir", AppPaths.defaultDownloadDir.absolutePath)
                     .ifBlank { AppPaths.defaultDownloadDir.absolutePath },
@@ -149,6 +153,7 @@ class SettingsStore(private val dataDir: File) {
             .put("customMaxConnections", settings.customMaxConnections.coerceIn(1, 24))
             .put("customChunkSizeMiB", settings.customChunkSizeMiB.coerceIn(1, 32))
             .put("customBufferKiB", settings.customBufferKiB.coerceIn(64, 1024))
+            .put("automaticBenchmark", settings.automaticBenchmark)
             .put("webdavEnabled", settings.webdavEnabled)
             .put("webdavDir", settings.webdavDir)
             .put("webdavRequireAuth", settings.webdavRequireAuth)
@@ -160,6 +165,56 @@ class SettingsStore(private val dataDir: File) {
             .put("themeMode", settings.themeMode.name)
             .put("themePack", settings.themePack.name)
         file.writeText(json.toString(), Charsets.UTF_8)
+    }
+}
+
+class BenchmarkStore(private val dataDir: File) {
+    private val file = File(dataDir, "benchmarks.json")
+    private val lock = Any()
+
+    fun load(): List<PairBenchmark> = synchronized(lock) {
+        if (!file.isFile) return emptyList()
+        runCatching {
+            val array = JSONArray(file.readText(Charsets.UTF_8))
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val peer = item.optString("peer")
+                if (peer.isBlank()) return@mapNotNull null
+                PairBenchmark(
+                    peerId = peer,
+                    direction = item.optString("direction", "send"),
+                    bestMedianMBps = item.optDouble("MBps", 0.0),
+                    optimalConnections = item.optInt("connections", 1).coerceIn(1, 24),
+                    optimalParallelFiles = item.optInt("files", 1).coerceIn(1, 8),
+                    chunkSizeMiB = item.optInt("chunk", 8).coerceIn(1, 32),
+                    testedAt = item.optLong("tested", 0L)
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun find(peerId: String, direction: String = "send"): PairBenchmark? =
+        load().firstOrNull { it.peerId == peerId && it.direction == direction }
+
+    fun save(result: PairBenchmark) = synchronized(lock) {
+        val updated = load().filterNot {
+            it.peerId == result.peerId && it.direction == result.direction
+        } + result
+        val array = JSONArray()
+        updated.forEach { item ->
+            array.put(
+                JSONObject()
+                    .put("peer", item.peerId)
+                    .put("direction", item.direction)
+                    .put("MBps", item.bestMedianMBps)
+                    .put("connections", item.optimalConnections)
+                    .put("files", item.optimalParallelFiles)
+                    .put("chunk", item.chunkSizeMiB)
+                    .put("tested", item.testedAt)
+            )
+        }
+        dataDir.mkdirs()
+        file.writeText(array.toString(), Charsets.UTF_8)
     }
 }
 

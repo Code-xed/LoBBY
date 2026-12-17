@@ -1,6 +1,7 @@
 package app.localbridge.desktop.core
 
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.PairBenchmark
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferFileInfo
@@ -10,6 +11,7 @@ import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -17,14 +19,28 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.spec.SecretKeySpec
+
+class BenchmarkOperation internal constructor(
+    private val cancelled: AtomicBoolean,
+    private val worker: Thread,
+    private val cancelAction: () -> Unit
+) {
+    fun cancel() {
+        cancelled.set(true)
+        runCatching { cancelAction() }
+        worker.interrupt()
+    }
+}
 
 /**
  * Desktop-side sender for the LoBBY native protocol.
@@ -37,7 +53,8 @@ class TransferClient(
     private val deviceName: String,
     private val avatarId: String = ProfileAvatarPreset.SIGIL.id,
     private val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id,
-    private val transferTuning: TransferTuning = TransferTuning.preset(TransferProfile.BALANCED)
+    private val transferTuning: TransferTuning = TransferTuning.preset(TransferProfile.BALANCED),
+    private val benchmarkStore: BenchmarkStore? = null
 ) {
     data class SendOutcome(
         val transferId: String,
@@ -127,6 +144,28 @@ class TransferClient(
             val trusted = identityStore.findPeer(remoteId)
             if (trusted != null && trusted.publicKey != remoteKey) {
                 throw IOException("Trusted identity mismatch. Revoke and pair this device again.")
+            }
+            val savedBenchmark = if (tuning.automaticBenchmark) benchmarkStore?.find(remoteId, "send") else null
+            val maxWorkers = tuning.maxConnections.coerceIn(1, 24)
+            val effectiveParallelFiles = minOf(
+                tuning.maxParallelFiles,
+                savedBenchmark?.optimalParallelFiles ?: tuning.maxParallelFiles
+            ).coerceAtLeast(1)
+            val effectiveConnectionsPerFile = if (savedBenchmark != null && tuning.adaptive) {
+                minOf(
+                    tuning.connectionsPerFile,
+                    kotlin.math.ceil(
+                        savedBenchmark.optimalConnections.toDouble() /
+                            savedBenchmark.optimalParallelFiles.coerceAtLeast(1)
+                    ).toInt()
+                ).coerceAtLeast(1)
+            } else {
+                tuning.connectionsPerFile.coerceAtMost(maxWorkers).coerceAtLeast(1)
+            }
+            val effectiveMaxConnections = if (savedBenchmark != null && tuning.adaptive) {
+                savedBenchmark.optimalConnections.coerceIn(1, maxWorkers)
+            } else {
+                maxWorkers
             }
 
             val prepared = files.map {
@@ -259,9 +298,9 @@ class TransferClient(
             publish("Sending…", force = true)
             val pendingFiles = prepared.count { it.size > 0L }
             val filePool = Executors.newFixedThreadPool(
-                minOf(tuning.maxParallelFiles, pendingFiles.coerceAtLeast(1)).coerceAtLeast(1)
+                minOf(effectiveParallelFiles, pendingFiles.coerceAtLeast(1)).coerceAtLeast(1)
             ) { runnable -> Thread(runnable, "LoBBY-send-file").apply { isDaemon = true } }
-            val chunkPool = Executors.newFixedThreadPool(tuning.maxConnections.coerceAtLeast(1)) { runnable ->
+            val chunkPool = Executors.newFixedThreadPool(effectiveMaxConnections.coerceAtLeast(1)) { runnable ->
                 Thread(runnable, "LoBBY-send-chunk").apply { isDaemon = true }
             }
             try {
@@ -271,7 +310,7 @@ class TransferClient(
                         if (abort.get()) return@Runnable
                         val chunkCount = (((meta.size - 1L) / chunkSize) + 1L).toInt()
                         val nextChunk = AtomicInteger(0)
-                        val workers = minOf(tuning.connectionsPerFile, chunkCount).coerceAtLeast(1)
+                        val workers = minOf(effectiveConnectionsPerFile, chunkCount).coerceAtLeast(1)
                         val latch = CountDownLatch(workers)
                         val errors = ConcurrentLinkedQueue<Throwable>()
                         repeat(workers) {
@@ -408,6 +447,337 @@ class TransferClient(
             state = response.optString("status", "pending")
         }
         throw IOException("Receiver did not respond to the transfer request")
+    }
+
+    fun runBenchmark(
+        device: DiscoveredDevice?,
+        tuningInput: TransferTuning,
+        payloadSizeBytes: Int = 4 * 1024 * 1024,
+        payloadFile: File? = null,
+        loopbackMode: Boolean = false,
+        onProgress: (String) -> Unit,
+        onFinished: (PairBenchmark?, String) -> Unit
+    ): BenchmarkOperation {
+        val cancelled = AtomicBoolean(false)
+        val activeConnections = ConcurrentHashMap.newKeySet<HttpURLConnection>()
+        val useLoopback = loopbackMode || device == null
+        val worker = Thread({
+            var loopbackServer: TransferServer? = null
+            var loopbackDir: File? = null
+            var loopbackIdentity: LocalIdentity? = null
+            var forgetLoopbackTrust = false
+            var result: PairBenchmark? = null
+            var message = "Benchmark failed"
+            try {
+                val localIdentity = identityStore.identity()
+                loopbackIdentity = localIdentity
+                val wasAlreadyTrusted = identityStore.findPeer(localIdentity.deviceId) != null
+                val targetDevice = if (useLoopback) {
+                    val dir = File(
+                        System.getProperty("java.io.tmpdir") ?: ".",
+                        "lobby-bench-loopback-${UUID.randomUUID().toString().replace("-", "")}"
+                    )
+                    loopbackDir = dir
+                    val downloadDir = File(dir, "downloads").apply { mkdirs() }
+                    val server = TransferServer(
+                        identityStore = identityStore,
+                        downloadDir = downloadDir,
+                        deviceName = "LOBBY-Loopback",
+                        historyStore = HistoryStore(File(dir, "receiver-data")),
+                        port = 0,
+                        autoAcceptTrusted = true,
+                        benchmarkRoot = File(dir, "benchmark-staging")
+                    )
+                    loopbackServer = server
+                    val port = server.start(0)
+                    if (!wasAlreadyTrusted) {
+                        forgetLoopbackTrust = true
+                        identityStore.trust(
+                            TrustedPeer(
+                                deviceId = localIdentity.deviceId,
+                                name = "LOBBY-Loopback",
+                                publicKey = localIdentity.publicKey,
+                                addedAt = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                    DiscoveredDevice(
+                        name = "LOBBY-Loopback",
+                        host = "127.0.0.1",
+                        port = port,
+                        sharePath = "/files",
+                        deviceId = localIdentity.deviceId
+                    )
+                } else {
+                    device!!
+                }
+
+                val remoteIdentity = requestJson(targetDevice.baseUrl + LobbyApi.IDENTITY, "GET")
+                val remoteId = remoteIdentity.optString("deviceId", targetDevice.deviceId ?: targetDevice.name)
+                val remotePublicKey = remoteIdentity.getString("publicKey")
+                if (IdentityStore.deviceId(remotePublicKey) != remoteId) {
+                    throw IOException("Benchmark peer identity is invalid")
+                }
+                if (!useLoopback && targetDevice.deviceId != null && targetDevice.deviceId != remoteId) {
+                    throw IOException("Benchmark peer identity changed")
+                }
+                val trusted = identityStore.findPeer(remoteId)
+                    ?: throw IOException("Pair with this device before benchmarking")
+                if (trusted.publicKey != remotePublicKey) throw IOException("Trusted identity mismatch")
+
+                val sampleBytes: ByteArray? = payloadFile
+                    ?.takeIf { it.isFile && it.canRead() }
+                    ?.inputStream()
+                    ?.use { input ->
+                        val buffer = ByteArrayOutputStream()
+                        val chunk = ByteArray(256 * 1024)
+                        val maxCap = 16 * 1024 * 1024
+                        while (buffer.size() < maxCap) {
+                            val read = input.read(chunk, 0, minOf(chunk.size, maxCap - buffer.size()))
+                            if (read <= 0) break
+                            buffer.write(chunk, 0, read)
+                        }
+                        buffer.toByteArray()
+                    }
+                    ?.takeIf { it.isNotEmpty() }
+
+                val payloadSize = when {
+                    sampleBytes != null -> sampleBytes.size.coerceIn(64 * 1024, 16 * 1024 * 1024)
+                    else -> payloadSizeBytes.coerceIn(64 * 1024, 16 * 1024 * 1024)
+                }
+                val fixedPayload = if (sampleBytes != null && sampleBytes.size < payloadSize) {
+                    ByteArray(payloadSize) { index -> sampleBytes[index % sampleBytes.size] }
+                } else sampleBytes
+
+                val limits = tuningInput.normalized()
+                val configs = listOf(
+                    1 to 1, 1 to 2, 1 to 4,
+                    2 to 2, 2 to 4, 2 to 8,
+                    3 to 2, 3 to 3, 3 to 4,
+                    4 to 2, 4 to 3, 4 to 4,
+                    8 to 2
+                ).filter {
+                    it.first <= limits.maxParallelFiles &&
+                        it.second <= limits.connectionsPerFile &&
+                        it.first * it.second <= limits.maxConnections
+                }.ifEmpty { listOf(1 to 1) }
+                var bestMedian = 0.0
+                var best = configs.first()
+
+                configs.shuffled().forEach { (parallelFiles, perFile) ->
+                    if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
+                    val workers = parallelFiles * perFile
+                    val measurements = mutableListOf<Double>()
+                    repeat(3) { round ->
+                        if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
+                        onProgress(
+                            String.format(
+                                Locale.ROOT,
+                                "Testing %d file(s) × %d chunk connection(s) (%d KiB) · run %d/3…",
+                                parallelFiles,
+                                perFile,
+                                payloadSize / 1024,
+                                round + 1
+                            )
+                        )
+                        val testId = UUID.randomUUID().toString().replace("-", "")
+                        val pool = Executors.newFixedThreadPool(workers) { runnable ->
+                            Thread(runnable, "LoBBY-benchmark-worker").apply { isDaemon = true }
+                        }
+                        var measuredSeconds: Double? = null
+                        try {
+                            val start = System.nanoTime()
+                            val tasks = (0 until parallelFiles).flatMap { fileIndex ->
+                                (0 until perFile).map { chunkIndex ->
+                                    pool.submit {
+                                        sendBenchmarkChunk(
+                                            device = targetDevice,
+                                            testId = testId,
+                                            fileCount = parallelFiles,
+                                            chunksPerFile = perFile,
+                                            fileIndex = fileIndex,
+                                            chunkIndex = chunkIndex,
+                                            payloadSize = payloadSize,
+                                            identity = localIdentity,
+                                            cancelled = cancelled,
+                                            activeConnections = activeConnections,
+                                            customBytes = fixedPayload
+                                        )
+                                    }
+                                }
+                            }
+                            tasks.forEach { future ->
+                                try {
+                                    future.get()
+                                } catch (error: ExecutionException) {
+                                    throw (error.cause as? Exception)
+                                        ?: IOException(error.message ?: "Benchmark run failed")
+                                }
+                            }
+                            measuredSeconds = ((System.nanoTime() - start) / 1_000_000_000.0).coerceAtLeast(0.001)
+                        } finally {
+                            pool.shutdownNow()
+                            try {
+                                pool.awaitTermination(10, TimeUnit.SECONDS)
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                            }
+                            cleanupBenchmark(targetDevice, testId, localIdentity)
+                        }
+                        if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
+                        val seconds = measuredSeconds ?: throw IOException("Benchmark run did not complete")
+                        val medianSample = workers.toDouble() * payloadSize / seconds / 1_000_000.0
+                        measurements += medianSample
+                    }
+                    val median = measurements.sorted()[measurements.size / 2]
+                    onProgress(
+                        String.format(
+                            Locale.ROOT,
+                            "%d connections (%d files × %d chunks/file): median %.1f MB/s",
+                            workers,
+                            parallelFiles,
+                            perFile,
+                            median
+                        )
+                    )
+                    if (median > bestMedian) {
+                        bestMedian = median
+                        best = parallelFiles to perFile
+                    }
+                }
+                if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
+                val benchmark = PairBenchmark(
+                    peerId = remoteId,
+                    direction = if (useLoopback) "loopback" else "send",
+                    bestMedianMBps = bestMedian,
+                    optimalConnections = best.first * best.second,
+                    optimalParallelFiles = best.first,
+                    chunkSizeMiB = (payloadSize / (1024 * 1024)).coerceAtLeast(1),
+                    testedAt = System.currentTimeMillis()
+                )
+                benchmarkStore?.save(benchmark)
+                result = benchmark
+                message = String.format(
+                    Locale.ROOT,
+                    "Benchmark complete · best measured median %.1f MB/s",
+                    bestMedian
+                )
+            } catch (error: Exception) {
+                result = null
+                message = if (cancelled.get()) {
+                    "Benchmark cancelled"
+                } else {
+                    error.message ?: "Benchmark failed"
+                }
+            } finally {
+                runCatching { loopbackServer?.stop() }
+                runCatching { loopbackDir?.deleteRecursively() }
+                // Remove loopback self-trust (and staging) before reporting completion so
+                // callers and tests observe clean identity state.
+                if (useLoopback && forgetLoopbackTrust) {
+                    runCatching { loopbackIdentity?.let { identityStore.forget(it.deviceId) } }
+                }
+            }
+            onFinished(result, message)
+        }, "LoBBY-Benchmark").apply {
+            isDaemon = true
+            start()
+        }
+        return BenchmarkOperation(cancelled, worker) {
+            activeConnections.toList().forEach { connection ->
+                runCatching { connection.disconnect() }
+            }
+        }
+    }
+
+    private fun sendBenchmarkChunk(
+        device: DiscoveredDevice,
+        testId: String,
+        fileCount: Int,
+        chunksPerFile: Int,
+        fileIndex: Int,
+        chunkIndex: Int,
+        payloadSize: Int,
+        identity: LocalIdentity,
+        cancelled: AtomicBoolean,
+        activeConnections: MutableSet<HttpURLConnection>,
+        customBytes: ByteArray? = null
+    ) {
+        if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
+        val timestamp = System.currentTimeMillis()
+        val nonce = UUID.randomUUID().toString().replace("-", "")
+        val canonical = "BENCH|${identity.deviceId}|$timestamp|$nonce|$testId|$fileCount|$chunksPerFile|$fileIndex|$chunkIndex|$payloadSize"
+        val signature = identityStore.sign(canonical.toByteArray(Charsets.UTF_8))
+        val path = LobbyApi.benchmarkChunk(testId, fileCount, chunksPerFile, fileIndex, chunkIndex)
+        val connection = (URL(device.baseUrl + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = "PUT"
+            doOutput = true
+            useCaches = false
+            connectTimeout = 15_000
+            readTimeout = 60_000
+            setFixedLengthStreamingMode(payloadSize)
+            setRequestProperty("Content-Type", "application/octet-stream")
+            setRequestProperty("Connection", "close")
+            setRequestProperty("X-LoBBY-Benchmark", "${identity.deviceId}:$timestamp:$nonce:$signature")
+        }
+        val data = customBytes
+            ?: ByteArray(256 * 1024) { ((it * 31 + fileIndex * 7 + chunkIndex) and 0xff).toByte() }
+        activeConnections.add(connection)
+        try {
+            connection.outputStream.use { output ->
+                if (customBytes != null) {
+                    output.write(customBytes, 0, payloadSize)
+                } else {
+                    var remaining = payloadSize.toLong()
+                    while (remaining > 0L) {
+                        if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
+                        val count = minOf(data.size.toLong(), remaining).toInt()
+                        output.write(data, 0, count)
+                        remaining -= count
+                    }
+                }
+            }
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val detail = runCatching {
+                    connection.errorStream?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                throw IOException(
+                    "Benchmark request failed: HTTP $code" +
+                        (detail?.takeIf { it.isNotBlank() }?.let { ": ${it.take(300)}" } ?: "")
+                )
+            }
+            connection.inputStream.close()
+        } finally {
+            activeConnections.remove(connection)
+            connection.disconnect()
+        }
+    }
+
+    private fun cleanupBenchmark(
+        device: DiscoveredDevice,
+        testId: String,
+        identity: LocalIdentity
+    ) {
+        val timestamp = System.currentTimeMillis()
+        val nonce = UUID.randomUUID().toString().replace("-", "")
+        val canonical = "BENCH-CLEAN|${identity.deviceId}|$timestamp|$nonce|$testId"
+        val signature = identityStore.sign(canonical.toByteArray(Charsets.UTF_8))
+        val connection = (URL(device.baseUrl + LobbyApi.benchmark(testId)).openConnection() as HttpURLConnection).apply {
+            requestMethod = "DELETE"
+            useCaches = false
+            connectTimeout = 5_000
+            readTimeout = 5_000
+            setRequestProperty("Connection", "close")
+            setRequestProperty("X-LoBBY-Benchmark", "${identity.deviceId}:$timestamp:$nonce:$signature")
+        }
+        try {
+            val code = connection.responseCode
+            if (code in 200..299) connection.inputStream.close() else connection.errorStream?.close()
+        } catch (_: Exception) {
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun uploadChunk(

@@ -1,9 +1,11 @@
 package app.localbridge.desktop.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.DragData
+import androidx.compose.ui.draganddrop.dragData
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -116,6 +122,7 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.image.BufferedImage
 import java.io.File
+import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -556,16 +563,53 @@ private fun ThisPcCard(controller: DesktopController) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun DeviceCard(controller: DesktopController, device: DiscoveredDevice) {
     val colors = MaterialTheme.colorScheme
     val trusted = controller.isTrusted(device)
     val key = DesktopController.deviceKey(device)
     val busy = controller.busyDeviceKey == key
+    var dragHovered by remember(device) { mutableStateOf(false) }
+    val dropTarget = remember(device, controller) {
+        object : DragAndDropTarget {
+            override fun onEntered(event: DragAndDropEvent) {
+                dragHovered = true
+            }
+
+            override fun onExited(event: DragAndDropEvent) {
+                dragHovered = false
+            }
+
+            override fun onEnded(event: DragAndDropEvent) {
+                dragHovered = false
+            }
+
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                dragHovered = false
+                val files = droppedFiles(event)
+                if (files.isEmpty()) return false
+                controller.sendFiles(device, files)
+                return true
+            }
+        }
+    }
     Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .dragAndDropTarget(
+                shouldStartDragAndDrop = { event ->
+                    runCatching { event.dragData() is DragData.FilesList }.getOrDefault(false)
+                },
+                target = dropTarget
+            ),
         shape = CardShape,
-        color = colors.surface.copy(alpha = 0.66f),
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f))
+        color = if (dragHovered) colors.primaryContainer.copy(alpha = 0.45f)
+        else colors.surface.copy(alpha = 0.66f),
+        border = BorderStroke(
+            if (dragHovered) 2.dp else 1.dp,
+            if (dragHovered) colors.primary else colors.outlineVariant.copy(alpha = 0.45f)
+        )
     ) {
         Row(
             Modifier.fillMaxWidth().padding(18.dp),
@@ -613,6 +657,14 @@ private fun DeviceCard(controller: DesktopController, device: DiscoveredDevice) 
                         )
                         Text("Paired", fontSize = 11.sp, color = colors.primary, fontWeight = FontWeight.SemiBold)
                     }
+                }
+                if (dragHovered) {
+                    Text(
+                        text = "Drop files to send",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary
+                    )
                 }
             }
             if (!trusted) {
@@ -1158,6 +1210,7 @@ private fun SettingsScreen(controller: DesktopController) {
     var customConnections by remember(controller.settings.customMaxConnections) { mutableStateOf(controller.settings.customMaxConnections.toString()) }
     var customChunk by remember(controller.settings.customChunkSizeMiB) { mutableStateOf(controller.settings.customChunkSizeMiB.toString()) }
     var customBuffer by remember(controller.settings.customBufferKiB) { mutableStateOf(controller.settings.customBufferKiB.toString()) }
+    var automaticBenchmark by remember(controller.settings.automaticBenchmark) { mutableStateOf(controller.settings.automaticBenchmark) }
     var webdavEnabled by remember(controller.settings.webdavEnabled) { mutableStateOf(controller.settings.webdavEnabled) }
     var webdavDir by remember(controller.settings.webdavDir) { mutableStateOf(controller.settings.webdavDir) }
     var webdavAuth by remember(controller.settings.webdavRequireAuth) { mutableStateOf(controller.settings.webdavRequireAuth) }
@@ -1645,6 +1698,191 @@ private fun SettingsScreen(controller: DesktopController) {
                     }
                 }
             }
+            HorizontalDivider(
+                Modifier.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+            )
+            SwitchRow(
+                label = "Use saved benchmark profiles",
+                description = "Reuse measured settings per paired device when sending.",
+                checked = automaticBenchmark,
+                onCheckedChange = { automaticBenchmark = it }
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("Benchmark target", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
+            SelectableRow(
+                title = "This device (Loopback throughput)",
+                subtitle = "127.0.0.1 · Local speed benchmark",
+                selected = controller.benchmarkLoopback,
+                enabled = !controller.benchmarkRunning,
+                onClick = controller::selectBenchmarkLoopback
+            )
+            val selectedBenchmarkDevice = controller.benchmarkDevice
+            if (!controller.benchmarkLoopback && selectedBenchmarkDevice != null &&
+                controller.discovered.none { it.baseUrl == selectedBenchmarkDevice.baseUrl }
+            ) {
+                SelectableRow(
+                    title = selectedBenchmarkDevice.name.removePrefix("LOBBY-"),
+                    subtitle = "${selectedBenchmarkDevice.host}:${selectedBenchmarkDevice.port} · " +
+                        if (controller.isTrusted(selectedBenchmarkDevice)) "Paired" else "Pair in Send first",
+                    selected = true,
+                    enabled = !controller.benchmarkRunning,
+                    onClick = { controller.selectBenchmarkDevice(selectedBenchmarkDevice) }
+                )
+            }
+            controller.discovered.forEach { peer ->
+                val trustedPeer = controller.isTrusted(peer)
+                SelectableRow(
+                    title = peer.name.removePrefix("LOBBY-"),
+                    subtitle = "${peer.host}:${peer.port} · " +
+                        if (trustedPeer) "Paired" else "Pair in Send first",
+                    selected = !controller.benchmarkLoopback &&
+                        selectedBenchmarkDevice?.baseUrl == peer.baseUrl,
+                    enabled = !controller.benchmarkRunning,
+                    onClick = { controller.selectBenchmarkDevice(peer) }
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Benchmark payload", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1, 4, 8, 16).forEach { sizeMiB ->
+                    val selected = controller.benchmarkFile == null &&
+                        controller.benchmarkPayloadMiB == sizeMiB
+                    val label: @Composable () -> Unit = { Text("$sizeMiB MiB", fontSize = 11.sp) }
+                    if (selected) {
+                        Button(
+                            onClick = { controller.selectBenchmarkSizeMiB(sizeMiB) },
+                            enabled = !controller.benchmarkRunning,
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f)
+                        ) { label() }
+                    } else {
+                        OutlinedButton(
+                            onClick = { controller.selectBenchmarkSizeMiB(sizeMiB) },
+                            enabled = !controller.benchmarkRunning,
+                            shape = CircleShape,
+                            modifier = Modifier.weight(1f)
+                        ) { label() }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = controller.benchmarkFile?.name ?: "Use a custom file",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = controller.benchmarkFile?.let { file ->
+                            val capped = minOf(file.length(), 16L * 1024L * 1024L)
+                            "${formatBytes(capped)} · Capped at 16 MiB sample"
+                        } ?: "Pick a real file to benchmark storage and transfer together",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = { chooseBenchmarkFile()?.let(controller::setBenchmarkFile) },
+                    enabled = !controller.benchmarkRunning,
+                    shape = CircleShape
+                ) {
+                    Text(if (controller.benchmarkFile == null) "Choose" else "Replace", fontSize = 11.sp)
+                }
+                if (controller.benchmarkFile != null) {
+                    Spacer(Modifier.width(4.dp))
+                    TextButton(
+                        onClick = controller::clearBenchmarkFile,
+                        enabled = !controller.benchmarkRunning
+                    ) {
+                        Text("Reset", fontSize = 11.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Throughput test", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            val benchmarkTargetReady = controller.benchmarkLoopback ||
+                (selectedBenchmarkDevice != null && controller.isTrusted(selectedBenchmarkDevice))
+            Button(
+                onClick = controller::runBenchmark,
+                enabled = !controller.benchmarkRunning && benchmarkTargetReady,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(40.dp)
+            ) {
+                if (controller.benchmarkRunning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                } else {
+                    Icon(PhosphorIcons.Bold.Lightning, contentDescription = null, modifier = Modifier.size(14.dp))
+                }
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = when {
+                        controller.benchmarkRunning -> "Benchmarking…"
+                        controller.benchmarkLoopback -> "Run loopback benchmark"
+                        else -> "Run network + storage benchmark"
+                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            if (controller.benchmarkRunning) {
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = controller::cancelBenchmark,
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Cancel benchmark", fontSize = 12.sp)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = controller.benchmarkStatus,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            controller.benchmarkPeer?.let { result ->
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Best measured median: %.1f MB/s · %d connection(s) · %d parallel file(s)".format(
+                        Locale.ROOT,
+                        result.bestMedianMBps,
+                        result.optimalConnections,
+                        result.optimalParallelFiles
+                    ),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            val recentBenchmarks = controller.recentBenchmarks.take(5)
+            if (recentBenchmarks.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text("Recent results", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                recentBenchmarks.forEach { result ->
+                    Text(
+                        text = "${result.peerId.take(12)} · ${result.direction} · %.1f MB/s · %d workers".format(
+                            Locale.ROOT,
+                            result.bestMedianMBps,
+                            result.optimalConnections
+                        ),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
         SettingsCard("Appearance") {
             Text("Theme mode", fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -1712,6 +1950,7 @@ private fun SettingsScreen(controller: DesktopController) {
                     customMaxConnections = customConnections.toIntOrNull() ?: 6,
                     customChunkSizeMiB = customChunk.toIntOrNull() ?: 8,
                     customBufferKiB = customBuffer.toIntOrNull() ?: 256,
+                    automaticBenchmark = automaticBenchmark,
                     webdavEnabled = webdavEnabled,
                     webdavDir = webdavDir,
                     webdavRequireAuth = webdavAuth,
@@ -1736,6 +1975,7 @@ private fun SettingsScreen(controller: DesktopController) {
                     customConnections = controller.settings.customMaxConnections.toString()
                     customChunk = controller.settings.customChunkSizeMiB.toString()
                     customBuffer = controller.settings.customBufferKiB.toString()
+                    automaticBenchmark = controller.settings.automaticBenchmark
                     webdavEnabled = controller.settings.webdavEnabled
                     webdavDir = controller.settings.webdavDir
                     webdavAuth = controller.settings.webdavRequireAuth
@@ -1882,6 +2122,57 @@ private fun SwitchRow(
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SelectableRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .border(
+                    width = 2.dp,
+                    color = if (selected) colors.primary else colors.outlineVariant,
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (selected) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.primary,
+                    modifier = Modifier.size(9.dp)
+                ) {}
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.55f)
+            )
+            Text(
+                text = subtitle,
+                fontSize = 10.sp,
+                color = colors.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -2142,4 +2433,29 @@ private fun chooseFiles(): List<File> {
         isVisible = true
     }
     return dialog.files?.toList().orEmpty()
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+private fun droppedFiles(event: DragAndDropEvent): List<File> {
+    val data = runCatching { event.dragData() }.getOrNull() as? DragData.FilesList
+        ?: return emptyList()
+    val uris = runCatching { data.readFiles() }.getOrDefault(emptyList())
+    return resolveDroppedFiles(uris)
+}
+
+internal fun resolveDroppedFiles(uris: List<String>): List<File> =
+    uris.mapNotNull { raw ->
+        val value = raw.trim()
+        if (value.isEmpty()) return@mapNotNull null
+        runCatching {
+            if (value.startsWith("file:", ignoreCase = true)) File(URI(value)) else File(value)
+        }.getOrNull()
+    }.filter { it.isFile && it.canRead() }
+
+private fun chooseBenchmarkFile(): File? {
+    val dialog = FileDialog(null as Frame?, "Choose a file to benchmark with LoBBY", FileDialog.LOAD).apply {
+        isMultipleMode = false
+        isVisible = true
+    }
+    return dialog.files?.firstOrNull()
 }

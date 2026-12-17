@@ -15,6 +15,7 @@ import com.sun.net.httpserver.HttpsServer
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.net.InetSocketAddress
@@ -51,7 +52,8 @@ class TransferServer(
     private val webdavHttps: Boolean = false,
     private val webdavKeystorePath: String = "",
     private val webdavKeystorePassword: String = "",
-    private val onWebdavUpload: ((File) -> Unit)? = null
+    private val onWebdavUpload: ((File) -> Unit)? = null,
+    private val benchmarkRoot: File = File(System.getProperty("java.io.tmpdir") ?: ".", "lobby-benchmarks")
 ) {
     private val webdav = if (webdavEnabled) {
         webdavDir?.let { root ->
@@ -66,6 +68,8 @@ class TransferServer(
     } else null
     private companion object {
         val CHUNK_ROUTE = Regex("^${LobbyApi.ROOT}/transfers/([A-Za-z0-9_-]+)/files/(\\d+)/chunks/(\\d+)$")
+        val BENCHMARK_CHUNK_ROUTE = Regex("^${LobbyApi.ROOT}/benchmark/([A-Fa-f0-9]{32})/(\\d+)/(\\d+)/(\\d+)/(\\d+)$")
+        val BENCHMARK_CLEANUP_ROUTE = Regex("^${LobbyApi.ROOT}/benchmark/([A-Fa-f0-9]{32})$")
         const val API = LobbyApi.ROOT
     }
 
@@ -79,6 +83,18 @@ class TransferServer(
         val avatarId: String = ProfileAvatarPreset.SIGIL.id,
         val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id,
         @Volatile var state: String = "pending"
+    )
+
+    private class BenchmarkSession(
+        val id: String,
+        val senderId: String,
+        val fileCount: Int,
+        val chunksPerFile: Int,
+        val directory: File,
+        val files: ConcurrentHashMap<Int, File> = ConcurrentHashMap(),
+        val completed: ConcurrentHashMap<Int, MutableSet<Int>> = ConcurrentHashMap(),
+        val inFlight: ConcurrentHashMap<Int, MutableSet<Int>> = ConcurrentHashMap(),
+        val createdAt: Long = System.currentTimeMillis()
     )
 
     private data class IncomingFile(
@@ -122,6 +138,8 @@ class TransferServer(
     private val pendingPairs = ConcurrentHashMap<String, PendingPair>()
     private val incomingTransfers = ConcurrentHashMap<String, Incoming>()
     private val usedTransferIds = ConcurrentHashMap.newKeySet<String>()
+    private val usedSessionNonces = ConcurrentHashMap<String, Long>()
+    private val benchmarkSessions = ConcurrentHashMap<String, BenchmarkSession>()
     @Volatile private var http: HttpServer? = null
     @Volatile private var https: HttpsServer? = null
     @Volatile var webdavTlsPort: Int? = null
@@ -196,6 +214,9 @@ class TransferServer(
         incomingTransfers.clear()
         pendingPairs.clear()
         usedTransferIds.clear()
+        usedSessionNonces.clear()
+        benchmarkSessions.values.forEach { runCatching { it.directory.deleteRecursively() } }
+        benchmarkSessions.clear()
     }
 
     fun pendingOffers(): List<IncomingOfferUi> = incomingTransfers.values
@@ -311,7 +332,10 @@ class TransferServer(
                     handleStatus(exchange, path)
 
                 method == "PUT" && path.startsWith("$API/benchmark/") ->
-                    respondError(exchange, 501, "Benchmarking is not implemented on the desktop receiver yet")
+                    handleBenchmarkChunk(exchange, path)
+
+                method == "DELETE" && path.startsWith("$API/benchmark/") ->
+                    handleBenchmarkCleanup(exchange, path)
 
                 else ->
                     respondError(exchange, 404, "Unknown LoBBY API route")
@@ -880,6 +904,165 @@ class TransferServer(
 
     private fun respondError(exchange: HttpExchange, status: Int, message: String) {
         respondJson(exchange, JSONObject().put("error", message), status)
+    }
+
+    private fun verifyBenchmarkCaller(
+        parts: List<String>,
+        timestamp: Long,
+        nonce: String,
+        canonical: String
+    ): String? {
+        if (parts.size != 4) return null
+        val senderId = parts[0]
+        if (!senderId.matches(Regex("[a-fA-F0-9]{32}")) ||
+            !nonce.matches(Regex("[A-Za-z0-9]{16,64}")) ||
+            kotlin.math.abs(System.currentTimeMillis() - timestamp) > 120_000L
+        ) return null
+        val trusted = identityStore.findPeer(senderId) ?: return null
+        if (!IdentityStore.verify(trusted.publicKey, canonical.toByteArray(Charsets.UTF_8), parts[3])) return null
+        val now = System.currentTimeMillis()
+        usedSessionNonces.entries.removeIf { now - it.value > 180_000L }
+        if (usedSessionNonces.putIfAbsent("bench:$senderId:$nonce", now) != null) return null
+        return senderId
+    }
+
+    private fun handleBenchmarkChunk(exchange: HttpExchange, path: String) {
+        val match = BENCHMARK_CHUNK_ROUTE.matchEntire(path)
+            ?: return respondError(exchange, 400, "Invalid benchmark route")
+        val id = match.groupValues[1]
+        val fileCount = match.groupValues[2].toIntOrNull()
+            ?: return respondError(exchange, 400, "Invalid benchmark file count")
+        val chunksPerFile = match.groupValues[3].toIntOrNull()
+            ?: return respondError(exchange, 400, "Invalid benchmark chunk count")
+        val fileIndex = match.groupValues[4].toIntOrNull()
+            ?: return respondError(exchange, 400, "Invalid benchmark file index")
+        val chunkIndex = match.groupValues[5].toIntOrNull()
+            ?: return respondError(exchange, 400, "Invalid benchmark chunk index")
+        val contentLength = exchange.requestHeaders.getFirst("Content-Length")?.toLongOrNull()
+            ?: return respondError(exchange, 411, "Benchmark content length is required")
+        if (contentLength !in (64L * 1024L)..(16L * 1024L * 1024L)) {
+            return respondError(exchange, 400, "Benchmark payload size is out of range")
+        }
+        val payloadSize = contentLength.toInt()
+        if (fileCount !in 1..8 || chunksPerFile !in 1..8 ||
+            fileCount * chunksPerFile !in 1..24 ||
+            fileIndex !in 0 until fileCount || chunkIndex !in 0 until chunksPerFile
+        ) {
+            return respondError(exchange, 400, "Benchmark configuration is out of range")
+        }
+        val header = exchange.requestHeaders.getFirst("X-LoBBY-Benchmark")
+            ?: return respondError(exchange, 403, "Benchmark identity is required")
+        val parts = header.split(':')
+        if (parts.size != 4) return respondError(exchange, 403, "Invalid benchmark identity")
+        val timestamp = parts[1].toLongOrNull()
+            ?: return respondError(exchange, 403, "Invalid benchmark timestamp")
+        val nonce = parts[2]
+        val canonical = "BENCH|${parts[0]}|$timestamp|$nonce|$id|$fileCount|$chunksPerFile|$fileIndex|$chunkIndex|$payloadSize"
+        val senderId = verifyBenchmarkCaller(parts, timestamp, nonce, canonical)
+            ?: return respondError(exchange, 403, "Benchmark identity or signature is invalid")
+
+        val now = System.currentTimeMillis()
+        benchmarkSessions.entries.removeIf { entry ->
+            val expired = now - entry.value.createdAt > 15L * 60L * 1000L
+            if (expired) runCatching { entry.value.directory.deleteRecursively() }
+            expired
+        }
+        val benchmark = try {
+            benchmarkSessions.computeIfAbsent(id) {
+                val directory = File(benchmarkRoot, "lobby-bench-$id")
+                if (directory.exists()) directory.deleteRecursively()
+                if (!directory.mkdirs()) throw IllegalStateException("Could not create benchmark staging folder")
+                BenchmarkSession(id, senderId, fileCount, chunksPerFile, directory)
+            }
+        } catch (error: Exception) {
+            return respondError(exchange, 500, error.message ?: "Could not prepare benchmark")
+        }
+        if (benchmark.senderId != senderId || benchmark.fileCount != fileCount || benchmark.chunksPerFile != chunksPerFile) {
+            return respondError(exchange, 409, "Benchmark session configuration changed")
+        }
+
+        var payload: File? = null
+        val completed = benchmark.completed.computeIfAbsent(fileIndex) { ConcurrentHashMap.newKeySet() }
+        val inFlight = benchmark.inFlight.computeIfAbsent(fileIndex) { ConcurrentHashMap.newKeySet() }
+        return try {
+            payload = File.createTempFile("benchmark-", ".part", benchmark.directory)
+            val received = copyLimited(exchange.requestBody, payload, payloadSize.toLong())
+            if (received != payloadSize.toLong()) {
+                return respondError(exchange, 400, "Benchmark payload size mismatch")
+            }
+            if (chunkIndex in completed) {
+                return respondJson(exchange, JSONObject().put("ok", true).put("duplicate", true))
+            }
+            if (!inFlight.add(chunkIndex)) {
+                return respondError(exchange, 409, "Benchmark chunk is already in progress")
+            }
+            try {
+                val target = benchmark.files.computeIfAbsent(fileIndex) { index ->
+                    File(benchmark.directory, "file-$index.part").also { file ->
+                        RandomAccessFile(file, "rw").use { it.setLength(chunksPerFile.toLong() * payloadSize) }
+                    }
+                }
+                RandomAccessFile(target, "rw").use { output ->
+                    output.seek(chunkIndex.toLong() * payloadSize)
+                    FileInputStream(payload!!).use { input ->
+                        val buffer = ByteArray(256 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                    output.fd.sync()
+                }
+                completed.add(chunkIndex)
+                respondJson(exchange, JSONObject().put("ok", true).put("receivedBytes", payloadSize))
+            } catch (error: Exception) {
+                respondError(exchange, 500, error.message ?: "Benchmark write failed")
+            } finally {
+                inFlight.remove(chunkIndex)
+            }
+        } catch (error: Exception) {
+            respondError(exchange, 500, error.message ?: "Benchmark write failed")
+        } finally {
+            payload?.delete()
+        }
+    }
+
+    private fun handleBenchmarkCleanup(exchange: HttpExchange, path: String) {
+        val match = BENCHMARK_CLEANUP_ROUTE.matchEntire(path)
+            ?: return respondError(exchange, 400, "Invalid benchmark cleanup route")
+        val id = match.groupValues[1]
+        val header = exchange.requestHeaders.getFirst("X-LoBBY-Benchmark")
+            ?: return respondError(exchange, 403, "Benchmark identity is required")
+        val parts = header.split(':')
+        if (parts.size != 4) return respondError(exchange, 403, "Invalid benchmark identity")
+        val timestamp = parts[1].toLongOrNull()
+            ?: return respondError(exchange, 403, "Invalid benchmark timestamp")
+        val nonce = parts[2]
+        val canonical = "BENCH-CLEAN|${parts[0]}|$timestamp|$nonce|$id"
+        val senderId = verifyBenchmarkCaller(parts, timestamp, nonce, canonical)
+            ?: return respondError(exchange, 403, "Benchmark cleanup authentication failed")
+        val benchmark = benchmarkSessions[id]
+        if (benchmark != null && benchmark.senderId != senderId) {
+            return respondError(exchange, 403, "Benchmark owner mismatch")
+        }
+        benchmarkSessions.remove(id)?.let { runCatching { it.directory.deleteRecursively() } }
+        respondJson(exchange, JSONObject().put("ok", true))
+    }
+
+    private fun copyLimited(input: InputStream, target: File, limit: Long): Long {
+        var received = 0L
+        target.outputStream().use { output ->
+            val buffer = ByteArray(256 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                output.write(buffer, 0, count)
+                received += count
+                if (received > limit) break
+            }
+        }
+        return received
     }
 
     private fun IncomingOfferUi.toJson(): JSONObject = JSONObject()

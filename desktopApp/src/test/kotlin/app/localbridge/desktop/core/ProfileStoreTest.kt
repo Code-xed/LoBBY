@@ -5,6 +5,7 @@ import app.localbridge.shared.ProfileAvatarPreset
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class ProfileStoreTest {
     @Test
@@ -42,5 +43,41 @@ class ProfileStoreTest {
         val peer = store.peers().single()
         assertEquals(ProfileAvatarPreset.ROBOT.id, peer.avatarId)
         assertEquals(ProfileAvatarColorPreset.MINT.id, peer.avatarColorId)
+    }
+
+    @Test
+    fun `settings persist automatic benchmark preference`() {
+        val dir = Files.createTempDirectory("lobby-benchmark-settings").toFile()
+        val store = SettingsStore(dir)
+        store.save(DesktopSettings(automaticBenchmark = false))
+
+        val loaded = store.load()
+        assertFalse(loaded.automaticBenchmark)
+        assertFalse(loaded.transferTuning().automaticBenchmark)
+    }
+
+    @Test
+    fun `benchmark store round trips latest result per peer and direction`() {
+        val dir = Files.createTempDirectory("lobby-benchmark-store").toFile()
+        val store = BenchmarkStore(dir)
+        val first = app.localbridge.shared.PairBenchmark(
+            peerId = "abc",
+            direction = "send",
+            bestMedianMBps = 42.5,
+            optimalConnections = 6,
+            optimalParallelFiles = 2,
+            chunkSizeMiB = 4,
+            testedAt = 10L
+        )
+        val second = first.copy(bestMedianMBps = 55.0, optimalConnections = 8, testedAt = 20L)
+        val loopback = first.copy(peerId = "local", direction = "loopback", bestMedianMBps = 90.0)
+
+        store.save(first)
+        store.save(loopback)
+        store.save(second)
+
+        assertEquals(2, store.load().size)
+        assertEquals(second.optimalConnections, store.find("abc", "send")?.optimalConnections)
+        assertEquals(90.0, store.find("local", "loopback")?.bestMedianMBps)
     }
 }

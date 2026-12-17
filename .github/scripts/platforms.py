@@ -60,10 +60,11 @@ PREFIXES = (
     ("desktopApp/packaging/linux/", LINUX_ONLY),
     ("desktopApp/packaging/windows/", WINDOWS_ONLY),
     ("desktopApp/", DESKTOP),
-    # Android application and browser-facing WebDAV assets.
+    # Android application and browser-facing WebDAV assets. The WebDAV-UI
+    # bundle now ships in both the Android app and desktop packages.
     ("app/", ANDROID_ONLY),
     ("experimental/", ANDROID_ONLY),
-    ("WebDAV-UI/", ANDROID_ONLY),
+    ("WebDAV-UI/", ALL),
     # Gradle wrapper, version catalog, and other build infrastructure.
     ("gradle/", ALL),
     # CI helpers and any other workflow affect build orchestration.

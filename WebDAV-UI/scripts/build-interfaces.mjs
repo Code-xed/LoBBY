@@ -39,12 +39,15 @@ if (discovered.length === 0) {
 fs.rmSync(assetsWebdavDir, { recursive: true, force: true })
 fs.mkdirSync(assetsWebdavDir, { recursive: true })
 
-const viteBin = path.resolve(projectRoot, 'node_modules/.bin/vite')
+// Invoke Vite's JS entry through the current Node binary so the same command
+// works on Linux and Windows (the .bin shims are .cmd files on Windows and
+// cannot be spawned with execFileSync).
+const viteEntry = path.resolve(projectRoot, 'node_modules/vite/bin/vite.js')
 const built = []
 
 for (const name of discovered) {
   console.log(`Building WebDAV interface "${name}"...`)
-  execFileSync(viteBin, ['build'], {
+  execFileSync(process.execPath, [viteEntry, 'build'], {
     cwd: projectRoot,
     stdio: 'inherit',
     env: { ...process.env, VITE_INTERFACE: name },

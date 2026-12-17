@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.localbridge.desktop.core.AppPaths
+import app.localbridge.desktop.core.BenchmarkOperation
+import app.localbridge.desktop.core.BenchmarkStore
 import app.localbridge.desktop.core.DesktopDiscoveryPort
 import app.localbridge.desktop.core.DesktopSettings
 import app.localbridge.desktop.core.DesktopWebdavHandler
@@ -23,6 +25,7 @@ import app.localbridge.desktop.core.formatBytes
 import app.localbridge.desktop.core.mimeTypeOf
 import app.localbridge.desktop.core.webdavSslContext
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.PairBenchmark
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.core.LobbyPorts
 import java.io.File
@@ -44,6 +47,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
     private val settingsStore = SettingsStore(root)
     private val historyStore = HistoryStore(root)
     private val identityStore = IdentityStore(root)
+    private val benchmarkStore = BenchmarkStore(root)
     private val discovery = DesktopDiscoveryPort()
 
     var settings by mutableStateOf(settingsStore.load())
@@ -82,6 +86,24 @@ class DesktopController(root: File = AppPaths.dataDir) {
         private set
     var hasUnseenTransfers by mutableStateOf(historyStore.hasUnseen())
         private set
+    var benchmarkRunning by mutableStateOf(false)
+        private set
+    var benchmarkStatus by mutableStateOf("No benchmark run yet")
+        private set
+    var benchmarkLoopback by mutableStateOf(true)
+        private set
+    var benchmarkDevice by mutableStateOf<DiscoveredDevice?>(null)
+        private set
+    var benchmarkPayloadMiB by mutableStateOf(4)
+        private set
+    var benchmarkFile by mutableStateOf<File?>(null)
+        private set
+    var benchmarkPeer by mutableStateOf<PairBenchmark?>(null)
+        private set
+    var recentBenchmarks by mutableStateOf(
+        benchmarkStore.load().sortedByDescending { it.testedAt }
+    )
+        private set
 
     private val identity: LocalIdentity get() = identityStore.identity()
     private var server: TransferServer? = null
@@ -99,6 +121,8 @@ class DesktopController(root: File = AppPaths.dataDir) {
     private val pairCancel = AtomicBoolean(false)
     private val sendCancel = AtomicBoolean(false)
     private val sendPaused = AtomicBoolean(false)
+    private val benchmarkRunId = AtomicLong(0L)
+    private var benchmarkOperation: BenchmarkOperation? = null
     private val notifiedOffers = mutableSetOf<String>()
     private val notifiedPairs = mutableSetOf<String>()
     private var lastSendDevice: DiscoveredDevice? = null
@@ -410,7 +434,8 @@ class DesktopController(root: File = AppPaths.dataDir) {
                     settings.deviceName,
                     settings.avatarId,
                     settings.avatarColorId,
-                    settings.transferTuning()
+                    settings.transferTuning(),
+                    benchmarkStore
                 ).send(
                     device = device,
                     files = selected,
@@ -476,6 +501,102 @@ class DesktopController(root: File = AppPaths.dataDir) {
         if (files.isEmpty()) return
         clearSendStatus()
         sendFiles(device, files)
+    }
+
+    fun selectBenchmarkLoopback() {
+        if (benchmarkRunning) return
+        benchmarkLoopback = true
+    }
+
+    fun selectBenchmarkDevice(device: DiscoveredDevice) {
+        if (benchmarkRunning) return
+        benchmarkLoopback = false
+        benchmarkDevice = device
+    }
+
+    fun selectBenchmarkSizeMiB(sizeMiB: Int) {
+        if (benchmarkRunning) return
+        benchmarkFile = null
+        benchmarkPayloadMiB = sizeMiB.coerceIn(1, 16)
+    }
+
+    fun setBenchmarkFile(file: File?) {
+        if (benchmarkRunning) return
+        benchmarkFile = file?.takeIf { it.isFile && it.canRead() }
+    }
+
+    fun clearBenchmarkFile() {
+        if (benchmarkRunning) return
+        benchmarkFile = null
+    }
+
+    fun runBenchmark() {
+        if (benchmarkRunning) return
+        val loopback = benchmarkLoopback
+        val device = benchmarkDevice
+        if (!loopback) {
+            if (device == null) {
+                notice = "Choose a benchmark target"
+                return
+            }
+            if (!isTrusted(device)) {
+                notice = "Pair this device before benchmarking"
+                return
+            }
+        }
+        lastActivityAt.set(System.currentTimeMillis())
+        benchmarkRunning = true
+        benchmarkPeer = null
+        benchmarkStatus = if (loopback) {
+            "Starting loopback benchmark…"
+        } else {
+            "Preparing network and receiver-storage tests…"
+        }
+        val runId = benchmarkRunId.incrementAndGet()
+        val tuning = settings.transferTuning()
+        val operation = TransferClient(
+            identityStore,
+            settings.deviceName,
+            settings.avatarId,
+            settings.avatarColorId,
+            tuning,
+            benchmarkStore
+        ).runBenchmark(
+            device = if (loopback) null else device,
+            tuningInput = tuning,
+            payloadSizeBytes = benchmarkPayloadMiB * 1024 * 1024,
+            payloadFile = benchmarkFile,
+            loopbackMode = loopback,
+            onProgress = { message ->
+                ui {
+                    if (runId == benchmarkRunId.get() && benchmarkRunning) {
+                        benchmarkStatus = message
+                    }
+                }
+            },
+            onFinished = { result, message ->
+                ui {
+                    if (runId != benchmarkRunId.get()) return@ui
+                    benchmarkRunning = false
+                    benchmarkOperation = null
+                    benchmarkPeer = result
+                    benchmarkStatus = message
+                    if (result != null) {
+                        recentBenchmarks = benchmarkStore.load().sortedByDescending { it.testedAt }
+                        notice = message
+                    }
+                }
+            }
+        )
+        benchmarkOperation = operation
+    }
+
+    fun cancelBenchmark() {
+        benchmarkRunId.incrementAndGet()
+        benchmarkOperation?.cancel()
+        benchmarkOperation = null
+        benchmarkRunning = false
+        benchmarkStatus = "Benchmark cancelled"
     }
 
     fun applySettings(candidate: DesktopSettings): Boolean {
@@ -569,6 +690,9 @@ class DesktopController(root: File = AppPaths.dataDir) {
     fun shutdown() {
         pairCancel.set(true)
         sendCancel.set(true)
+        benchmarkRunId.incrementAndGet()
+        benchmarkOperation?.cancel()
+        benchmarkOperation = null
         autoOffScheduler.shutdownNow()
         stopServices()
         DesktopNotifier.dispose()

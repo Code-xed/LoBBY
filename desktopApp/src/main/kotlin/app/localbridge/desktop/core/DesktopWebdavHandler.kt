@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.io.RandomAccessFile
 import java.net.URLDecoder
 import java.nio.file.Files
@@ -44,12 +45,43 @@ class DesktopWebdavHandler(
     private val sharePath: String = "/files",
     private val auth: Auth? = null,
     private val onActivity: () -> Unit = {},
-    private val onUploadCompleted: ((File) -> Unit)? = null
+    private val onUploadCompleted: ((File) -> Unit)? = null,
+    assetLoader: ClassLoader? = DesktopWebdavHandler::class.java.classLoader
 ) {
     data class Auth(val user: String, val password: String)
 
     private data class UploadState(val name: String, val bytes: Long, val startedAt: Long)
 
+    private class BundledWebdavAssets(private val loader: ClassLoader?) {
+        private val interfaceIds: List<String> by lazy {
+            loader?.getResourceAsStream("webdav/interfaces.json")?.use { stream ->
+                runCatching {
+                    val array = JSONArray(stream.bufferedReader().use { it.readText() })
+                    (0 until array.length()).mapNotNull { index ->
+                        when (val item = array.opt(index)) {
+                            is JSONObject -> item.optString("id").trim().takeIf { it.isNotBlank() }
+                            is String -> item.trim().takeIf { it.isNotBlank() }
+                            else -> null
+                        }
+                    }.distinct()
+                }.getOrDefault(emptyList())
+            }.orEmpty()
+        }
+
+        private val activeInterface: String?
+            get() = interfaceIds.firstOrNull { it == "default" } ?: interfaceIds.firstOrNull()
+
+        fun open(relativePath: String): InputStream? {
+            val active = activeInterface ?: return null
+            return openFrom(active, relativePath)
+                ?: if (active != "default") openFrom("default", relativePath) else null
+        }
+
+        private fun openFrom(interfaceId: String, relativePath: String): InputStream? =
+            loader?.getResourceAsStream("webdav/$interfaceId/$relativePath")
+    }
+
+    private val bundledWebdav = BundledWebdavAssets(assetLoader)
     private val uploads = ConcurrentHashMap<String, UploadState>()
 
     fun hasActiveUploads(): Boolean = uploads.isNotEmpty()
@@ -325,14 +357,62 @@ class DesktopWebdavHandler(
         else respondText(exchange, 500, "Could not create folder")
     }
 
+    private fun decodedSegments(path: String): List<String> =
+        path.split('/')
+            .filter { it.isNotBlank() }
+            .map { URLDecoder.decode(it.replace("+", "%2B"), Charsets.UTF_8.name()) }
+            .also { parts ->
+                require(parts.all { it != "." && it != ".." && !it.contains('/') && !it.contains('\\') }) {
+                    "Invalid path"
+                }
+            }
+
     private fun serveWebsite(exchange: HttpExchange) {
         if (exchange.requestURI.path == "/favicon.ico") return respondEmpty(exchange, 204)
-        val html = builtInBrowser().replace("__SHARE_PATH__", sharePath)
-        val bytes = html.toByteArray(Charsets.UTF_8)
-        exchange.responseHeaders.set("Content-Type", "text/html; charset=utf-8")
-        exchange.responseHeaders.set("Cache-Control", "no-cache")
-        exchange.sendResponseHeaders(200, bytes.size.toLong())
-        exchange.responseBody.use { it.write(bytes) }
+        val rawRelative = exchange.requestURI.path.removePrefix("/").ifBlank { "index.html" }
+        val segments = runCatching { decodedSegments(rawRelative) }.getOrNull()
+            ?: return respondText(exchange, 404, "Not found")
+        val cleanRelative = if (segments.isEmpty()) "index.html" else segments.joinToString("/")
+
+        var resolved = cleanRelative
+        var stream = bundledWebdav.open(resolved)
+        if (stream == null && !resolved.contains('.')) {
+            resolved = "index.html"
+            stream = bundledWebdav.open(resolved)
+        }
+        if (stream != null) {
+            stream.use { input ->
+                if (resolved.endsWith(".html", ignoreCase = true)) {
+                    val html = input.bufferedReader().use { it.readText() }
+                        .replace("__SHARE_PATH__", sharePath)
+                    val bytes = html.toByteArray(Charsets.UTF_8)
+                    exchange.responseHeaders.set("Content-Type", "text/html; charset=utf-8")
+                    exchange.responseHeaders.set("Cache-Control", "no-cache")
+                    exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
+                    exchange.sendResponseHeaders(200, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                } else {
+                    val bytes = input.readBytes()
+                    exchange.responseHeaders.set("Content-Type", mimeType(resolved))
+                    exchange.responseHeaders.set("Cache-Control", "no-cache")
+                    exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
+                    exchange.sendResponseHeaders(200, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
+                }
+            }
+            return
+        }
+        if (cleanRelative == "index.html" || !cleanRelative.contains('.')) {
+            val html = builtInBrowser().replace("__SHARE_PATH__", sharePath)
+            val bytes = html.toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.set("Content-Type", "text/html; charset=utf-8")
+            exchange.responseHeaders.set("Cache-Control", "no-cache")
+            exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+            return
+        }
+        respondText(exchange, 404, "Not found")
     }
 
     private fun mimeType(name: String): String {

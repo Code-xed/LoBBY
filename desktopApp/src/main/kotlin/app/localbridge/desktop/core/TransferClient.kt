@@ -10,6 +10,7 @@ import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyBenchmarkFlow
 import app.localbridge.shared.core.LobbyBenchmarkTransport
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyHttp
@@ -19,13 +20,11 @@ import app.localbridge.shared.core.LobbyTransferFlow
 import app.localbridge.shared.core.LobbyTransferProtocol
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -477,143 +476,46 @@ class TransferClient(
                     ?: throw IOException("Pair with this device before benchmarking")
                 if (trusted.publicKey != remotePublicKey) throw IOException("Trusted identity mismatch")
 
-                val sampleBytes: ByteArray? = payloadFile
+                val sampleBytes = payloadFile
                     ?.takeIf { it.isFile && it.canRead() }
                     ?.inputStream()
-                    ?.use { input ->
-                        val buffer = ByteArrayOutputStream()
-                        val chunk = ByteArray(256 * 1024)
-                        val maxCap = 16 * 1024 * 1024
-                        while (buffer.size() < maxCap) {
-                            val read = input.read(chunk, 0, minOf(chunk.size, maxCap - buffer.size()))
-                            if (read <= 0) break
-                            buffer.write(chunk, 0, read)
-                        }
-                        buffer.toByteArray()
-                    }
+                    ?.let { LobbyBenchmarkFlow.readSampleBytes(it) }
                     ?.takeIf { it.isNotEmpty() }
-
-                val payloadSize = when {
-                    sampleBytes != null -> sampleBytes.size.coerceIn(64 * 1024, 16 * 1024 * 1024)
-                    else -> payloadSizeBytes.coerceIn(64 * 1024, 16 * 1024 * 1024)
-                }
-                val fixedPayload = if (sampleBytes != null && sampleBytes.size < payloadSize) {
-                    ByteArray(payloadSize) { index -> sampleBytes[index % sampleBytes.size] }
-                } else sampleBytes
-
-                val limits = tuningInput.normalized()
-                val configs = listOf(
-                    1 to 1, 1 to 2, 1 to 4,
-                    2 to 2, 2 to 4, 2 to 8,
-                    3 to 2, 3 to 3, 3 to 4,
-                    4 to 2, 4 to 3, 4 to 4,
-                    8 to 2
-                ).filter {
-                    it.first <= limits.maxParallelFiles &&
-                        it.second <= limits.connectionsPerFile &&
-                        it.first * it.second <= limits.maxConnections
-                }.ifEmpty { listOf(1 to 1) }
-                var bestMedian = 0.0
-                var best = configs.first()
-
-                configs.shuffled().forEach { (parallelFiles, perFile) ->
-                    if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
-                    val workers = parallelFiles * perFile
-                    val measurements = mutableListOf<Double>()
-                    repeat(3) { round ->
-                        if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
-                        onProgress(
-                            String.format(
-                                Locale.ROOT,
-                                "Testing %d file(s) × %d chunk connection(s) (%d KiB) · run %d/3…",
-                                parallelFiles,
-                                perFile,
-                                payloadSize / 1024,
-                                round + 1
-                            )
+                val payload = LobbyBenchmarkFlow.payload(sampleBytes, payloadSizeBytes)
+                val measured = LobbyBenchmarkFlow.run(
+                    tuning = tuningInput,
+                    payload = payload,
+                    isCancelled = { cancelled.get() },
+                    sendChunk = { testId, fileCount, chunksPerFile, fileIndex, chunkIndex, customBytes ->
+                        sendBenchmarkChunk(
+                            device = targetDevice,
+                            testId = testId,
+                            fileCount = fileCount,
+                            chunksPerFile = chunksPerFile,
+                            fileIndex = fileIndex,
+                            chunkIndex = chunkIndex,
+                            payloadSize = payload.sizeBytes,
+                            identity = localIdentity,
+                            cancelled = cancelled,
+                            activeConnections = activeConnections,
+                            customBytes = customBytes
                         )
-                        val testId = UUID.randomUUID().toString().replace("-", "")
-                        val pool = Executors.newFixedThreadPool(workers) { runnable ->
-                            Thread(runnable, "LoBBY-benchmark-worker").apply { isDaemon = true }
-                        }
-                        var measuredSeconds: Double? = null
-                        try {
-                            val start = System.nanoTime()
-                            val tasks = (0 until parallelFiles).flatMap { fileIndex ->
-                                (0 until perFile).map { chunkIndex ->
-                                    pool.submit {
-                                        sendBenchmarkChunk(
-                                            device = targetDevice,
-                                            testId = testId,
-                                            fileCount = parallelFiles,
-                                            chunksPerFile = perFile,
-                                            fileIndex = fileIndex,
-                                            chunkIndex = chunkIndex,
-                                            payloadSize = payloadSize,
-                                            identity = localIdentity,
-                                            cancelled = cancelled,
-                                            activeConnections = activeConnections,
-                                            customBytes = fixedPayload
-                                        )
-                                    }
-                                }
-                            }
-                            tasks.forEach { future ->
-                                try {
-                                    future.get()
-                                } catch (error: ExecutionException) {
-                                    throw (error.cause as? Exception)
-                                        ?: IOException(error.message ?: "Benchmark run failed")
-                                }
-                            }
-                            measuredSeconds = ((System.nanoTime() - start) / 1_000_000_000.0).coerceAtLeast(0.001)
-                        } finally {
-                            pool.shutdownNow()
-                            try {
-                                pool.awaitTermination(10, TimeUnit.SECONDS)
-                            } catch (_: InterruptedException) {
-                                Thread.currentThread().interrupt()
-                            }
-                            cleanupBenchmark(targetDevice, testId, localIdentity)
-                        }
-                        if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
-                        val seconds = measuredSeconds ?: throw IOException("Benchmark run did not complete")
-                        val medianSample = workers.toDouble() * payloadSize / seconds / 1_000_000.0
-                        measurements += medianSample
-                    }
-                    val median = measurements.sorted()[measurements.size / 2]
-                    onProgress(
-                        String.format(
-                            Locale.ROOT,
-                            "%d connections (%d files × %d chunks/file): median %.1f MB/s",
-                            workers,
-                            parallelFiles,
-                            perFile,
-                            median
-                        )
-                    )
-                    if (median > bestMedian) {
-                        bestMedian = median
-                        best = parallelFiles to perFile
-                    }
-                }
-                if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
+                    },
+                    cleanup = { testId -> cleanupBenchmark(targetDevice, testId, localIdentity) },
+                    onProgress = onProgress
+                )
                 val benchmark = PairBenchmark(
                     peerId = remoteId,
                     direction = if (useLoopback) "loopback" else "send",
-                    bestMedianMBps = bestMedian,
-                    optimalConnections = best.first * best.second,
-                    optimalParallelFiles = best.first,
-                    chunkSizeMiB = (payloadSize / (1024 * 1024)).coerceAtLeast(1),
+                    bestMedianMBps = measured.bestMedianMBps,
+                    optimalConnections = measured.optimalConnections,
+                    optimalParallelFiles = measured.optimalParallelFiles,
+                    chunkSizeMiB = measured.chunkSizeMiB,
                     testedAt = System.currentTimeMillis()
                 )
                 benchmarkStore?.save(benchmark)
                 result = benchmark
-                message = String.format(
-                    Locale.ROOT,
-                    "Benchmark complete · best measured median %.1f MB/s",
-                    bestMedian
-                )
+                message = LobbyBenchmarkFlow.completeMessage(measured.bestMedianMBps)
             } catch (error: Exception) {
                 result = null
                 message = if (cancelled.get()) {

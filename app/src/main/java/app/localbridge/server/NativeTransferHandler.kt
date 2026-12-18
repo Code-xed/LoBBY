@@ -14,6 +14,7 @@ import app.localbridge.shared.DeviceIdentity
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.formatFileSize
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
@@ -131,7 +132,7 @@ internal class NativeTransferHandler(
         session.method == Method.POST && path == LobbyApi.TRANSFER_REQUEST ->
             createTransferRequest(session)
         session.method == Method.GET && path == LobbyApi.TRANSFER_PENDING ->
-            jsonResponse(JSONArray().apply { pendingTransfers().forEach { put(it.toJson()) } })
+            jsonResponse(JSONArray().apply { pendingTransfers().forEach { put(LobbyProtocolJson.incomingTransferJson(it)) } })
         path.startsWith("${LobbyApi.ROOT}/transfers/") && path.contains("/files/") && session.method == Method.PUT ->
             receiveChunk(session, path)
         path.startsWith("${LobbyApi.ROOT}/transfers/") && path.endsWith("/complete") && session.method == Method.POST ->
@@ -163,12 +164,12 @@ internal class NativeTransferHandler(
 
     private fun identityJson(identity: DeviceIdentity): JSONObject {
         val profile = LobbyPreferencesStore(context).loadLocalProfile(android.os.Build.MODEL ?: "LoBBY Device")
-        return JSONObject()
-            .put("deviceId", identity.deviceId)
-            .put("publicKey", identity.publicKey)
-            .put("name", "LoBBY-${profile.displayName}")
-            .put("avatarId", profile.avatarId)
-            .put("avatarColorId", profile.avatarColorId)
+        return LobbyProtocolJson.identityJson(
+            identity = identity,
+            name = "LoBBY-${profile.displayName}",
+            avatarId = profile.avatarId,
+            avatarColorId = profile.avatarColorId
+        )
     }
 
     private fun identityResponse(): Response {
@@ -304,7 +305,15 @@ internal class NativeTransferHandler(
         val sessionTranscript = "SESSION|$transferId|$senderId|${own.deviceId}|$receiverEphemeralPublicKey"
         val receiverEphemeralSignature = LobbyIdentity.sign(context, sessionTranscript.toByteArray(Charsets.UTF_8))
         val senderName = trusted?.name ?: senderNameClaim
-        val info = IncomingTransferInfo(transferId, senderId, senderName, files, total, "pending", System.currentTimeMillis())
+        val info = IncomingTransferInfo(
+            id = transferId,
+            senderName = senderName,
+            files = files,
+            totalBytes = total,
+            status = "pending",
+            senderId = senderId,
+            createdAt = System.currentTimeMillis()
+        )
         val securityPrefs = context.getSharedPreferences("lobby_security", Context.MODE_PRIVATE)
         val autoAcceptAll = securityPrefs.getBoolean("receive_without_confirmation", false)
         val autoAcceptTrusted = securityPrefs.getBoolean("auto_accept_trusted", false) && trusted != null
@@ -853,13 +862,13 @@ internal class NativeTransferHandler(
                 }
                 val total = manifest.optLong("totalBytes", infos.sumOf { it.size })
                 val info = IncomingTransferInfo(
-                    id,
-                    manifest.getString("senderId"),
-                    manifest.optString("senderName", "LoBBY device"),
-                    infos,
-                    total,
-                    state,
-                    manifest.optLong("createdAt", System.currentTimeMillis())
+                    id = id,
+                    senderName = manifest.optString("senderName", "LoBBY device"),
+                    files = infos,
+                    totalBytes = total,
+                    status = state,
+                    senderId = manifest.getString("senderId"),
+                    createdAt = manifest.optLong("createdAt", System.currentTimeMillis())
                 )
                 val transfer = IncomingTransfer(
                     info,

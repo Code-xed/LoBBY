@@ -49,7 +49,6 @@ import app.localbridge.shared.nav.LobbyNavigator
 import app.localbridge.shared.nav.LobbyRoute
 import app.localbridge.shared.screens.FileSelectorNode
 import app.localbridge.shared.screens.HomeScreen
-import app.localbridge.shared.screens.IncomingTransferUi
 import app.localbridge.shared.screens.PairingRequestUi
 import app.localbridge.shared.screens.QueuedSendFileUi
 import app.localbridge.shared.screens.SendScreen
@@ -168,19 +167,7 @@ internal fun MainScreenRoutes(
                                 avatarColorId = ProfileAvatarColorPreset.fromId(it.optString("avatarColorId", "")).id
                             )
                         },
-                        incomingTransfers = transfer.incomingTransfers.map {
-                            IncomingTransferUi(
-                                id = it.id,
-                                senderName = it.senderName,
-                                files = it.files,
-                                totalBytes = it.totalBytes,
-                                receivedBytes = it.receivedBytes,
-                                speedBytesPerSecond = it.speedBytesPerSecond,
-                                etaSeconds = it.etaSeconds,
-                                status = it.status,
-                                fileReceivedBytes = it.fileReceivedBytes
-                            )
-                        },
+                        incomingTransfers = transfer.incomingTransfers,
                         nearbyDevices = discoveryStorage.nearbyDevices,
                         isTrustedDevice = { device ->
                             device.deviceId?.let { LobbyIdentity.findTrustedPeer(context, it) != null } == true
@@ -258,19 +245,7 @@ internal fun MainScreenRoutes(
 
                 if (currentPage == "send") {
                     SendScreen(
-                        incomingTransfers = transfer.incomingTransfers.map {
-                            IncomingTransferUi(
-                                id = it.id,
-                                senderName = it.senderName,
-                                files = it.files,
-                                totalBytes = it.totalBytes,
-                                receivedBytes = it.receivedBytes,
-                                speedBytesPerSecond = it.speedBytesPerSecond,
-                                etaSeconds = it.etaSeconds,
-                                status = it.status,
-                                fileReceivedBytes = it.fileReceivedBytes
-                            )
-                        },
+                        incomingTransfers = transfer.incomingTransfers,
                         selectedFiles = transfer.selectedFiles.map {
                             QueuedSendFileUi(it.name, it.size, it.mimeType, it.uri.toString())
                         },

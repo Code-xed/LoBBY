@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.DiscoveryTransportMode
+import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.RadarStyle
@@ -90,7 +91,7 @@ fun HomeScreen(
     status: String,
     url: String?,
     pairingRequests: List<PairingRequestUi>,
-    incomingTransfers: List<IncomingTransferUi>,
+    incomingTransfers: List<IncomingTransferInfo>,
     nearbyDevices: List<DiscoveredDevice>,
     isTrustedDevice: (DiscoveredDevice) -> Boolean,
     progressBarStyle: ProgressBarStyle,

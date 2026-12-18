@@ -1,5 +1,6 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferFileInfo
@@ -8,8 +9,8 @@ import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyPorts
+import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyWire
-import app.localbridge.shared.screens.IncomingTransferUi
 import app.localbridge.shared.screens.PairingRequestUi
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -222,22 +223,24 @@ class TransferServer(
         benchmarkSessions.clear()
     }
 
-    fun pendingOffers(): List<IncomingTransferUi> = incomingTransfers.values
+    fun pendingOffers(): List<IncomingTransferInfo> = incomingTransfers.values
         .filter { it.state in setOf("pending", "accepted", "receiving") }
         .sortedBy { it.createdAt }
         .map {
-            IncomingTransferUi(
+            IncomingTransferInfo(
                 id = it.id,
+                senderId = it.senderId,
                 senderName = it.senderName,
                 files = it.files,
                 totalBytes = it.totalBytes,
+                status = it.state,
+                createdAt = it.createdAt,
                 receivedBytes = it.completedBytes.get(),
+                fileReceivedBytes = it.fileStates.map { file -> file.receivedBytes(it.chunkSize) },
                 speedBytesPerSecond = it.speedBytesPerSecond,
                 etaSeconds = if (it.speedBytesPerSecond > 0.0) {
                     ((it.totalBytes - it.completedBytes.get()).coerceAtLeast(0L) / it.speedBytesPerSecond).toLong()
-                } else null,
-                status = it.state,
-                fileReceivedBytes = it.fileStates.map { file -> file.receivedBytes(it.chunkSize) }
+                } else null
             )
         }
 
@@ -309,7 +312,7 @@ class TransferServer(
             val method = exchange.requestMethod.uppercase()
             when {
                 method == "GET" && path == "$API/identity" ->
-                    respondJson(exchange, identityJson(identityStore.identity(), deviceName, avatarId, avatarColorId))
+                    respondJson(exchange, LobbyProtocolJson.identityJson(identityStore.identity(), deviceName, avatarId, avatarColorId, protocol = 1))
 
                 method == "POST" && path == "$API/pair/request" ->
                     handlePairRequest(exchange)
@@ -324,7 +327,7 @@ class TransferServer(
                     handleTransferRequest(exchange)
 
                 method == "GET" && path == "$API/transfers/pending" ->
-                    respondJson(exchange, JSONArray().apply { pendingOffers().forEach { put(it.toJson()) } })
+                    respondJson(exchange, JSONArray().apply { pendingOffers().forEach { put(LobbyProtocolJson.incomingTransferJson(it)) } })
 
                 method == "PUT" && CHUNK_ROUTE.matches(path) ->
                     handleChunk(exchange, path)
@@ -416,7 +419,7 @@ class TransferServer(
                 .put("status", request.state)
                 .put("nonce", nonce)
                 .put("code", code)
-                .put("identity", identityJson(own, deviceName, avatarId, avatarColorId))
+                .put("identity", LobbyProtocolJson.identityJson(own, deviceName, avatarId, avatarColorId, protocol = 1))
         )
     }
 
@@ -432,7 +435,7 @@ class TransferServer(
             exchange,
             JSONObject()
                 .put("status", request.state)
-                .put("identity", identityJson(identityStore.identity(), deviceName, avatarId, avatarColorId))
+                .put("identity", LobbyProtocolJson.identityJson(identityStore.identity(), deviceName, avatarId, avatarColorId, protocol = 1))
         )
     }
 
@@ -1078,24 +1081,4 @@ class TransferServer(
         }
         return received
     }
-
-    private fun IncomingTransferUi.toJson(): JSONObject = JSONObject()
-        .put("id", id)
-        .put("senderName", senderName)
-        .put("totalBytes", totalBytes)
-        .put("receivedBytes", receivedBytes)
-        .put("status", status)
-        .put(
-            "files",
-            JSONArray().apply {
-                files.forEach {
-                    put(
-                        JSONObject()
-                            .put("name", it.name)
-                            .put("size", it.size)
-                            .put("mime", it.mimeType)
-                    )
-                }
-            }
-        )
 }

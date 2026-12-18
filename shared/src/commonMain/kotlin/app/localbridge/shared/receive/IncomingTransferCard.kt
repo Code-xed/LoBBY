@@ -49,7 +49,7 @@ import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.formatDuration
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.formatSpeed
-import app.localbridge.shared.screens.IncomingTransferUi
+import app.localbridge.shared.IncomingTransferInfo
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Check
@@ -71,7 +71,7 @@ private enum class IncomingFileTab(val label: String) {
  */
 @Composable
 fun IncomingTransferCard(
-    request: IncomingTransferUi,
+    request: IncomingTransferInfo,
     progressBarStyle: ProgressBarStyle,
     modifier: Modifier = Modifier,
     onDecideTransfer: ((id: String, accept: Boolean) -> Unit)? = null,

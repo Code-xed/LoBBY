@@ -12,8 +12,8 @@ import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyPorts
+import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyWire
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -183,16 +183,7 @@ internal class NativeTransferClient(context: Context) {
                         preview = if (index == previewIndex) previewData else null
                     )
                 }
-                val filesJson = JSONArray().apply {
-                    wireFiles.forEach { file ->
-                        val json = JSONObject()
-                            .put("name", file.name)
-                            .put("size", file.size)
-                            .put("mime", file.mimeType)
-                        file.preview?.let { json.put("preview", it) }
-                        put(json)
-                    }
-                }
+                val filesJson = LobbyProtocolJson.filesJsonArray(wireFiles)
                 val timestamp = System.currentTimeMillis()
                 val chunkSize = tuning.chunkSizeMiB * 1024L * 1024L
                 val senderEphemeral = LobbyCrypto.createEphemeralKeyPair()

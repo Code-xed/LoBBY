@@ -79,6 +79,7 @@ import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.ExpressiveBeacon
 import app.localbridge.shared.ExpressiveProgressBar
+import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.LobbyExpressiveTheme
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
@@ -92,7 +93,6 @@ import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.ThemeMode
-import app.localbridge.shared.screens.IncomingTransferUi
 import app.localbridge.shared.screens.PairingRequestUi
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
@@ -732,7 +732,7 @@ private fun TrustedPeerRow(peer: TrustedPeerInfo) {
 }
 
 @Composable
-private fun IncomingOfferCard(controller: DesktopController, offer: IncomingTransferUi) {
+private fun IncomingOfferCard(controller: DesktopController, offer: IncomingTransferInfo) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = CardShape,

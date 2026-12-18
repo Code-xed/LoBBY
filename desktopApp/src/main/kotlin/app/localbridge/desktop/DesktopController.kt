@@ -21,12 +21,12 @@ import app.localbridge.desktop.core.mimeTypeOf
 import app.localbridge.desktop.core.webdavSslContext
 import app.localbridge.shared.DeviceIdentity
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.PairBenchmark
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.formatFileSize
-import app.localbridge.shared.screens.IncomingTransferUi
 import app.localbridge.shared.screens.PairingRequestUi
 import java.io.File
 import java.net.Inet4Address
@@ -70,7 +70,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
         private set
     var webdavTlsError by mutableStateOf<String?>(null)
         private set
-    var incomingOffers by mutableStateOf<List<IncomingTransferUi>>(emptyList())
+    var incomingOffers by mutableStateOf<List<IncomingTransferInfo>>(emptyList())
         private set
     var pairingRequests by mutableStateOf<List<PairingRequestUi>>(emptyList())
         private set

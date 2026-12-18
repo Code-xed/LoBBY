@@ -63,7 +63,6 @@ import app.localbridge.shared.screens.FileSelectorNode
 import app.localbridge.shared.screens.FileSelectorSheet
 import app.localbridge.shared.screens.FirstLaunchGuideOverlay
 import app.localbridge.shared.screens.GuidePermissionItem
-import app.localbridge.shared.screens.IncomingTransferUi
 import app.localbridge.shared.screens.QueuedFilesPreviewSheet
 import app.localbridge.shared.screens.QueuedSendFileUi
 import app.localbridge.shared.brand.LobbySplashOverlay
@@ -419,17 +418,7 @@ internal fun MainOverlays(
     if (appActive && pendingIncoming != null) {
         val senderTrusted = LobbyIdentity.findTrustedPeer(context, pendingIncoming.senderId) != null
         IncomingSheet(
-            request = IncomingTransferUi(
-                id = pendingIncoming.id,
-                senderName = pendingIncoming.senderName,
-                files = pendingIncoming.files,
-                totalBytes = pendingIncoming.totalBytes,
-                receivedBytes = pendingIncoming.receivedBytes,
-                speedBytesPerSecond = pendingIncoming.speedBytesPerSecond,
-                etaSeconds = pendingIncoming.etaSeconds,
-                status = pendingIncoming.status,
-                fileReceivedBytes = pendingIncoming.fileReceivedBytes
-            ),
+            request = pendingIncoming,
             senderTrusted = senderTrusted,
             onAccept = { discoveryStorage.status = transfer.decideTransfer(pendingIncoming.id, true) },
             onDecline = { discoveryStorage.status = transfer.decideTransfer(pendingIncoming.id, false) },

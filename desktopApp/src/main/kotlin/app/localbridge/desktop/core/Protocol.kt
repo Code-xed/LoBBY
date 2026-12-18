@@ -1,11 +1,7 @@
 package app.localbridge.desktop.core
 
-import app.localbridge.shared.DeviceIdentity
-import app.localbridge.shared.ProfileAvatarColorPreset
-import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.core.LobbyWire
-import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
 import java.nio.file.Files
@@ -42,19 +38,6 @@ data class PairCodeUi(
     val peerName: String,
     val code: String
 )
-
-internal fun identityJson(
-    identity: DeviceIdentity,
-    name: String,
-    avatarId: String = ProfileAvatarPreset.SIGIL.id,
-    avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
-): JSONObject = JSONObject()
-    .put("deviceId", identity.deviceId)
-    .put("publicKey", identity.publicKey)
-    .put("name", name)
-    .put("avatarId", ProfileAvatarPreset.fromId(avatarId).id)
-    .put("avatarColorId", ProfileAvatarColorPreset.fromId(avatarColorId).id)
-    .put("protocol", 1)
 
 /**
  * Serializes the transfer file list exactly as the Android sender does when signing.

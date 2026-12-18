@@ -286,6 +286,24 @@ enum class SendPhase(val label: String) {
     CANCELLED("Transfer cancelled")
 }
 
+/** Receiver-side transfer snapshot shared by Android, desktop and future targets. */
+data class IncomingTransferInfo(
+    val id: String,
+    val senderName: String,
+    val files: List<TransferFileInfo>,
+    val totalBytes: Long,
+    val status: String,
+    val senderId: String = "",
+    val createdAt: Long = 0L,
+    val receivedBytes: Long = 0L,
+    val fileReceivedBytes: List<Long> = emptyList(),
+    val speedBytesPerSecond: Double = 0.0,
+    val etaSeconds: Long? = null
+) {
+    val progress: Float
+        get() = if (totalBytes <= 0L) 0f else (receivedBytes.toFloat() / totalBytes).coerceIn(0f, 1f)
+}
+
 data class TransferProgress(
     val status: String,
     val transferredBytes: Long = 0L,

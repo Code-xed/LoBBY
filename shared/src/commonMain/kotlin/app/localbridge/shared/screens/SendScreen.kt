@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.SendPhase
 import app.localbridge.shared.TransferHistoryEntry
@@ -46,7 +47,7 @@ import com.adamglin.phosphoricons.bold.Power
  */
 @Composable
 fun SendScreen(
-    incomingTransfers: List<IncomingTransferUi>,
+    incomingTransfers: List<IncomingTransferInfo>,
     selectedFiles: List<QueuedSendFileUi>,
     sending: Boolean,
     transferProgress: TransferProgress?,

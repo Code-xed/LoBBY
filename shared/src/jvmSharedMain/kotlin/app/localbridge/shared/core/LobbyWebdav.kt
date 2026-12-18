@@ -92,6 +92,28 @@ object LobbyWebdav {
         return result
     }
 
+    fun listDirectoryEntries(directory: File, mimeResolver: (String) -> String): List<ListingEntry> =
+        directory.listFiles()?.map { item ->
+            ListingEntry(
+                name = item.name,
+                size = if (item.isFile) item.length() else -1L,
+                directory = item.isDirectory,
+                modified = item.lastModified(),
+                type = if (item.isDirectory) "vnd.android.document/directory" else mimeResolver(item.name)
+            )
+        }.orEmpty()
+
+    fun weakEtag(length: Long, modifiedAt: Long): String = "W/\"$length-$modifiedAt\""
+
+    fun cleanWebsitePath(rawPath: String): String {
+        val relative = rawPath.removePrefix("/").ifBlank { "index.html" }
+        val segments = decodeSegments(relative)
+        return if (segments.isEmpty()) "index.html" else segments.joinToString("/")
+    }
+
+    fun renderHtmlTemplate(rawHtml: String, sharePath: String): String =
+        rawHtml.replace("__SHARE_PATH__", sharePath)
+
     fun listingJson(entries: List<ListingEntry>): String = listingJsonArray(entries).toString()
 
     /** Explicit MIME entries that must match on both platforms. */

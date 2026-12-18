@@ -75,4 +75,25 @@ class WebdavSharedHelpersTest {
         assertNull(LobbyWebdav.commonMimeType("archive.zip"))
         assertNull(LobbyWebdav.commonMimeType("README"))
     }
+
+    @Test
+    fun `lists directory entries formats weak etag and renders html website template`() {
+        val dir = java.nio.file.Files.createTempDirectory("lobby-webdav-list").toFile()
+        try {
+            java.io.File(dir, "doc.txt").writeText("abc")
+            java.io.File(dir, "sub").mkdirs()
+            val listed = LobbyWebdav.listDirectoryEntries(dir) { "text/plain" }.sortedBy { it.name }
+            assertEquals(listOf("doc.txt", "sub"), listed.map { it.name })
+            assertEquals(3L, listed[0].size)
+            assertEquals(-1L, listed[1].size)
+            assertEquals("vnd.android.document/directory", listed[1].type)
+            assertEquals("W/\"123-456\"", LobbyWebdav.weakEtag(123L, 456L))
+            assertEquals("index.html", LobbyWebdav.cleanWebsitePath("/"))
+            assertEquals("assets/app.js", LobbyWebdav.cleanWebsitePath("/assets/app.js"))
+            assertFailsWith<IllegalArgumentException> { LobbyWebdav.cleanWebsitePath("/../secret") }
+            assertEquals("root=/shared", LobbyWebdav.renderHtmlTemplate("root=__SHARE_PATH__", "/shared"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

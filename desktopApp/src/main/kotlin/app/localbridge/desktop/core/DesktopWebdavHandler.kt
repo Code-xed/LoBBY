@@ -148,16 +148,7 @@ class DesktopWebdavHandler(
         if (!directory.exists() || !directory.isDirectory) {
             return respondText(exchange, 404, "Folder not found")
         }
-        val entries = directory.listFiles()
-            ?.map { item ->
-                LobbyWebdav.ListingEntry(
-                    name = item.name,
-                    size = if (item.isFile) item.length() else -1L,
-                    directory = item.isDirectory,
-                    modified = item.lastModified(),
-                    type = if (item.isDirectory) "vnd.android.document/directory" else mimeType(item.name)
-                )
-            }.orEmpty()
+        val entries = LobbyWebdav.listDirectoryEntries(directory, ::mimeType)
         respondJson(exchange, LobbyWebdav.listingJsonArray(entries))
     }
 
@@ -177,7 +168,7 @@ class DesktopWebdavHandler(
         exchange.responseHeaders.set("Content-Type", mimeType(file.name))
         exchange.responseHeaders.set("Accept-Ranges", "bytes")
         exchange.responseHeaders.set("Content-Length", count.toString())
-        exchange.responseHeaders.set("ETag", "W/\"$length-${file.lastModified()}\"")
+        exchange.responseHeaders.set("ETag", LobbyWebdav.weakEtag(length, file.lastModified()))
         exchange.responseHeaders.set("Cache-Control", "no-cache")
         exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
         if (range != null) {
@@ -196,7 +187,7 @@ class DesktopWebdavHandler(
         exchange.responseHeaders.set("Content-Type", mimeType(file.name))
         exchange.responseHeaders.set("Content-Length", file.length().toString())
         exchange.responseHeaders.set("Accept-Ranges", "bytes")
-        exchange.responseHeaders.set("ETag", "W/\"${file.length()}-${file.lastModified()}\"")
+        exchange.responseHeaders.set("ETag", LobbyWebdav.weakEtag(file.length(), file.lastModified()))
         exchange.sendResponseHeaders(200, -1)
     }
 
@@ -309,10 +300,8 @@ class DesktopWebdavHandler(
 
     private fun serveWebsite(exchange: HttpExchange) {
         if (exchange.requestURI.path == "/favicon.ico") return respondEmpty(exchange, 204)
-        val rawRelative = exchange.requestURI.path.removePrefix("/").ifBlank { "index.html" }
-        val segments = runCatching { LobbyWebdav.decodeSegments(rawRelative) }.getOrNull()
+        val cleanRelative = runCatching { LobbyWebdav.cleanWebsitePath(exchange.requestURI.path) }.getOrNull()
             ?: return respondText(exchange, 404, "Not found")
-        val cleanRelative = if (segments.isEmpty()) "index.html" else segments.joinToString("/")
 
         var resolved = cleanRelative
         var stream = bundledWebdav.open(resolved)
@@ -323,8 +312,7 @@ class DesktopWebdavHandler(
         if (stream != null) {
             stream.use { input ->
                 if (resolved.endsWith(".html", ignoreCase = true)) {
-                    val html = input.bufferedReader().use { it.readText() }
-                        .replace("__SHARE_PATH__", sharePath)
+                    val html = LobbyWebdav.renderHtmlTemplate(input.bufferedReader().use { it.readText() }, sharePath)
                     val bytes = html.toByteArray(Charsets.UTF_8)
                     exchange.responseHeaders.set("Content-Type", "text/html; charset=utf-8")
                     exchange.responseHeaders.set("Cache-Control", "no-cache")
@@ -343,7 +331,7 @@ class DesktopWebdavHandler(
             return
         }
         if (cleanRelative == "index.html" || !cleanRelative.contains('.')) {
-            val html = builtInBrowser().replace("__SHARE_PATH__", sharePath)
+            val html = LobbyWebdav.renderHtmlTemplate(builtInBrowser(), sharePath)
             val bytes = html.toByteArray(Charsets.UTF_8)
             exchange.responseHeaders.set("Content-Type", "text/html; charset=utf-8")
             exchange.responseHeaders.set("Cache-Control", "no-cache")

@@ -7,10 +7,11 @@ import app.localbridge.shared.PairBenchmark
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
+import app.localbridge.shared.core.LobbyBenchmarkCodec
+import app.localbridge.shared.core.LobbyHistoryCodec
 import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.ThemeMode
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -174,23 +175,8 @@ class BenchmarkStore(private val dataDir: File) {
 
     fun load(): List<PairBenchmark> = synchronized(lock) {
         if (!file.isFile) return emptyList()
-        runCatching {
-            val array = JSONArray(file.readText(Charsets.UTF_8))
-            (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                val peer = item.optString("peer")
-                if (peer.isBlank()) return@mapNotNull null
-                PairBenchmark(
-                    peerId = peer,
-                    direction = item.optString("direction", "send"),
-                    bestMedianMBps = item.optDouble("MBps", 0.0),
-                    optimalConnections = item.optInt("connections", 1).coerceIn(1, 24),
-                    optimalParallelFiles = item.optInt("files", 1).coerceIn(1, 8),
-                    chunkSizeMiB = item.optInt("chunk", 8).coerceIn(1, 32),
-                    testedAt = item.optLong("tested", 0L)
-                )
-            }
-        }.getOrDefault(emptyList())
+        runCatching { LobbyBenchmarkCodec.decode(file.readText(Charsets.UTF_8)) }
+            .getOrDefault(emptyList())
     }
 
     fun find(peerId: String, direction: String = "send"): PairBenchmark? =
@@ -200,21 +186,8 @@ class BenchmarkStore(private val dataDir: File) {
         val updated = load().filterNot {
             it.peerId == result.peerId && it.direction == result.direction
         } + result
-        val array = JSONArray()
-        updated.forEach { item ->
-            array.put(
-                JSONObject()
-                    .put("peer", item.peerId)
-                    .put("direction", item.direction)
-                    .put("MBps", item.bestMedianMBps)
-                    .put("connections", item.optimalConnections)
-                    .put("files", item.optimalParallelFiles)
-                    .put("chunk", item.chunkSizeMiB)
-                    .put("tested", item.testedAt)
-            )
-        }
         dataDir.mkdirs()
-        file.writeText(array.toString(), Charsets.UTF_8)
+        file.writeText(LobbyBenchmarkCodec.encode(updated), Charsets.UTF_8)
     }
 }
 
@@ -225,46 +198,17 @@ class HistoryStore(private val dataDir: File) {
 
     fun load(): List<TransferHistoryEntry> = synchronized(lock) {
         if (!file.isFile) return emptyList()
-        runCatching {
-            val root = JSONObject(file.readText(Charsets.UTF_8))
-            lastSeenAt = root.optLong("lastSeenAt", 0L)
-            val array = root.optJSONArray("entries") ?: JSONArray()
-            (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                TransferHistoryEntry(
-                    id = item.optString("id"),
-                    name = item.optString("name"),
-                    sender = item.optString("sender"),
-                    size = item.optLong("size", 0L),
-                    mimeType = item.optString("mime", "application/octet-stream"),
-                    timestamp = item.optLong("time", 0L),
-                    status = item.optString("status", "completed"),
-                    uri = item.optString("uri", ""),
-                    direction = item.optString("dir", "in")
-                )
-            }
-        }.getOrDefault(emptyList())
+        val snapshot = runCatching {
+            LobbyHistoryCodec.decodeSnapshot(file.readText(Charsets.UTF_8))
+        }.getOrNull() ?: return emptyList()
+        lastSeenAt = snapshot.lastSeenAt
+        snapshot.entries
     }
 
     fun add(entry: TransferHistoryEntry) = synchronized(lock) {
         val current = load().filterNot { it.id == entry.id && it.name == entry.name }
         val updated = (listOf(entry) + current).take(200)
-        val array = JSONArray()
-        updated.forEach {
-            array.put(
-                JSONObject()
-                    .put("id", it.id)
-                    .put("name", it.name)
-                    .put("sender", it.sender)
-                    .put("size", it.size)
-                    .put("mime", it.mimeType)
-                    .put("time", it.timestamp)
-                    .put("status", it.status)
-                    .put("uri", it.uri)
-                    .put("dir", it.direction)
-            )
-        }
-        file.writeText(JSONObject().put("lastSeenAt", lastSeenAt).put("entries", array).toString(), Charsets.UTF_8)
+        file.writeText(LobbyHistoryCodec.encodeSnapshot(updated, lastSeenAt), Charsets.UTF_8)
     }
 
     fun remove(id: String, name: String) = synchronized(lock) {
@@ -287,21 +231,6 @@ class HistoryStore(private val dataDir: File) {
         entries.any { it.timestamp > lastSeenAt }
 
     private fun write(entries: List<TransferHistoryEntry>) {
-        val array = JSONArray()
-        entries.forEach {
-            array.put(
-                JSONObject()
-                    .put("id", it.id)
-                    .put("name", it.name)
-                    .put("sender", it.sender)
-                    .put("size", it.size)
-                    .put("mime", it.mimeType)
-                    .put("time", it.timestamp)
-                    .put("status", it.status)
-                    .put("uri", it.uri)
-                    .put("dir", it.direction)
-            )
-        }
-        file.writeText(JSONObject().put("lastSeenAt", lastSeenAt).put("entries", array).toString(), Charsets.UTF_8)
+        file.writeText(LobbyHistoryCodec.encodeSnapshot(entries, lastSeenAt), Charsets.UTF_8)
     }
 }

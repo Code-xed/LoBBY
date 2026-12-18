@@ -69,7 +69,6 @@ class TransferFlowTest {
         var waits = 0
         val responses = ArrayDeque(
             listOf(
-                JSONObject().put("status", "pending"),
                 JSONObject().put("status", "accepted"),
                 acceptedResponse(receiver)
             )

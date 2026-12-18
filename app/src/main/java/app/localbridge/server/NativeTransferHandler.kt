@@ -303,7 +303,12 @@ internal class NativeTransferHandler(
         } catch (_: Exception) {
             return errorResponse(Response.Status.BAD_REQUEST, "Invalid ephemeral session key")
         }
-        val sessionTranscript = "SESSION|$transferId|$senderId|${own.deviceId}|$receiverEphemeralPublicKey"
+        val sessionTranscript = LobbyWire.sessionTranscript(
+            transferId = transferId,
+            senderId = senderId,
+            receiverId = own.deviceId,
+            receiverEphemeralPublicKey = receiverEphemeralPublicKey
+        )
         val receiverEphemeralSignature = LobbyIdentity.sign(context, sessionTranscript.toByteArray(Charsets.UTF_8))
         val senderName = trusted?.name ?: senderNameClaim
         val info = IncomingTransferInfo(
@@ -757,14 +762,15 @@ internal class NativeTransferHandler(
         val id = path.removePrefix("${LobbyApi.ROOT}/transfers/")
         val transfer = incomingTransfers[id] ?: return errorResponse(Response.Status.NOT_FOUND, "Transfer not found")
         return jsonResponse(
-            JSONObject()
-                .put("status", transfer.state)
-                .put("receivedBytes", transfer.completedBytes.get())
-                .put("totalBytes", transfer.info.totalBytes)
-                .put("fileCount", transfer.info.files.size)
-                .put("receiverDeviceId", ownIdentity().deviceId)
-                .put("receiverEphemeralPublicKey", transfer.receiverEphemeralPublicKey)
-                .put("receiverEphemeralSignature", transfer.receiverEphemeralSignature)
+            LobbyProtocolJson.transferStatusJson(
+                status = transfer.state,
+                receivedBytes = transfer.completedBytes.get(),
+                totalBytes = transfer.info.totalBytes,
+                fileCount = transfer.info.files.size,
+                receiverDeviceId = ownIdentity().deviceId,
+                receiverEphemeralPublicKey = transfer.receiverEphemeralPublicKey,
+                receiverEphemeralSignature = transfer.receiverEphemeralSignature
+            )
         )
     }
 

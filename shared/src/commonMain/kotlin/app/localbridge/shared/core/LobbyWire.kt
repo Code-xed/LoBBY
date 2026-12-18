@@ -84,6 +84,13 @@ object LobbyWire {
     fun pairingPayload(deviceId: String, nonce: String, publicKey: String): String =
         "PAIR|$deviceId|$nonce|$publicKey"
 
+    fun sessionTranscript(
+        transferId: String,
+        senderId: String,
+        receiverId: String,
+        receiverEphemeralPublicKey: String
+    ): String = "SESSION|$transferId|$senderId|$receiverId|$receiverEphemeralPublicKey"
+
     fun transferCanonical(
         transferId: String,
         timestamp: Long,
@@ -131,6 +138,9 @@ object LobbyWire {
 
     fun cancellationCanonical(transferId: String, senderId: String, timestamp: Long): String =
         "CANCEL|$transferId|$senderId|$timestamp"
+
+    fun cancellationRequestJson(senderId: String, timestamp: Long, signature: String): String =
+        "{\"senderId\":${jsonQuote(senderId)},\"timestamp\":$timestamp,\"signature\":${jsonQuote(signature)}}"
 
     /** Number of encrypted chunks for one file; empty files need no chunks. */
     fun chunkCount(size: Long, chunkSize: Long): Int =

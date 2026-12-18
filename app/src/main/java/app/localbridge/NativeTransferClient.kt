@@ -448,9 +448,12 @@ internal class NativeTransferClient(context: Context) {
                         if (senderId != null) {
                             val timestamp = System.currentTimeMillis()
                             val canonical = LobbyWire.cancellationCanonical(id, senderId, timestamp).toByteArray(Charsets.UTF_8)
-                            val cancelBody = JSONObject().put("senderId", senderId).put("timestamp", timestamp)
-                                .put("signature", LobbyIdentity.sign(context, canonical))
-                            requestJson(device.baseUrl + LobbyApi.transferCancel(id), "POST", cancelBody.toString())
+                            val cancelBody = LobbyWire.cancellationRequestJson(
+                                senderId = senderId,
+                                timestamp = timestamp,
+                                signature = LobbyIdentity.sign(context, canonical)
+                            )
+                            requestJson(device.baseUrl + LobbyApi.transferCancel(id), "POST", cancelBody)
                         }
                     } catch (_: Exception) { }
                 }
@@ -489,7 +492,12 @@ internal class NativeTransferClient(context: Context) {
                 if (receiverId != expectedReceiverId || ephemeralPublicKey.isBlank() || signature.isBlank()) {
                     throw IOException("Receiver session identity is incomplete")
                 }
-                val transcript = "SESSION|$transferId|$senderId|$receiverId|$ephemeralPublicKey".toByteArray(Charsets.UTF_8)
+                val transcript = LobbyWire.sessionTranscript(
+                    transferId = transferId,
+                    senderId = senderId,
+                    receiverId = receiverId,
+                    receiverEphemeralPublicKey = ephemeralPublicKey
+                ).toByteArray(Charsets.UTF_8)
                 if (!LobbyIdentity.verify(trustedReceiverKey, transcript, signature)) {
                     throw IOException("Receiver session authentication failed")
                 }

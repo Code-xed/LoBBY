@@ -363,7 +363,7 @@ class TransferClient(
             requestJson(
                 device.baseUrl + LobbyApi.transferComplete(newTransferId),
                 "POST",
-                JSONObject().toString(),
+                "{}",
                 sessionKey,
                 readTimeoutMs = 300_000
             )
@@ -425,7 +425,12 @@ class TransferClient(
                 if (receiverId != expectedReceiverId || ephemeralPublicKey.isBlank() || signature.isBlank()) {
                     throw IOException("Receiver session identity is incomplete")
                 }
-                val transcript = "SESSION|$transferId|$senderId|$receiverId|$ephemeralPublicKey"
+                val transcript = LobbyWire.sessionTranscript(
+                    transferId = transferId,
+                    senderId = senderId,
+                    receiverId = receiverId,
+                    receiverEphemeralPublicKey = ephemeralPublicKey
+                )
                 if (!IdentityStore.verify(trustedReceiverKey, transcript.toByteArray(Charsets.UTF_8), signature)) {
                     throw IOException("Receiver session authentication failed")
                 }
@@ -851,11 +856,12 @@ class TransferClient(
     private fun cancelRemote(device: DiscoveredDevice, transferId: String, local: DeviceIdentity) {
         val timestamp = System.currentTimeMillis()
         val canonical = LobbyWire.cancellationCanonical(transferId, local.deviceId, timestamp)
-        val body = JSONObject()
-            .put("senderId", local.deviceId)
-            .put("timestamp", timestamp)
-            .put("signature", identityStore.sign(canonical.toByteArray(Charsets.UTF_8)))
-        requestJson(device.baseUrl + LobbyApi.transferCancel(transferId), "POST", body.toString())
+        val body = LobbyWire.cancellationRequestJson(
+            senderId = local.deviceId,
+            timestamp = timestamp,
+            signature = identityStore.sign(canonical.toByteArray(Charsets.UTF_8))
+        )
+        requestJson(device.baseUrl + LobbyApi.transferCancel(transferId), "POST", body)
     }
 
     private fun requestJson(

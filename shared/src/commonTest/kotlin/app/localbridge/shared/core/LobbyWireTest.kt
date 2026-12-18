@@ -39,6 +39,14 @@ class LobbyWireTest {
             LobbyWire.transferCanonical("id", 123, "sender", "pub", files, 8, "eph", "Name")
         )
         assertEquals("CANCEL|id|sender|123", LobbyWire.cancellationCanonical("id", "sender", 123))
+        assertEquals(
+            "SESSION|id|sender|receiver|eph",
+            LobbyWire.sessionTranscript("id", "sender", "receiver", "eph")
+        )
+        assertEquals(
+            "{\"senderId\":\"s\",\"timestamp\":7,\"signature\":\"sig\"}",
+            LobbyWire.cancellationRequestJson("s", 7, "sig")
+        )
     }
 
     @Test

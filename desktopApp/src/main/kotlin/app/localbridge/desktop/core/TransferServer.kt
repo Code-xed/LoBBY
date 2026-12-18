@@ -536,7 +536,12 @@ class TransferServer(
         }.getOrElse {
             return respondError(exchange, 400, "Invalid ephemeral session key")
         }
-        val transcript = "SESSION|$transferId|$senderId|${own.deviceId}|$receiverPublicKey"
+        val transcript = LobbyWire.sessionTranscript(
+            transferId = transferId,
+            senderId = senderId,
+            receiverId = own.deviceId,
+            receiverEphemeralPublicKey = receiverPublicKey
+        )
         val receiverSignature = identityStore.sign(transcript.toByteArray(Charsets.UTF_8))
         val incoming = Incoming(
             id = transferId,
@@ -761,14 +766,15 @@ class TransferServer(
             ?: return respondError(exchange, 404, "Transfer not found")
         respondJson(
             exchange,
-            JSONObject()
-                .put("status", incoming.state)
-                .put("receivedBytes", incoming.completedBytes.get())
-                .put("totalBytes", incoming.totalBytes)
-                .put("fileCount", incoming.files.size)
-                .put("receiverDeviceId", identityStore.identity().deviceId)
-                .put("receiverEphemeralPublicKey", incoming.receiverEphemeralPublicKey)
-                .put("receiverEphemeralSignature", incoming.receiverEphemeralSignature)
+            LobbyProtocolJson.transferStatusJson(
+                status = incoming.state,
+                receivedBytes = incoming.completedBytes.get(),
+                totalBytes = incoming.totalBytes,
+                fileCount = incoming.files.size,
+                receiverDeviceId = identityStore.identity().deviceId,
+                receiverEphemeralPublicKey = incoming.receiverEphemeralPublicKey,
+                receiverEphemeralSignature = incoming.receiverEphemeralSignature
+            )
         )
     }
 

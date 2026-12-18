@@ -61,6 +61,23 @@ object LobbyProtocolJson {
         .put("code", code)
         .put("createdAt", createdAt)
 
+    fun transferStatusJson(
+        status: String,
+        receivedBytes: Long,
+        totalBytes: Long,
+        fileCount: Int,
+        receiverDeviceId: String,
+        receiverEphemeralPublicKey: String,
+        receiverEphemeralSignature: String
+    ): JSONObject = JSONObject()
+        .put("status", status)
+        .put("receivedBytes", receivedBytes)
+        .put("totalBytes", totalBytes)
+        .put("fileCount", fileCount)
+        .put("receiverDeviceId", receiverDeviceId)
+        .put("receiverEphemeralPublicKey", receiverEphemeralPublicKey)
+        .put("receiverEphemeralSignature", receiverEphemeralSignature)
+
     fun incomingTransferJson(info: IncomingTransferInfo): JSONObject {
         val files = JSONArray()
         info.files.forEach {

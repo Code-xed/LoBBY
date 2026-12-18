@@ -30,6 +30,14 @@ kotlin {
     }
 
     sourceSets {
+        // JVM-only code shared by Android and desktop (JCA crypto, java.io, etc.).
+        // Keeping this out of commonMain is what lets the iOS targets compile.
+        val jvmSharedMain = create("jvmSharedMain") {
+            dependsOn(getByName("commonMain"))
+        }
+        getByName("androidMain").dependsOn(jvmSharedMain)
+        getByName("desktopMain").dependsOn(jvmSharedMain)
+
         androidMain.dependencies {
             implementation("androidx.core:core-ktx:1.15.0")
         }

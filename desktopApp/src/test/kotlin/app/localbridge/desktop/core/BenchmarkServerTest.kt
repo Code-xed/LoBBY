@@ -49,7 +49,8 @@ class BenchmarkServerTest {
         val stored = store.storeChunk(auth, payload) as LobbyBenchmarkStore.ChunkResult.Stored
         assertEquals(payloadSize, stored.receivedBytes)
         val staged = File(root, "lobby-bench-$testId/file-0.part")
-        assertEquals(payloadSize.toLong(), staged.length())
+        assertEquals(payloadSize.toLong() * 2, staged.length())
+        assertEquals(payloadSize, staged.inputStream().use { it.readNBytes(payloadSize) }.size)
         assertEquals(LobbyBenchmarkStore.ChunkResult.Duplicate, store.storeChunk(auth, payload))
 
         val changed = store.prepare(auth.copy(senderId = "different"))!!

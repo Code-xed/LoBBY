@@ -104,4 +104,8 @@ object LobbyWire {
 
     fun cancellationCanonical(transferId: String, senderId: String, timestamp: Long): String =
         "CANCEL|$transferId|$senderId|$timestamp"
+
+    /** Number of encrypted chunks for one file; empty files need no chunks. */
+    fun chunkCount(size: Long, chunkSize: Long): Int =
+        if (size <= 0L) 0 else (((size - 1L) / chunkSize) + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }

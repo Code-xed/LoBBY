@@ -11,6 +11,7 @@ import app.localbridge.shared.LocalProfile
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyHttp
 import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyWire
@@ -87,14 +88,14 @@ internal class NativeTransferClient(context: Context) {
                 val profile = localProfile()
                 val nonce = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "")
                 val payload = LobbyWire.pairingPayload(local.deviceId, nonce, local.publicKey)
-                val body = JSONObject()
-                    .put("deviceId", local.deviceId)
-                    .put("publicKey", local.publicKey)
-                    .put("name", "LoBBY-${profile.displayName}")
-                    .put("avatarId", profile.avatarId)
-                    .put("avatarColorId", profile.avatarColorId)
-                    .put("nonce", nonce)
-                    .put("signature", LobbyIdentity.sign(context, payload.toByteArray(Charsets.UTF_8)))
+                val body = LobbyProtocolJson.pairRequestJson(
+                    identity = local,
+                    name = "LoBBY-${profile.displayName}",
+                    avatarId = profile.avatarId,
+                    avatarColorId = profile.avatarColorId,
+                    nonce = nonce,
+                    signature = LobbyIdentity.sign(context, payload.toByteArray(Charsets.UTF_8))
+                )
                 val start = requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body)
                 val remote = start.getJSONObject("identity")
                 val remoteId = remote.getString("deviceId")
@@ -215,7 +216,7 @@ internal class NativeTransferClient(context: Context) {
                 val sessionKey = LobbyCrypto.deriveSessionKey(senderEphemeral.private, receiverEphemeralPublicKey, transferId, localIdentity.deviceId, remoteId)
                 transferSessionKey = sessionKey
 
-                val totalChunks = prepared.sumOf { if (it.size == 0L) 0 else ceil(it.size.toDouble() / chunkSize).toInt() }
+                val totalChunks = prepared.sumOf { LobbyWire.chunkCount(it.size, chunkSize) }
                 val fileBytes = AtomicLongArray(prepared.size)
                 val wireBytes = AtomicLong(0L)
                 val activeFileName = arrayOf("")
@@ -242,7 +243,7 @@ internal class NativeTransferClient(context: Context) {
                 val completion = ExecutorCompletionService<Pair<Chunk, Exception?>>(executor)
                 val queues = prepared.mapIndexed { fileIndex, file ->
                     ArrayDeque<Chunk>().apply {
-                        val count = if (file.size == 0L) 0 else ceil(file.size.toDouble() / chunkSize).toInt()
+                        val count = LobbyWire.chunkCount(file.size, chunkSize)
                         repeat(count) { chunkIndex ->
                             val offset = chunkIndex.toLong() * chunkSize
                             add(Chunk(fileIndex, chunkIndex, offset, minOf(chunkSize, file.size - offset)))
@@ -624,43 +625,13 @@ internal class NativeTransferClient(context: Context) {
         throw lastError ?: IOException("Chunk upload failed")
     }
 
-    private fun requestJson(url: String, method: String, body: JSONObject? = null, sessionKey: SecretKeySpec? = null, readTimeoutMs: Int = 15_000): JSONObject {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = method
-            // NanoHTTPD 2.3.1 can misparse a subsequent request when a JSON POST
-            // body and a keep-alive socket are reused. Isolate each API exchange.
-            connection.setRequestProperty("Connection", "close")
-            connection.useCaches = false
-            if (sessionKey != null) {
-                val requestPath = URL(url).path
-                connection.setRequestProperty("X-LoBBY-Session", LobbyCrypto.createSessionAuthHeader(sessionKey, method, requestPath))
-            }
-            connection.connectTimeout = 10_000
-            connection.readTimeout = readTimeoutMs
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                val bytes = body.toString().toByteArray(Charsets.UTF_8)
-                connection.setFixedLengthStreamingMode(bytes.size)
-                connection.outputStream.use { it.write(bytes) }
-            }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) {
-                val message = try {
-                    JSONObject(text).optString("error").takeIf { it.isNotBlank() } ?: text.takeIf { it.isNotBlank() } ?: "HTTP $code"
-                } catch (_: Exception) {
-                    text.takeIf { it.isNotBlank() } ?: "HTTP $code"
-                }
-                throw IOException("HTTP $code: ${message.take(500)}")
-            }
-            return if (text.isBlank()) JSONObject() else JSONObject(text)
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private fun requestJson(
+        url: String,
+        method: String,
+        body: JSONObject? = null,
+        sessionKey: SecretKeySpec? = null,
+        readTimeoutMs: Int = 15_000
+    ): JSONObject = LobbyHttp.requestJson(url, method, body?.toString(), sessionKey, readTimeoutMs)
 
     fun runBenchmark(
         device: app.localbridge.shared.DiscoveredDevice?,

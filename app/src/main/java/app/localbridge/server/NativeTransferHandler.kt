@@ -216,14 +216,15 @@ internal class NativeTransferHandler(
         .filter { it.state == "pending" && System.currentTimeMillis() - it.createdAt < 180_000L }
         .sortedBy { it.createdAt }
         .map {
-            JSONObject()
-                .put("nonce", it.nonce)
-                .put("deviceId", it.peerId)
-                .put("name", it.peerName)
-                .put("avatarId", it.peerAvatarId)
-                .put("avatarColorId", it.peerAvatarColorId)
-                .put("code", it.code)
-                .put("createdAt", it.createdAt)
+            LobbyProtocolJson.pendingPairJson(
+                nonce = it.nonce,
+                peerId = it.peerId,
+                name = it.peerName,
+                avatarId = it.peerAvatarId,
+                avatarColorId = it.peerAvatarColorId,
+                code = it.code,
+                createdAt = it.createdAt
+            )
         }
 
     private fun pairStatus(nonce: String): Response {
@@ -577,7 +578,7 @@ internal class NativeTransferHandler(
             if (transfer.files.any { it.inFlightChunks.isNotEmpty() }) {
                 return errorResponse(Response.Status.CONFLICT, "Transfer chunks are still being written; retry completion")
             }
-            val allChunksPresent = transfer.files.all { file -> file.completedChunks.size >= chunkCount(file.size, transfer.chunkSize) }
+            val allChunksPresent = transfer.files.all { file -> file.completedChunks.size >= LobbyWire.chunkCount(file.size, transfer.chunkSize) }
             if (!allChunksPresent) return errorResponse(Response.Status.CONFLICT, "Some chunks are still missing")
             val destinations = finalizeTransfer(transfer)
             transfer.state = "completed"
@@ -606,9 +607,6 @@ internal class NativeTransferHandler(
             transfer.finalizing.set(false)
         }
     }
-
-    private fun chunkCount(size: Long, chunkSize: Long): Int =
-        if (size <= 0L) 0 else (((size - 1L) / chunkSize) + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     private fun finalizeTransfer(transfer: IncomingTransfer): List<String> {
         val prepared = mutableListOf<PreparedDestination>()

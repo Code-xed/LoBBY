@@ -29,6 +29,39 @@ object LobbyProtocolJson {
         .put("avatarColorId", ProfileAvatarColorPreset.fromId(avatarColorId).id)
         .apply { protocol?.let { put("protocol", it) } }
 
+    fun pairRequestJson(
+        identity: DeviceIdentity,
+        name: String,
+        avatarId: String,
+        avatarColorId: String,
+        nonce: String,
+        signature: String
+    ): JSONObject = JSONObject()
+        .put("deviceId", identity.deviceId)
+        .put("publicKey", identity.publicKey)
+        .put("name", name)
+        .put("avatarId", avatarId)
+        .put("avatarColorId", avatarColorId)
+        .put("nonce", nonce)
+        .put("signature", signature)
+
+    fun pendingPairJson(
+        nonce: String,
+        peerId: String,
+        name: String,
+        avatarId: String,
+        avatarColorId: String,
+        code: String,
+        createdAt: Long
+    ): JSONObject = JSONObject()
+        .put("nonce", nonce)
+        .put("deviceId", peerId)
+        .put("name", name)
+        .put("avatarId", avatarId)
+        .put("avatarColorId", avatarColorId)
+        .put("code", code)
+        .put("createdAt", createdAt)
+
     fun filesJsonArray(files: List<TransferFileInfo>): JSONArray = JSONArray().apply {
         files.forEach { file ->
             val item = JSONObject()

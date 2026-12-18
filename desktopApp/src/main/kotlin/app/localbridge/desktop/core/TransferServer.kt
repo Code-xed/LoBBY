@@ -443,14 +443,15 @@ class TransferServer(
         .filter { it.state == "pending" }
         .sortedBy { it.createdAt }
         .map {
-            JSONObject()
-                .put("nonce", it.nonce)
-                .put("deviceId", it.peerId)
-                .put("name", it.peerName)
-                .put("code", it.code)
-                .put("createdAt", it.createdAt)
-                .put("avatarId", it.avatarId)
-                .put("avatarColorId", it.avatarColorId)
+            LobbyProtocolJson.pendingPairJson(
+                nonce = it.nonce,
+                peerId = it.peerId,
+                name = it.peerName,
+                avatarId = it.avatarId,
+                avatarColorId = it.avatarColorId,
+                code = it.code,
+                createdAt = it.createdAt
+            )
         }
 
     private fun handleTransferRequest(exchange: HttpExchange) {
@@ -683,7 +684,7 @@ class TransferServer(
                 return respondError(exchange, 409, "Transfer chunks are still being written; retry completion")
             }
             val allPresent = incoming.fileStates.all {
-                it.completedChunks.size >= chunkCount(it.meta.size, incoming.chunkSize)
+                it.completedChunks.size >= LobbyWire.chunkCount(it.meta.size, incoming.chunkSize)
             }
             if (!allPresent) {
                 return respondError(exchange, 409, "Some chunks are still missing")
@@ -799,9 +800,6 @@ class TransferServer(
             }
         }
     }
-
-    private fun chunkCount(size: Long, chunkSize: Long): Int =
-        if (size <= 0L) 0 else (((size - 1L) / chunkSize) + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     /** Extracts the exact text of a top-level array member without reformatting it. */
     private fun extractTopLevelArray(text: String, key: String): String? {

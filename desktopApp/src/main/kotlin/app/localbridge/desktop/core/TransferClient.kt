@@ -11,6 +11,8 @@ import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyHttp
+import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -71,17 +73,14 @@ class TransferClient(
     ): TrustedPeerInfo {
         val local = identityStore.identity()
         val nonce = UUID.randomUUID().toString().replace("-", "")
-        val body = JSONObject()
-            .put("deviceId", local.deviceId)
-            .put("publicKey", local.publicKey)
-            .put("name", deviceName.take(80))
-            .put("avatarId", ProfileAvatarPreset.fromId(avatarId).id)
-            .put("avatarColorId", ProfileAvatarColorPreset.fromId(avatarColorId).id)
-            .put("nonce", nonce)
-            .put(
-                "signature",
-                identityStore.sign(LobbyWire.pairingPayload(local.deviceId, nonce, local.publicKey).toByteArray(Charsets.UTF_8))
-            )
+        val body = LobbyProtocolJson.pairRequestJson(
+            identity = local,
+            name = deviceName.take(80),
+            avatarId = ProfileAvatarPreset.fromId(avatarId).id,
+            avatarColorId = ProfileAvatarColorPreset.fromId(avatarColorId).id,
+            nonce = nonce,
+            signature = identityStore.sign(LobbyWire.pairingPayload(local.deviceId, nonce, local.publicKey).toByteArray(Charsets.UTF_8))
+        )
         val started = requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body.toString())
         val remote = started.getJSONObject("identity")
         val remoteId = remote.getString("deviceId")
@@ -310,7 +309,7 @@ class TransferClient(
                     if (meta.size <= 0L) return@mapIndexedNotNull null
                     val task = Runnable {
                         if (abort.get()) return@Runnable
-                        val chunkCount = (((meta.size - 1L) / chunkSize) + 1L).toInt()
+                        val chunkCount = LobbyWire.chunkCount(meta.size, chunkSize)
                         val nextChunk = AtomicInteger(0)
                         val workers = minOf(effectiveConnectionsPerFile, chunkCount).coerceAtLeast(1)
                         val latch = CountDownLatch(workers)
@@ -869,40 +868,5 @@ class TransferClient(
         body: String? = null,
         sessionKey: SecretKeySpec? = null,
         readTimeoutMs: Int = 15_000
-    ): JSONObject {
-        val parsed = URL(url)
-        val connection = parsed.openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = method
-            connection.setRequestProperty("Connection", "close")
-            connection.useCaches = false
-            connection.connectTimeout = 10_000
-            connection.readTimeout = readTimeoutMs
-            if (sessionKey != null) {
-                connection.setRequestProperty(
-                    "X-LoBBY-Session",
-                    LobbyCrypto.createSessionAuthHeader(sessionKey, method, parsed.path)
-                )
-            }
-            if (body != null) {
-                val bytes = body.toString().toByteArray(Charsets.UTF_8)
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                connection.setFixedLengthStreamingMode(bytes.size)
-                connection.outputStream.use { it.write(bytes) }
-            }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) {
-                val message = runCatching {
-                    JSONObject(text).optString("error").takeIf { it.isNotBlank() }
-                }.getOrNull() ?: text.takeIf { it.isNotBlank() } ?: "HTTP $code"
-                throw IOException("HTTP $code: ${message.take(500)}")
-            }
-            return if (text.isBlank()) JSONObject() else JSONObject(text)
-        } finally {
-            connection.disconnect()
-        }
-    }
+    ): JSONObject = LobbyHttp.requestJson(url, method, body, sessionKey, readTimeoutMs)
 }

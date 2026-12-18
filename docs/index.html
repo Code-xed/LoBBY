@@ -4,310 +4,333 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LoBBY – Encrypted file sharing for Android, Windows, and Linux</title>
-<meta name="description" content="Send files between Android, Windows, and Linux over local Wi-Fi. Open-source, encrypted, no accounts and no cloud. Native Android app and Windows/Linux desktop clients.">
-<link rel="canonical" href="https://code-xed.github.io/LoBBY/">
-<link rel="sitemap" type="application/xml" href="sitemap.xml">
-<meta name="google-site-verification" content="-2BdPnQcqoo_Q5xrzsX5DRK8d3B5gtwDMTrklghqjeo" />
+<meta name="description" content="Send files directly between Android, Windows, and Linux over local Wi-Fi. Open source, encrypted, peer-to-peer, no accounts and no cloud. Native apps for Android, Windows, and Linux.">
 <meta name="theme-color" content="#0B1119">
 <meta name="color-scheme" content="dark">
+<meta name="google-site-verification" content="-2BdPnQcqoo_Q5xrzsX5DRK8d3B5gtwDMTrklghqjeo">
+<link rel="canonical" href="https://code-xed.github.io/LoBBY/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="LoBBY">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="LoBBY – Encrypted file sharing for Android, Windows, and Linux">
-<meta property="og:description" content="Send files between Android, Windows, and Linux over your local Wi-Fi. Open source, no accounts, no cloud.">
 <meta property="og:url" content="https://code-xed.github.io/LoBBY/">
+<meta property="og:title" content="LoBBY – Encrypted file sharing for Android, Windows, and Linux">
+<meta property="og:description" content="Send files directly between Android, Windows, and Linux over your local Wi-Fi. Open source, encrypted, no accounts, no cloud.">
 <meta property="og:image" content="https://code-xed.github.io/LoBBY/assets/lobby-screenshot.jpg">
 <meta property="og:image:alt" content="LoBBY on Android showing nearby devices">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="LoBBY – Encrypted file sharing for Android, Windows, and Linux">
-<meta name="twitter:description" content="Send files between Android, Windows, and Linux over your local Wi-Fi. Open source, no accounts, no cloud.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B1119'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2325C7B2'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%2325C7B2' stroke-width='2' opacity='.5'/%3E%3C/svg%3E">
+<meta name="twitter:description" content="Send files directly between Android, Windows, and Linux over your local Wi-Fi. Open source, encrypted, no accounts, no cloud.">
+<meta name="twitter:image" content="https://code-xed.github.io/LoBBY/assets/lobby-screenshot.jpg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230B1119'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%2338e1c4'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%2338e1c4' stroke-width='2' opacity='.6'/%3E%3C/svg%3E">
+
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"LoBBY","applicationCategory":"UtilitiesApplication","applicationSubCategory":"File Sharing","operatingSystem":"Android 8.0+; Windows 10 and 11 (64-bit); 64-bit Linux (DEB/RPM)","softwareRequirements":"Android 8.0+, Windows 10/11 (64-bit), or 64-bit Linux; both devices on the same local network","description":"Local-first encrypted file sharing between Android, Windows, and Linux over local Wi-Fi, built with Compose Multiplatform.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://www.apache.org/licenses/LICENSE-2.0","codeRepository":"https://github.com/Code-xed/LoBBY","downloadUrl":"https://github.com/Code-xed/LoBBY/releases","sameAs":["https://github.com/Code-xed/LoBBY"]}
+{"@context":"https://schema.org","@graph":[
+{"@type":"SoftwareApplication","name":"LoBBY","applicationCategory":"UtilitiesApplication","applicationSubCategory":"File Sharing","operatingSystem":"Android 8.0+; Windows 10 and 11 (64-bit); 64-bit Linux (DEB/RPM)","softwareRequirements":"Android 8.0+, Windows 10/11 (64-bit), or 64-bit Linux; both devices on the same local network","description":"Open-source, encrypted local file sharing between Android, Windows, and Linux, built with Compose Multiplatform. No accounts, no cloud.","url":"https://code-xed.github.io/LoBBY/","image":"https://code-xed.github.io/LoBBY/assets/lobby-screenshot.jpg","license":"https://www.apache.org/licenses/LICENSE-2.0","codeRepository":"https://github.com/Code-xed/LoBBY","downloadUrl":"https://github.com/Code-xed/LoBBY/releases","sameAs":["https://github.com/Code-xed/LoBBY"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Code-xed"}},
+{"@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Is LoBBY Android-only?","acceptedAnswer":{"@type":"Answer","text":"No. LoBBY has native apps for Android, Windows, and Linux, plus browser and WebDAV access. Any mix of Android, Windows, and Linux devices can send and receive files."}},
+{"@type":"Question","name":"Does LoBBY work between Android, Windows, and Linux?","acceptedAnswer":{"@type":"Answer","text":"Yes. All clients discover each other over local mDNS and can send files in either direction."}},
+{"@type":"Question","name":"Does LoBBY need an internet connection?","acceptedAnswer":{"@type":"Answer","text":"No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency."}},
+{"@type":"Question","name":"What are the system requirements?","acceptedAnswer":{"@type":"Answer","text":"Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Both devices need to be on the same local network."}},
+{"@type":"Question","name":"Which Linux packages are available?","acceptedAnswer":{"@type":"Answer","text":"LoBBY ships a 64-bit DEB for Debian/Ubuntu and a 64-bit RPM for Fedora/RHEL-family distributions. Both are attached to every GitHub release."}},
+{"@type":"Question","name":"Is LoBBY free?","acceptedAnswer":{"@type":"Answer","text":"Yes. LoBBY is open source under the Apache-2.0 license."}}]}]}
 </script>
-<script type="application/ld+json">
-{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is LoBBY Android-only?","acceptedAnswer":{"@type":"Answer","text":"No. LoBBY has native apps for Android, Windows, and Linux, plus browser and WebDAV access. Any mix of Android, Windows, and Linux devices can send and receive files."}},{"@type":"Question","name":"Does LoBBY work between Android, Windows, and Linux?","acceptedAnswer":{"@type":"Answer","text":"Yes. All clients discover each other over local mDNS and can send files in either direction."}},{"@type":"Question","name":"Does LoBBY need an internet connection?","acceptedAnswer":{"@type":"Answer","text":"No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency."}},{"@type":"Question","name":"What are the system requirements?","acceptedAnswer":{"@type":"Answer","text":"Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Both devices need to be on the same local network."}},{"@type":"Question","name":"Which Linux packages are available?","acceptedAnswer":{"@type":"Answer","text":"LoBBY ships a 64-bit DEB for Debian/Ubuntu and a 64-bit RPM for Fedora/RHEL-family distributions. Both are attached to every GitHub release."}},{"@type":"Question","name":"Is LoBBY free?","acceptedAnswer":{"@type":"Answer","text":"Yes. LoBBY is open source under the Apache-2.0 license."}}]}
-</script>
+
 <style>
-:root{
-  --bg:#0B1119; --surface:#121621; --line:#222c3b; --text:#E8EEF5; --muted:#9AA7B8;
-  --accent:#25C7B2; --accent-ink:#04201c; --blue:#6B8BFF;
-  --r:16px; --max:1080px;
-}
-*{box-sizing:border-box}
+:root{--bg:#0B1119;--bg2:#101926;--card:rgba(255,255,255,.04);--line:rgba(255,255,255,.09);--tx:#e8eef6;--mu:#93a1b5;--ac:#38e1c4;--ac2:#6aa8ff;--r:20px}
+*{box-sizing:border-box;margin:0}
 html{scroll-behavior:smooth}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
-body{margin:0;background:var(--bg);color:var(--text);font:400 1rem/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
-a{color:inherit}
+body{background:var(--bg);color:var(--tx);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
 img{max-width:100%;display:block}
-.wrap{max-width:var(--max);margin:0 auto;padding:0 20px}
-.skip{position:absolute;left:-999px;top:8px;background:var(--accent);color:var(--accent-ink);padding:8px 14px;border-radius:8px;z-index:10}
-.skip:focus{left:8px}
-:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:6px}
-
-header.top{padding:18px 0}
-header.top .wrap{display:flex;justify-content:space-between;align-items:center;gap:16px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.02em;text-decoration:none}
-.mark{width:28px;height:28px;border-radius:8px;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center}
-.mark i{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 5px rgba(37,199,178,.18),0 0 0 10px rgba(37,199,178,.08)}
-nav{display:flex;flex-wrap:wrap;justify-content:flex-end}
-nav a{color:var(--muted);text-decoration:none;font-size:.95rem;margin-left:18px}
-nav a:hover{color:var(--text)}
-
-.hero{padding:40px 0 64px}
-.hero .wrap{display:grid;gap:40px;align-items:center}
-.eyebrow{color:var(--accent);font:600 .8rem/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;margin:0 0 16px}
-h1{font-size:clamp(2.1rem,7vw,3.6rem);line-height:1.08;margin:0 0 18px;letter-spacing:-.02em}
-.lead{color:var(--muted);font-size:1.1rem;max-width:34em;margin:0 0 28px}
-.cta{display:flex;flex-wrap:wrap;gap:12px}
-.btn{display:inline-flex;align-items:center;min-height:48px;padding:0 22px;border-radius:12px;font-weight:600;text-decoration:none;border:1px solid var(--line);background:var(--surface);transition:border-color .15s}
-.btn:hover{border-color:var(--muted)}
-.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
-.btn.primary:hover{filter:brightness(1.08)}
-.meta{margin:18px 0 0;color:var(--muted);font-size:.9rem}
-.shot{justify-self:center;width:min(100%,300px)}
-.shot img,.gallery img{width:100%;aspect-ratio:9/19.5;object-fit:cover;background:var(--surface);border:1px solid var(--line);border-radius:28px}
-
-section{padding:56px 0;border-top:1px solid var(--line)}
-h2{font-size:clamp(1.5rem,4.5vw,2.1rem);letter-spacing:-.01em;margin:0 0 12px}
-.sub{color:var(--muted);margin:0 0 32px;max-width:40em}
-
-.gallery{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 20px 16px;margin:0 -20px;list-style:none}
-.gallery li{flex:0 0 min(62vw,240px);scroll-snap-align:start;margin:0}
-.gallery:focus-visible{outline-offset:-3px}
-
-.grid{display:grid;gap:16px;grid-template-columns:1fr;list-style:none;margin:0;padding:0}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:22px}
-.card h3{margin:0 0 8px;font-size:1.05rem}
-.card p{margin:0;color:var(--muted);font-size:.96rem}
-.card .tag{display:block;color:var(--accent);font:600 .72rem/1 ui-monospace,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;margin-bottom:12px}
-.cta-link{display:inline-block;margin-top:16px;color:var(--accent);font-weight:600;text-decoration:none}
-.cta-link:hover{text-decoration:underline}
-
-ol.steps{counter-reset:s;list-style:none;margin:0;padding:0;display:grid;gap:14px;max-width:40em}
-ol.steps li{counter-increment:s;display:flex;gap:14px;color:var(--muted)}
-ol.steps li::before{content:counter(s);flex:0 0 28px;height:28px;border-radius:50%;background:var(--surface);border:1px solid var(--line);color:var(--accent);display:grid;place-items:center;font-weight:700;font-size:.85rem}
-ol.steps b{color:var(--text);font-weight:600}
-code{font:.88em ui-monospace,Menlo,monospace;background:var(--surface);border:1px solid var(--line);padding:1px 6px;border-radius:6px}
-
-.note{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:var(--r);padding:18px 20px;color:var(--muted);font-size:.95rem;max-width:46em}
-.note strong{color:var(--text)}
-
-.faq{display:grid;gap:12px;max-width:46em}
-.faq details{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px 20px}
-.faq summary{cursor:pointer;font-weight:600}
-.faq details p{margin:10px 0 0;color:var(--muted);font-size:.96rem}
-
-.dl{text-align:center}
-.dl .sub{margin-inline:auto}
-.dl .cta{justify-content:center}
-
-footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);font-size:.9rem}
-footer .wrap{display:flex;flex-wrap:wrap;gap:12px 24px;justify-content:space-between}
-footer a{text-decoration:none}
-footer a:hover{color:var(--text);text-decoration:underline}
-footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
-
-@media (min-width:720px){
-  .hero{padding:72px 0 96px}
-  .hero .wrap{grid-template-columns:1.2fr .8fr}
-  .grid{grid-template-columns:repeat(2,1fr)}
-  .gallery{padding-inline:0;margin-inline:0}
-  .gallery li{flex-basis:200px}
-}
-@media (min-width:960px){.grid.three{grid-template-columns:repeat(3,1fr)}}
+.skip{position:absolute;left:-999px}.skip:focus{left:12px;top:12px;background:#fff;color:#000;padding:8px 12px;border-radius:8px;z-index:99}
+.wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+.glow{position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(600px 400px at var(--mx,70%) var(--my,10%),rgba(56,225,196,.13),transparent 70%),radial-gradient(700px 500px at 10% 90%,rgba(106,168,255,.1),transparent 70%)}
+/* nav */
+header{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:rgba(11,17,25,.7);border-bottom:1px solid transparent;transition:.3s}
+header.s{border-color:var(--line)}
+nav{display:flex;align-items:center;justify-content:space-between;height:66px}
+.logo{display:flex;gap:10px;align-items:center;font-weight:800;font-size:20px;letter-spacing:-.02em}
+.logo i{width:28px;height:28px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);display:grid;place-items:center}
+.logo i:after{content:"";width:9px;height:9px;border-radius:50%;background:var(--ac);box-shadow:0 0 0 5px rgba(56,225,196,.2)}
+.links{display:flex;gap:26px;align-items:center;color:var(--mu);font-size:15px}
+.links a:hover{color:var(--tx)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:999px;font-weight:650;font-size:15px;border:1px solid var(--line);background:var(--card);transition:.25s;cursor:pointer;color:var(--tx)}
+.btn:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.25)}
+.btn.p{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#05121a;border:0;box-shadow:0 8px 30px -8px rgba(56,225,196,.6)}
+.btn.p:hover{box-shadow:0 12px 36px -6px rgba(56,225,196,.8)}
+/* hero */
+.hero{padding:70px 0 40px;display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center}
+.pill{display:inline-flex;gap:8px;align-items:center;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--mu);font-size:13px;margin-bottom:22px}
+.pill b{width:7px;height:7px;border-radius:50%;background:var(--ac);animation:pulse 2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 7px rgba(56,225,196,0)}0%{box-shadow:0 0 0 0 rgba(56,225,196,.6)}}
+h1{font-size:clamp(34px,5.4vw,60px);line-height:1.06;letter-spacing:-.035em;font-weight:800}
+.g{background:linear-gradient(120deg,var(--ac),var(--ac2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{color:var(--mu);font-size:18px;margin:22px 0 30px;max-width:540px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.meta{margin-top:20px;color:var(--mu);font-size:13px}
+.os{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.os a{font-size:13px;color:var(--mu);border-bottom:1px dashed var(--line)}.os a:hover{color:var(--ac)}
+/* radar */
+.stage{position:relative;aspect-ratio:1;max-width:460px;margin:auto;width:100%}
+.radar{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,rgba(56,225,196,.12),transparent 65%);}
+.ring{position:absolute;inset:0;margin:auto;border-radius:50%;border:1px solid rgba(56,225,196,.25)}
+.r1{width:30%;height:30%}.r2{width:60%;height:60%}.r3{width:92%;height:92%}
+.sweep{position:absolute;inset:4%;border-radius:50%;background:conic-gradient(from 0deg,rgba(56,225,196,.35),transparent 28%);animation:spin 5s linear infinite;mask:radial-gradient(circle,#000 0,#000 100%)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.me{position:absolute;inset:0;margin:auto;width:64px;height:64px;border-radius:50%;background:var(--ac);display:grid;place-items:center;color:#05121a;font-weight:800;box-shadow:0 0 0 10px rgba(56,225,196,.15),0 0 50px rgba(56,225,196,.5)}
+.dev{position:absolute;padding:8px 12px;border-radius:14px;background:rgba(16,25,38,.92);border:1px solid var(--line);font-size:13px;display:flex;gap:8px;align-items:center;white-space:nowrap;animation:float 6s ease-in-out infinite;opacity:0;transform:scale(.8);transition:.6s}
+.dev.on{opacity:1;transform:none}
+.dev:nth-of-type(2n){animation-delay:-3s}
+@keyframes float{50%{margin-top:-8px}}
+.dev em{font-style:normal;color:var(--ac);font-size:11px}
+.d1{top:6%;left:6%}.d2{top:20%;right:-2%}.d3{bottom:10%;left:0}.d4{bottom:22%;right:4%}
+.xfer{position:absolute;left:50%;bottom:-6%;transform:translateX(-50%);width:min(88%,330px);padding:12px 14px;border-radius:14px;background:rgba(16,25,38,.95);border:1px solid var(--line);font-size:13px}
+.bar{height:6px;border-radius:9px;background:rgba(255,255,255,.08);margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ac),var(--ac2));border-radius:9px}
+/* sections */
+section{padding:84px 0}
+.eyebrow{color:var(--ac);font-weight:700;font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
+h2{font-size:clamp(26px,3.6vw,42px);letter-spacing:-.03em;line-height:1.12;margin-bottom:14px}
+.sub{color:var(--mu);max-width:620px;margin-bottom:42px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:0}
+.stat{padding:22px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);text-align:center}
+.stat b{display:block;font-size:26px;letter-spacing:-.02em}
+.stat span{color:var(--mu);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{position:relative;padding:28px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);overflow:hidden;transition:.3s}
+.card:before{content:"";position:absolute;inset:0;background:radial-gradient(240px circle at var(--cx,50%) var(--cy,0),rgba(56,225,196,.14),transparent 70%);opacity:0;transition:.3s}
+.card:hover{transform:translateY(-4px);border-color:rgba(56,225,196,.35)}.card:hover:before{opacity:1}
+.card>*{position:relative}
+.ico{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:rgba(56,225,196,.1);color:var(--ac);margin-bottom:16px}
+.ico svg{width:22px;height:22px}
+.tag{font-size:11px;color:var(--ac2);text-transform:uppercase;letter-spacing:.1em;font-weight:700}
+.card h3{font-size:19px;margin:4px 0 8px;letter-spacing:-.01em}
+.card p{color:var(--mu);font-size:15px}
+.plat{grid-template-columns:repeat(3,1fr)}
+.plat .card a{display:inline-block;margin-top:16px;color:var(--ac);font-weight:650}
+/* shots */
+.shots{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 22px 24px;margin:0 -22px;scrollbar-width:thin}
+.shots img{height:520px;width:auto;border-radius:26px;border:1px solid var(--line);scroll-snap-align:center;box-shadow:0 30px 60px -30px #000;transition:.3s}
+.shots img:hover{transform:translateY(-6px)}
+/* tabs */
+.tabs{display:inline-flex;padding:5px;border:1px solid var(--line);border-radius:999px;background:var(--card);margin-bottom:28px}
+.tabs button{all:unset;cursor:pointer;padding:9px 22px;border-radius:999px;font-weight:650;font-size:14px;color:var(--mu);transition:.25s}
+.tabs button[aria-selected=true]{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#05121a}
+.steps{display:none;grid-template-columns:repeat(4,1fr);gap:14px;counter-reset:s}
+.steps.on{display:grid}
+.step{padding:22px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);counter-increment:s;color:var(--mu);font-size:15px}
+.step:before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:rgba(56,225,196,.12);color:var(--ac);font-weight:800;margin-bottom:12px}
+.step b{color:var(--tx)}
+code{background:rgba(255,255,255,.08);padding:2px 6px;border-radius:6px;font-size:.9em}
+.note{margin-top:28px;padding:22px 24px;border-radius:var(--r);border:1px solid rgba(255,196,80,.3);background:rgba(255,196,80,.06);color:#f1dcae;font-size:15px}
+.note b{color:#ffd37a}
+/* faq */
+details{border:1px solid var(--line);border-radius:16px;background:var(--card);margin-bottom:10px;transition:.25s}
+details[open]{border-color:rgba(56,225,196,.35)}
+summary{cursor:pointer;list-style:none;padding:18px 22px;font-weight:650;display:flex;justify-content:space-between;gap:14px}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";color:var(--ac);font-size:22px;line-height:1;transition:.25s}
+details[open] summary:after{transform:rotate(45deg)}
+details p{padding:0 22px 20px;color:var(--mu)}
+/* final cta */
+.final{text-align:center;padding:56px 24px;border-radius:28px;border:1px solid var(--line);background:linear-gradient(160deg,rgba(56,225,196,.12),rgba(106,168,255,.08));}
+.final .cta{justify-content:center;margin-top:26px}
+footer{padding:36px 0 50px;color:var(--mu);font-size:14px;border-top:1px solid var(--line);margin-top:70px}
+footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px}
+footer nav{height:auto;gap:18px;display:flex;flex-wrap:wrap}
+footer a:hover{color:var(--ac)}
+/* reveal */
+.rv{opacity:0;transform:translateY(26px);transition:opacity .7s,transform .7s}
+.rv.in{opacity:1;transform:none}
+:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+@media(max-width:860px){.hero{grid-template-columns:1fr;padding-top:40px}.grid,.plat{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.steps{grid-template-columns:1fr 1fr}.links a:not(.btn){display:none}.shots img{height:420px}.stage{max-width:380px;margin-bottom:50px}}
+@media(max-width:520px){.steps{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}}
 </style>
 </head>
-<body>
+<body id="top">
 <a class="skip" href="#main">Skip to content</a>
+<div class="glow" aria-hidden="true"></div>
 
-<header class="top">
-  <div class="wrap">
-    <a class="brand" href="#top" aria-label="LoBBY home"><span class="mark" aria-hidden="true"><i></i></span>LoBBY</a>
-    <nav aria-label="Primary">
-      <a href="#platforms">Platforms</a>
-      <a href="#features">Features</a>
-      <a href="https://github.com/Code-xed/LoBBY">GitHub</a>
-    </nav>
+<header id="hd"><div class="wrap"><nav aria-label="Main">
+  <a class="logo" href="#top"><i></i>LoBBY</a>
+  <div class="links">
+    <a href="#platforms">Platforms</a><a href="#features">Features</a><a href="#start">Get started</a><a href="#faq">FAQ</a>
+    <a href="https://github.com/Code-xed/LoBBY">GitHub</a>
+    <a class="btn p" href="https://github.com/Code-xed/LoBBY/releases/latest" data-dl>Download</a>
   </div>
-</header>
+</nav></div></header>
 
 <main id="main">
-  <div class="hero" id="top">
-    <div class="wrap">
-      <div>
-        <p class="eyebrow">Open source · Android 8.0+ · Windows 10/11 · Linux</p>
-        <h1>Send files between Android, Windows, and Linux. Nothing leaves your Wi-Fi.</h1>
-        <p class="lead">LoBBY finds nearby phones, PCs, and Linux machines over local mDNS and moves files with encrypted, paired sessions. No accounts, no internet, no cloud relays.</p>
-        <div class="cta">
-          <a class="btn primary" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Android</a>
-          <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Windows</a>
-          <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Linux</a>
-        </div>
-        <p class="meta">Apache-2.0 · Android package <code>com.codexed.lobby</code> · Windows MSI · Linux DEB/RPM (64-bit)</p>
+<div class="wrap">
+  <div class="hero">
+    <div>
+      <div class="pill"><b></b> Open source · Android 8.0+ · Windows 10/11 · Linux</div>
+      <h1>Send files between Android, Windows &amp; Linux. <span class="g">Nothing leaves your Wi-Fi.</span></h1>
+      <p class="lead">LoBBY is a cross-platform, local-first file sharing app for Android, Windows, and Linux. It finds nearby phones, PCs, and Linux machines over local mDNS and transfers files with encrypted, paired sessions — no accounts, no internet, no cloud relays.</p>
+      <div class="cta">
+        <a class="btn p" id="mainDl" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Android</a>
+        <a class="btn" href="#start">How it works</a>
       </div>
-      <div class="shot">
-        <img src="assets/lobby-screenshot.jpg" alt="LoBBY on Android showing the nearby-device radar" width="300" height="650" fetchpriority="high">
+      <div class="os" aria-label="All downloads">
+        <a href="https://github.com/Code-xed/LoBBY/releases/latest">Android APK</a>·
+        <a href="https://github.com/Code-xed/LoBBY/releases/latest">Windows MSI</a>·
+        <a href="https://github.com/Code-xed/LoBBY/releases/latest">Linux DEB/RPM</a>
       </div>
+      <p class="meta">Apache-2.0 · Android package <code>com.codexed.lobby</code> · 64-bit Windows &amp; Linux</p>
+    </div>
+    <div class="stage" aria-hidden="true">
+      <div class="radar"></div><div class="ring r3"></div><div class="ring r2"></div><div class="ring r1"></div><div class="sweep"></div>
+      <div class="me">You</div>
+      <div class="dev d1">📱 Pixel <em>Android</em></div>
+      <div class="dev d2">🖥️ Work-PC <em>Windows</em></div>
+      <div class="dev d3">🐧 Laptop <em>Linux</em></div>
+      <div class="dev d4">📱 Tablet <em>Android</em></div>
+      <div class="xfer"><span id="fn">holiday-photos.zip</span> <span style="float:right;color:var(--ac)" id="pc">0%</span><div class="bar"><i id="bar"></i></div></div>
     </div>
   </div>
+</div>
 
-  <section id="platforms" aria-labelledby="platforms-h">
-    <div class="wrap">
-      <h2 id="platforms-h">Android, Windows, and Linux, on the same Wi-Fi</h2>
-      <p class="sub">Install LoBBY on a phone, a PC, or a Linux machine — or all three. Any side can send and receive.</p>
-      <ul class="grid three">
-        <li class="card">
-          <span class="tag">Android</span>
-          <h3>Android 8.0 and newer</h3>
-          <p>Signed APK with radar discovery, encrypted transfers, background receiving, and WebDAV browser access.</p>
-          <a class="cta-link" href="https://github.com/Code-xed/LoBBY/releases/latest">Download the APK →</a>
-        </li>
-        <li class="card">
-          <span class="tag">Windows</span>
-          <h3>Windows 10 and 11, 64-bit</h3>
-          <p>Per-user MSI installer with native discovery, pairing, encrypted sends and receives, and transfer history.</p>
-          <a class="cta-link" href="https://github.com/Code-xed/LoBBY/releases/latest">Download the MSI →</a>
-        </li>
-        <li class="card">
-          <span class="tag">Linux</span>
-          <h3>64-bit Linux</h3>
-          <p>DEB packages for Debian/Ubuntu and RPM packages for Fedora/RHEL-family distributions, with the same native discovery, pairing, encryption, and transfer history.</p>
-          <a class="cta-link" href="https://github.com/Code-xed/LoBBY/releases/latest">Download DEB or RPM →</a>
-        </li>
-      </ul>
-    </div>
-  </section>
+<div class="wrap">
+  <div class="stats rv">
+    <div class="stat"><b>0</b><span>accounts needed</span></div>
+    <div class="stat"><b>AES-GCM</b><span>encrypted chunks</span></div>
+    <div class="stat"><b>3</b><span>platforms, any direction</span></div>
+    <div class="stat"><b>Apache-2.0</b><span>free &amp; open source</span></div>
+  </div>
+</div>
 
-  <section aria-labelledby="preview">
-    <div class="wrap">
-      <h2 id="preview">A look inside the Android app</h2>
-      <p class="sub">The same Compose Multiplatform design language drives the Windows and Linux desktop clients.</p>
-      <ul class="gallery" tabindex="0" aria-label="Android app screenshots, scroll horizontally">
-        <li><img loading="lazy" src="assets/lobby-screenshot-1.jpg" alt="LoBBY Android screenshot showing device discovery" width="240" height="520"></li>
-        <li><img loading="lazy" src="assets/lobby-screenshot-2.jpg" alt="LoBBY Android screenshot showing file selection" width="240" height="520"></li>
-        <li><img loading="lazy" src="assets/lobby-screenshot-3.jpg" alt="LoBBY Android screenshot showing an active transfer" width="240" height="520"></li>
-        <li><img loading="lazy" src="assets/lobby-screenshot-4.jpg" alt="LoBBY Android screenshot showing transfer history" width="240" height="520"></li>
-      </ul>
-    </div>
-  </section>
+<section id="platforms"><div class="wrap">
+  <div class="eyebrow rv">Platforms</div>
+  <h2 class="rv">Android, Windows, and Linux, on the same Wi-Fi</h2>
+  <p class="sub rv">Install LoBBY on a phone, a PC, or a Linux machine — or all three. Any side can send and receive.</p>
+  <div class="grid plat">
+    <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></div><span class="tag">Android</span><h3>Android 8.0 and newer</h3><p>Signed APK with radar discovery, encrypted transfers, background receiving, and WebDAV browser access.</p><a href="https://github.com/Code-xed/LoBBY/releases/latest">Download the APK →</a></article>
+    <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></div><span class="tag">Windows</span><h3>Windows 10 and 11, 64-bit</h3><p>Per-user MSI installer with native discovery, pairing, encrypted sends and receives, and transfer history.</p><a href="https://github.com/Code-xed/LoBBY/releases/latest">Download the MSI →</a></article>
+    <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17l6-6-6-6M12 19h8"/></svg></div><span class="tag">Linux</span><h3>64-bit Linux</h3><p>DEB packages for Debian/Ubuntu and RPM packages for Fedora/RHEL-family distributions, with the same native features.</p><a href="https://github.com/Code-xed/LoBBY/releases/latest">Download DEB or RPM →</a></article>
+  </div>
+</div></section>
 
-  <section id="features" aria-labelledby="features-h">
-    <div class="wrap">
-      <h2 id="features-h">What it does</h2>
-      <p class="sub">Everything runs on your local network, on all three platforms.</p>
-      <ul class="grid three">
-        <li class="card"><span class="tag">Discovery</span><h3>Find nearby devices</h3><p>Finds LoBBY devices automatically over mDNS on your Wi-Fi and shows them with device-type badges, names, and avatars.</p></li>
-        <li class="card"><span class="tag">Security</span><h3>Pairing and encryption</h3><p>A P-256 device identity, 6-digit verification on first contact, and AES-GCM encrypted chunks.</p></li>
-        <li class="card"><span class="tag">Transfers</span><h3>Parallel and controllable</h3><p>Multi-file workers with pause, resume, cancel and retry, plus live progress and a transfer history.</p></li>
-        <li class="card"><span class="tag">Android</span><h3>Wi-Fi link advisor</h3><p>Compares supported bands and Wi-Fi standards, and suggests a faster link when both devices support 5&nbsp;GHz.</p></li>
-        <li class="card"><span class="tag">Android &amp; desktop</span><h3>Browser mode</h3><p>Turn on WebDAV &amp; Browser access on Android or desktop and connect from any browser on your network via a local URL or QR code.</p></li>
-        <li class="card"><span class="tag">Interface</span><h3>Shared design language</h3><p>Material 3, Apple Liquid Glass and Fluent UI presets, with sounds, haptics and Share Sheet support on Android.</p></li>
-      </ul>
-    </div>
-  </section>
+<section><div class="wrap">
+  <div class="eyebrow rv">Screenshots</div>
+  <h2 class="rv">A look inside LoBBY</h2>
+  <p class="sub rv">Screenshots from the Android app — the same Compose Multiplatform design language drives the Windows and Linux desktop clients.</p>
+  <div class="shots rv">
+    <img loading="lazy" width="260" height="520" src="assets/lobby-screenshot-1.jpg" alt="LoBBY Android screenshot showing device discovery">
+    <img loading="lazy" width="260" height="520" src="assets/lobby-screenshot-2.jpg" alt="LoBBY Android screenshot showing file selection">
+    <img loading="lazy" width="260" height="520" src="assets/lobby-screenshot-3.jpg" alt="LoBBY Android screenshot showing an active transfer">
+    <img loading="lazy" width="260" height="520" src="assets/lobby-screenshot-4.jpg" alt="LoBBY Android screenshot showing transfer history">
+  </div>
+</div></section>
 
-  <section id="how" aria-labelledby="how-h">
-    <div class="wrap">
-      <h2 id="how-h">Get started</h2>
-      <p class="sub">Install on any of the three platforms, then keep them on the same Wi-Fi or LAN.</p>
-      <div class="grid three">
-        <div class="card">
-          <span class="tag">Android</span>
-          <ol class="steps">
-            <li><span><b>Install</b> the latest APK from GitHub Releases.</span></li>
-            <li><span><b>Grant access</b> to storage (defaults to <code>Downloads/LobbyShare</code>) or pick a folder.</span></li>
-            <li><span><b>Tap the power icon</b> on the Home radar to start discovery.</span></li>
-            <li><span><b>Pick a device</b>, confirm the 6-digit code, and send.</span></li>
-          </ol>
-        </div>
-        <div class="card">
-          <span class="tag">Windows</span>
-          <ol class="steps">
-            <li><span><b>Install</b> the 64-bit MSI from the same GitHub release.</span></li>
-            <li><span><b>Launch LoBBY</b> and allow it through Windows Firewall for private networks.</span></li>
-            <li><span><b>Start discovery</b> on the Devices screen; the receiver listens on port 8765.</span></li>
-            <li><span><b>Pick a phone or another desktop</b>, confirm the 6-digit code, and send.</span></li>
-          </ol>
-        </div>
-        <div class="card">
-          <span class="tag">Linux</span>
-          <ol class="steps">
-            <li><span><b>Install</b> the DEB or RPM from the same GitHub release.</span></li>
-            <li><span><b>Launch LoBBY</b> and allow it through your firewall on local networks if prompted.</span></li>
-            <li><span><b>Start discovery</b> on the Devices screen; the receiver listens on port 8765.</span></li>
-            <li><span><b>Pick a phone or another desktop</b>, confirm the 6-digit code, and send.</span></li>
-          </ol>
-        </div>
-      </div>
-    </div>
-  </section>
+<section id="features"><div class="wrap">
+  <div class="eyebrow rv">Features</div>
+  <h2 class="rv">Everything runs on your local network</h2>
+  <p class="sub rv">All three platforms, zero cloud.</p>
+  <div class="grid">
+    <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 010 8.4M7.8 16.2a6 6 0 010-8.4M19 5a10 10 0 010 14M5 19A10 10 0 015 5"/></svg></div><span class="tag">Discovery</span><h3>Find nearby devices</h3><p>Finds LoBBY devices automatically over mDNS on your Wi-Fi and shows them with device-type badges, names, and avatars.</p></article>
+    <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg></div><span class="tag">Security</span><h3>Pairing and encryption</h3><p>A P-256 device identity, 6-digit verification on first contact, and AES-GCM encrypted chunks.</p></article>
+    <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h6M17 14l3 3-3 3"/></svg></div><span class="tag">Transfers</span><h3>Parallel and controllable</h3><p>Multi-file workers with pause, resume, cancel and retry, plus live progress and a transfer history.</p></article>
+    <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9a15 15 0 0120 0M5 13a10 10 0 0114 0M8.5 16.5a5 5 0 017 0M12 20h.01"/></svg></div><span class="tag">Android</span><h3>Wi-Fi link advisor</h3><p>Compares supported bands and Wi-Fi standards, and suggests a faster link when both devices support 5 GHz.</p></article>
+    <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg></div><span class="tag">Android &amp; desktop</span><h3>Browser mode</h3><p>Turn on WebDAV &amp; Browser access on Android or desktop and connect from any browser on your network via a local URL or QR code.</p></article>
+    <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z"/></svg></div><span class="tag">Interface</span><h3>Shared design language</h3><p>Material 3, Apple Liquid Glass and Fluent UI presets, with sounds, haptics and Share Sheet support on Android.</p></article>
+  </div>
+</div></section>
 
-  <section aria-labelledby="sec-h">
-    <div class="wrap">
-      <h2 id="sec-h">Good to know</h2>
-      <p class="note"><strong>Encrypted native transfers, optional browser mode.</strong> LoBBY-to-LoBBY transfers are authenticated and encrypted on Android, Windows, and Linux. The optional WebDAV/browser interface is available on Android and desktop, is unencrypted by default, and supports optional Basic authentication and HTTPS/TLS; use it only on trusted private networks and turn it off when finished. The Windows build installs per-user and does not require administrator rights. Linux DEB/RPM packages install system-wide and use your package manager.</p>
-    </div>
-  </section>
+<section id="start"><div class="wrap">
+  <div class="eyebrow rv">Get started</div>
+  <h2 class="rv">Up and sharing in four steps</h2>
+  <p class="sub rv">Install on any of the three platforms, then keep them on the same Wi-Fi or LAN.</p>
+  <div class="tabs rv" role="tablist" aria-label="Platform">
+    <button role="tab" aria-selected="true" data-t="a">Android</button>
+    <button role="tab" aria-selected="false" data-t="w">Windows</button>
+    <button role="tab" aria-selected="false" data-t="l">Linux</button>
+  </div>
+  <ol class="steps on" id="t-a" style="list-style:none;padding:0">
+    <li class="step"><b>Install</b> the latest APK from GitHub Releases.</li>
+    <li class="step"><b>Grant access</b> to storage (defaults to <code>Downloads/LobbyShare</code>) or pick a folder.</li>
+    <li class="step"><b>Tap the power icon</b> on the Home radar to start discovery.</li>
+    <li class="step"><b>Pick a device</b>, confirm the 6-digit code, and send.</li>
+  </ol>
+  <ol class="steps" id="t-w" style="list-style:none;padding:0">
+    <li class="step"><b>Install</b> the 64-bit MSI from the same GitHub release.</li>
+    <li class="step"><b>Launch LoBBY</b> and allow it through Windows Firewall for private networks.</li>
+    <li class="step"><b>Start discovery</b> on the Devices screen; the receiver listens on port <code>8765</code>.</li>
+    <li class="step"><b>Pick a phone or another desktop</b>, confirm the 6-digit code, and send.</li>
+  </ol>
+  <ol class="steps" id="t-l" style="list-style:none;padding:0">
+    <li class="step"><b>Install</b> the DEB or RPM from the same GitHub release.</li>
+    <li class="step"><b>Launch LoBBY</b> and allow it through your firewall on local networks if prompted.</li>
+    <li class="step"><b>Start discovery</b> on the Devices screen; the receiver listens on port <code>8765</code>.</li>
+    <li class="step"><b>Pick a phone or another desktop</b>, confirm the 6-digit code, and send.</li>
+  </ol>
+  <div class="note rv"><b>Good to know:</b> LoBBY-to-LoBBY transfers are authenticated and encrypted on Android, Windows, and Linux. The optional WebDAV/browser interface is available on Android and desktop, is unencrypted by default, and supports optional Basic authentication and HTTPS/TLS; use it only on trusted private networks and turn it off when finished. The Windows build installs per-user and needs no administrator rights. Linux DEB/RPM packages install system-wide via your package manager.</div>
+</div></section>
 
-  <section id="faq" aria-labelledby="faq-h">
-    <div class="wrap">
-      <h2 id="faq-h">Common questions</h2>
-      <div class="faq">
-        <details>
-          <summary>Is LoBBY Android-only?</summary>
-          <p>No. LoBBY has native apps for Android, Windows, and Linux, plus browser and WebDAV access. Any mix of Android, Windows, and Linux devices can send and receive files.</p>
-        </details>
-        <details>
-          <summary>Does LoBBY work between Android, Windows, and Linux?</summary>
-          <p>Yes. All clients discover each other over local mDNS and can send files in either direction.</p>
-        </details>
-        <details>
-          <summary>Does LoBBY need an internet connection?</summary>
-          <p>No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency.</p>
-        </details>
-        <details>
-          <summary>What are the system requirements?</summary>
-          <p>Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Both devices need to be on the same local network.</p>
-        </details>
-        <details>
-          <summary>Which Linux packages are available?</summary>
-          <p>LoBBY ships a 64-bit DEB for Debian/Ubuntu and a 64-bit RPM for Fedora/RHEL-family distributions. Both are attached to every GitHub release.</p>
-        </details>
-        <details>
-          <summary>Is LoBBY free?</summary>
-          <p>Yes. LoBBY is open source under the Apache-2.0 license.</p>
-        </details>
-      </div>
-    </div>
-  </section>
+<section id="faq"><div class="wrap" style="max-width:780px">
+  <div class="eyebrow rv">FAQ</div>
+  <h2 class="rv">Common questions</h2>
+  <div class="rv" style="margin-top:28px">
+    <details><summary>Is LoBBY Android-only?</summary><p>No. LoBBY has native apps for Android, Windows, and Linux, plus browser and WebDAV access. Any mix of Android, Windows, and Linux devices can send and receive files.</p></details>
+    <details><summary>Does LoBBY work between Android, Windows, and Linux?</summary><p>Yes. All clients discover each other over local mDNS and can send files in either direction.</p></details>
+    <details><summary>Does LoBBY need an internet connection?</summary><p>No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency.</p></details>
+    <details><summary>What are the system requirements?</summary><p>Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Both devices need to be on the same local network.</p></details>
+    <details><summary>Which Linux packages are available?</summary><p>LoBBY ships a 64-bit DEB for Debian/Ubuntu and a 64-bit RPM for Fedora/RHEL-family distributions. Both are attached to every GitHub release.</p></details>
+    <details><summary>Is LoBBY free?</summary><p>Yes. LoBBY is open source under the Apache-2.0 license.</p></details>
+  </div>
+</div></section>
 
-  <section class="dl" aria-labelledby="dl-h">
-    <div class="wrap">
-      <h2 id="dl-h">Get LoBBY</h2>
-      <p class="sub">Free and open source under Apache-2.0. Every package is attached to the same GitHub release.</p>
-      <div class="cta">
-        <a class="btn primary" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Android</a>
-        <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Windows</a>
-        <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Download for Linux</a>
-      </div>
-      <p class="meta">Android APK · Windows MSI · Linux DEB/RPM (64-bit)</p>
-    </div>
-  </section>
+<div class="wrap"><div class="final rv">
+  <h2>Get LoBBY</h2>
+  <p class="sub" style="margin:0 auto">Free and open source under Apache-2.0. Every package is attached to the same GitHub release.</p>
+  <div class="cta">
+    <a class="btn p" href="https://github.com/Code-xed/LoBBY/releases/latest">Android APK</a>
+    <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Windows MSI</a>
+    <a class="btn" href="https://github.com/Code-xed/LoBBY/releases/latest">Linux DEB/RPM</a>
+  </div>
+</div></div>
 </main>
 
-<footer>
-  <div class="wrap">
-    <span>© <span id="y">2026</span> Code-xed · Apache-2.0</span>
-    <span class="links">
-      <a href="https://github.com/Code-xed/LoBBY">GitHub</a>
-      <a href="https://github.com/Code-xed/LoBBY/releases">Releases</a>
-      <a href="https://github.com/Code-xed/LoBBY/issues">Issues</a>
-      <a href="https://github.com/Code-xed/LoBBY/blob/main/CHANGELOG.md">Changelog</a>
-      <a href="https://buymeacoffee.com/codexed">Support</a>
-    </span>
-  </div>
-</footer>
-<script>document.getElementById('y').textContent=new Date().getFullYear()</script>
+<footer><div class="wrap">
+  <span>© 2026 Code-xed · Apache-2.0</span>
+  <nav aria-label="Footer">
+    <a href="https://github.com/Code-xed/LoBBY">GitHub</a>
+    <a href="https://github.com/Code-xed/LoBBY/releases">Releases</a>
+    <a href="https://github.com/Code-xed/LoBBY/issues">Issues</a>
+    <a href="https://github.com/Code-xed/LoBBY/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="https://buymeacoffee.com/codexed">Support</a>
+  </nav>
+</div></footer>
+
+<script>
+(function(){
+  var d=document,q=function(s,c){return (c||d).querySelectorAll(s)};
+  // sticky header
+  addEventListener('scroll',function(){d.getElementById('hd').classList.toggle('s',scrollY>10)},{passive:true});
+  // reveal on scroll
+  var io=new IntersectionObserver(function(e){e.forEach(function(x){if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}})},{threshold:.12});
+  q('.rv').forEach(function(el,i){el.style.transitionDelay=(i%3)*80+'ms';io.observe(el)});
+  // cursor glow + card spotlight
+  addEventListener('pointermove',function(e){var g=d.querySelector('.glow');g.style.setProperty('--mx',e.clientX+'px');g.style.setProperty('--my',e.clientY+'px')},{passive:true});
+  q('.card').forEach(function(c){c.addEventListener('pointermove',function(e){var r=c.getBoundingClientRect();c.style.setProperty('--cx',e.clientX-r.left+'px');c.style.setProperty('--cy',e.clientY-r.top+'px')})});
+  // tabs
+  var tabs=q('.tabs button');
+  tabs.forEach(function(b){b.addEventListener('click',function(){
+    tabs.forEach(function(x){x.setAttribute('aria-selected',x===b)});
+    q('.steps').forEach(function(s){s.classList.remove('on')});
+    d.getElementById('t-'+b.dataset.t).classList.add('on');
+  })});
+  // OS-aware download label
+  var ua=navigator.userAgent,l=/Android/i.test(ua)?'Android':/Windows/i.test(ua)?'Windows':/Linux|X11/i.test(ua)?'Linux':'Android';
+  d.getElementById('mainDl').textContent='Download for '+l;
+  // hero: devices appear, then fake transfer loop
+  q('.dev').forEach(function(el,i){setTimeout(function(){el.classList.add('on')},500+i*650)});
+  var files=['holiday-photos.zip','project-final.pdf','movie-night.mkv','backup-2026.tar'],fi=0,bar=d.getElementById('bar'),pc=d.getElementById('pc'),fn=d.getElementById('fn');
+  function run(){var p=0;fn.textContent=files[fi++%files.length];
+    var t=setInterval(function(){p+=Math.random()*9+3;if(p>=100){p=100;clearInterval(t);setTimeout(run,1400)}
+      bar.style.width=p+'%';pc.textContent=Math.round(p)+'%'},120)}
+  setTimeout(run,1800);
+})();
+</script>
 </body>
 </html>

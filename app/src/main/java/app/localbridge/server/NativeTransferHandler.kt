@@ -15,6 +15,7 @@ import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyWire
+import app.localbridge.shared.formatFileSize
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
@@ -320,7 +321,7 @@ internal class NativeTransferHandler(
                 notify(
                     transferId.hashCode(),
                     "Receiving LoBBY files",
-                    "$senderName: ${files.size} file(s) · ${formatTransferBytes(total)}",
+                    "$senderName: ${files.size} file(s) · ${formatFileSize(total)}",
                     transferId,
                     openInbox = false,
                     previewCandidates = files.map {
@@ -340,7 +341,7 @@ internal class NativeTransferHandler(
             notify(
                 transferId.hashCode(),
                 "Incoming LoBBY transfer",
-                "$senderName: ${files.size} file(s) · ${formatTransferBytes(total)}",
+                "$senderName: ${files.size} file(s) · ${formatFileSize(total)}",
                 transferId,
                 openInbox = false,
                 previewCandidates = files.map {

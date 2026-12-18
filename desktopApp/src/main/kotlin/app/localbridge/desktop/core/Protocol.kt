@@ -9,7 +9,6 @@ import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
 import java.nio.file.Files
-import java.util.Locale
 
 /** Progress for one file in an active outgoing transfer. */
 data class SendFileUi(
@@ -64,19 +63,6 @@ internal fun filesArrayJson(files: List<TransferFileInfo>): String = LobbyWire.f
 
 /** Backwards-compatible alias; quoting now lives in :shared. */
 internal fun androidJsonQuote(value: String): String = LobbyWire.jsonQuote(value)
-
-internal fun TransferFileInfo.toJson(): JSONObject = JSONObject()
-    .put("name", name)
-    .put("size", size)
-    .put("mime", mimeType)
-    .apply { preview?.takeIf { it.isNotBlank() }?.let { put("preview", it) } }
-
-internal fun parseFileInfo(item: JSONObject): TransferFileInfo = TransferFileInfo(
-    name = sanitizeFileName(item.getString("name")),
-    size = item.getLong("size"),
-    mimeType = item.optString("mime", "application/octet-stream"),
-    preview = item.optString("preview", "").takeIf { it.isNotBlank() }
-)
 
 internal fun queryParameter(rawQuery: String?, key: String): String? {
     if (rawQuery.isNullOrBlank()) return null
@@ -134,10 +120,3 @@ internal fun mimeTypeOf(file: File): String =
             "txt" -> "text/plain"
             else -> "application/octet-stream"
         }
-
-internal fun formatBytes(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024L * 1024L -> String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0)
-    bytes < 1024L * 1024L * 1024L -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
-    else -> String.format(Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-}

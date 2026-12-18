@@ -75,7 +75,6 @@ import app.localbridge.desktop.core.DesktopPlatform
 import app.localbridge.desktop.core.PairCodeUi
 import app.localbridge.desktop.core.SendUiState
 import app.localbridge.desktop.core.decodeTransferPreview
-import app.localbridge.desktop.core.formatBytes
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.ExpressiveBeacon
@@ -85,6 +84,8 @@ import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.StatusPill
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.formatDuration
+import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.components.DeviceAvatarV2
@@ -755,7 +756,7 @@ private fun IncomingOfferCard(controller: DesktopController, offer: IncomingTran
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "${offer.files.size} file(s) · ${formatBytes(offer.totalBytes)}",
+                    text = "${offer.files.size} file(s) · ${formatFileSize(offer.totalBytes)}",
                     fontSize = 11.sp,
                     color = colors.onSecondaryContainer.copy(alpha = 0.8f)
                 )
@@ -793,7 +794,7 @@ private fun IncomingOfferCard(controller: DesktopController, offer: IncomingTran
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(formatBytes(file.size), fontSize = 10.sp, color = colors.onSecondaryContainer.copy(alpha = 0.65f))
+                    Text(formatFileSize(file.size), fontSize = 10.sp, color = colors.onSecondaryContainer.copy(alpha = 0.65f))
                 }
             }
             if (offer.files.size > 4) {
@@ -827,7 +828,7 @@ private fun IncomingOfferCard(controller: DesktopController, offer: IncomingTran
                 ExpressiveProgressBar(progress = offer.progress, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "${formatBytes(offer.receivedBytes)} of ${formatBytes(offer.totalBytes)} · ${offer.status.replaceFirstChar { it.uppercase() }}",
+                    text = "${formatFileSize(offer.receivedBytes)} of ${formatFileSize(offer.totalBytes)} · ${offer.status.replaceFirstChar { it.uppercase() }}",
                     fontSize = 11.sp,
                     color = colors.onSecondaryContainer.copy(alpha = 0.8f)
                 )
@@ -1061,15 +1062,15 @@ private fun ActiveSendCard(controller: DesktopController, state: SendUiState) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "${formatBytes(state.transferredBytes)} / ${formatBytes(state.totalBytes)}",
+                    text = "${formatFileSize(state.transferredBytes)} / ${formatFileSize(state.totalBytes)}",
                     fontSize = 11.sp,
                     color = colors.onPrimaryContainer.copy(alpha = 0.8f)
                 )
                 Spacer(Modifier.weight(1f))
                 if (state.speedBytesPerSecond > 0.0 && !state.paused && !state.finished) {
                     Text(
-                        text = "${formatBytes(state.speedBytesPerSecond.toLong())}/s" +
-                            (state.etaSeconds?.let { " · ${formatEta(it)} left" } ?: ""),
+                        text = "${formatFileSize(state.speedBytesPerSecond.toLong())}/s" +
+                            (state.etaSeconds?.let { " · ${formatDuration(it)} left" } ?: ""),
                         fontSize = 11.sp,
                         color = colors.onPrimaryContainer.copy(alpha = 0.8f)
                     )
@@ -1103,7 +1104,7 @@ private fun ActiveSendCard(controller: DesktopController, state: SendUiState) {
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "${formatBytes(file.transferredBytes)} / ${formatBytes(file.size)}",
+                            text = "${formatFileSize(file.transferredBytes)} / ${formatFileSize(file.size)}",
                             fontSize = 10.sp,
                             color = colors.onPrimaryContainer.copy(alpha = 0.65f)
                         )
@@ -1161,7 +1162,7 @@ private fun HistoryRow(controller: DesktopController, entry: TransferHistoryEntr
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${if (incoming) "From" else "To"} ${entry.sender} · ${formatBytes(entry.size)} · ${formatTime(entry.timestamp)}",
+                    text = "${if (incoming) "From" else "To"} ${entry.sender} · ${formatFileSize(entry.size)} · ${formatTime(entry.timestamp)}",
                     fontSize = 11.sp,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -1781,7 +1782,7 @@ private fun SettingsScreen(controller: DesktopController) {
                     Text(
                         text = controller.benchmarkFile?.let { file ->
                             val capped = minOf(file.length(), 16L * 1024L * 1024L)
-                            "${formatBytes(capped)} · Capped at 16 MiB sample"
+                            "${formatFileSize(capped)} · Capped at 16 MiB sample"
                         } ?: "Pick a real file to benchmark storage and transfer together",
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2279,13 +2280,13 @@ private fun IncomingTransferDialog(controller: DesktopController) {
             Column {
                 Text(
                     text = "${offer.senderName.removePrefix("LoBBY-")} wants to send ${offer.files.size} file(s) " +
-                        "(${formatBytes(offer.totalBytes)}).",
+                        "(${formatFileSize(offer.totalBytes)}).",
                     fontSize = 13.sp
                 )
                 Spacer(Modifier.height(8.dp))
                 offer.files.take(5).forEach { file ->
                     Text(
-                        text = "· ${file.name} (${formatBytes(file.size)})",
+                        text = "· ${file.name} (${formatFileSize(file.size)})",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -2378,15 +2379,6 @@ private fun previewBitmap(encoded: String?): ImageBitmap? =
 
 private fun spacedCode(code: String): String =
     if (code.length == 6) "${code.take(3)} ${code.drop(3)}" else code
-
-private fun formatEta(seconds: Long): String {
-    val safe = seconds.coerceAtLeast(0L)
-    return when {
-        safe < 60 -> "${safe}s"
-        safe < 3_600 -> "${safe / 60}m ${safe % 60}s"
-        else -> "${safe / 3_600}h ${(safe % 3_600) / 60}m"
-    }
-}
 
 private fun formatTime(timestamp: Long): String =
     SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(timestamp))

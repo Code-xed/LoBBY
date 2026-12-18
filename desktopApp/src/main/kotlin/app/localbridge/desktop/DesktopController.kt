@@ -17,7 +17,6 @@ import app.localbridge.desktop.core.SendUiState
 import app.localbridge.desktop.core.SettingsStore
 import app.localbridge.desktop.core.TransferClient
 import app.localbridge.desktop.core.TransferServer
-import app.localbridge.desktop.core.formatBytes
 import app.localbridge.desktop.core.mimeTypeOf
 import app.localbridge.desktop.core.webdavSslContext
 import app.localbridge.shared.DeviceIdentity
@@ -26,6 +25,7 @@ import app.localbridge.shared.PairBenchmark
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyPorts
+import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.screens.IncomingTransferUi
 import app.localbridge.shared.screens.PairingRequestUi
 import java.io.File
@@ -193,7 +193,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
                 ui {
                     DesktopNotifier.notify(
                         "Browser upload received",
-                        "${file.name} · ${formatBytes(file.length())}"
+                        "${file.name} · ${formatFileSize(file.length())}"
                     )
                 }
             }
@@ -304,7 +304,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
                 offers.filter { it.status == "pending" }.forEach { offer ->
                     if (notifiedOffers.add(offer.id)) {
                         val detail = if (offer.files.size == 1) offer.files.first().name
-                        else "${offer.files.size} files · ${app.localbridge.desktop.core.formatBytes(offer.totalBytes)}"
+                        else "${offer.files.size} files · ${formatFileSize(offer.totalBytes)}"
                         DesktopNotifier.notify(
                             "Incoming from ${offer.senderName.removePrefix("LoBBY-")}",
                             detail

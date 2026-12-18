@@ -12,6 +12,7 @@ import app.localbridge.TransferFileInfo
 import app.localbridge.TransferHistoryEntry
 import app.localbridge.TransferHistoryStore
 import app.localbridge.WebdavInterfaces
+import app.localbridge.shared.formatFileSize
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
@@ -401,7 +402,7 @@ internal class WebdavRequestHandler(
             suppressNotifications = suppressNotifications,
             id = id.hashCode(),
             title = "LoBBY file received",
-            text = "$name · ${formatTransferBytes(size)}",
+            text = "$name · ${formatFileSize(size)}",
             transferId = id,
             previewCandidates = listOf(LobbyNotifications.PreviewCandidate(uri.toString(), name, mime, size))
         )

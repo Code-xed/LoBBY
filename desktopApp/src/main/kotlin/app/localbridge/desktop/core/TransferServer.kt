@@ -291,7 +291,7 @@ class TransferServer(
             identityStore.trust(
                 TrustedPeerInfo(
                     deviceId = request.peerId,
-                    name = request.name,
+                    name = request.peerName,
                     publicKey = request.publicKey,
                     addedAt = System.currentTimeMillis(),
                     avatarId = request.avatarId,

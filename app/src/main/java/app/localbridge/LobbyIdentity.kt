@@ -42,14 +42,6 @@ object LobbyIdentity {
         return LobbyIdentityCrypto.sign(privateKey, payload)
     }
 
-    fun verify(publicKeyBase64: String, payload: ByteArray, signatureBase64: String): Boolean =
-        LobbyIdentityCrypto.verify(publicKeyBase64, payload, signatureBase64)
-
-    fun deviceId(publicKeyBase64: String): String = LobbyIdentityCrypto.deviceId(publicKeyBase64)
-
-    fun pairingCode(firstPublicKey: String, secondPublicKey: String, nonce: String): String =
-        LobbyIdentityCrypto.pairingCode(firstPublicKey, secondPublicKey, nonce)
-
     fun trustedPeers(context: Context): List<TrustedPeerInfo> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PEERS_KEY, "[]") ?: "[]"
         return LobbyTrustedPeersCodec.decode(raw)

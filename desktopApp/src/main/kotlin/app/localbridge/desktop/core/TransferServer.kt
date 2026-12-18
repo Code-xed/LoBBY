@@ -11,6 +11,7 @@ import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyProtocolJson
+import app.localbridge.shared.core.LobbyRequestAuth
 import app.localbridge.shared.core.LobbyRoutes
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.screens.PairingRequestUi
@@ -772,18 +773,14 @@ class TransferServer(
         )
     }
 
-    private fun verifySession(incoming: Incoming, exchange: HttpExchange, path: String): Boolean {
-        val header = exchange.requestHeaders.getFirst(LobbyWire.SESSION_HEADER)
-        val nonce = LobbyCrypto.verifySessionAuthHeader(
-            incoming.sessionKey,
-            header,
-            exchange.requestMethod,
-            path
-        ) ?: return false
-        val now = System.currentTimeMillis()
-        incoming.usedNonces.entries.removeIf { now - it.value > 180_000L }
-        return incoming.usedNonces.putIfAbsent(nonce, now) == null
-    }
+    private fun verifySession(incoming: Incoming, exchange: HttpExchange, path: String): Boolean =
+        LobbyRequestAuth.verifySessionRequest(
+            sessionKey = incoming.sessionKey,
+            header = exchange.requestHeaders.getFirst(LobbyWire.SESSION_HEADER),
+            method = exchange.requestMethod,
+            path = path,
+            usedNonces = incoming.usedNonces
+        )
 
     private fun updateSpeed(incoming: Incoming) {
         synchronized(incoming) {
@@ -920,26 +917,6 @@ class TransferServer(
         respondJson(exchange, JSONObject().put("error", message), status)
     }
 
-    private fun verifyBenchmarkCaller(
-        parts: List<String>,
-        timestamp: Long,
-        nonce: String,
-        canonical: String
-    ): String? {
-        if (parts.size != 4) return null
-        val senderId = parts[0]
-        if (!senderId.matches(Regex("[a-fA-F0-9]{32}")) ||
-            !nonce.matches(Regex("[A-Za-z0-9]{16,64}")) ||
-            kotlin.math.abs(System.currentTimeMillis() - timestamp) > 120_000L
-        ) return null
-        val trusted = identityStore.findPeer(senderId) ?: return null
-        if (!LobbyIdentityCrypto.verify(trusted.publicKey, canonical.toByteArray(Charsets.UTF_8), parts[3])) return null
-        val now = System.currentTimeMillis()
-        usedSessionNonces.entries.removeIf { now - it.value > 180_000L }
-        if (usedSessionNonces.putIfAbsent("bench:$senderId:$nonce", now) != null) return null
-        return senderId
-    }
-
     private fun handleBenchmarkChunk(exchange: HttpExchange, path: String) {
         val match = LobbyRoutes.BENCHMARK_CHUNK.matchEntire(path)
             ?: return respondError(exchange, 400, "Invalid benchmark route")
@@ -961,17 +938,19 @@ class TransferServer(
         if (!LobbyWire.validBenchmarkChunkConfig(fileCount, chunksPerFile, fileIndex, chunkIndex)) {
             return respondError(exchange, 400, "Benchmark configuration is out of range")
         }
-        val header = exchange.requestHeaders.getFirst(LobbyWire.BENCHMARK_HEADER)
-            ?: return respondError(exchange, 403, "Benchmark identity is required")
-        val parts = header.split(':')
-        if (parts.size != 4) return respondError(exchange, 403, "Invalid benchmark identity")
-        val timestamp = parts[1].toLongOrNull()
-            ?: return respondError(exchange, 403, "Invalid benchmark timestamp")
-        val nonce = parts[2]
+        val header = when (val parsed = LobbyRequestAuth.parseBenchmarkHeader(exchange.requestHeaders.getFirst(LobbyWire.BENCHMARK_HEADER))) {
+            LobbyRequestAuth.BenchmarkHeaderResult.Missing ->
+                return respondError(exchange, 403, "Benchmark identity is required")
+            LobbyRequestAuth.BenchmarkHeaderResult.Invalid ->
+                return respondError(exchange, 403, "Invalid benchmark identity")
+            LobbyRequestAuth.BenchmarkHeaderResult.InvalidTimestamp ->
+                return respondError(exchange, 403, "Invalid benchmark timestamp")
+            is LobbyRequestAuth.BenchmarkHeaderResult.Valid -> parsed.header
+        }
         val canonical = LobbyWire.benchmarkCanonical(
-            deviceId = parts[0],
-            timestamp = timestamp,
-            nonce = nonce,
+            deviceId = header.deviceId,
+            timestamp = header.timestamp,
+            nonce = header.nonce,
             testId = id,
             fileCount = fileCount,
             chunksPerFile = chunksPerFile,
@@ -979,8 +958,12 @@ class TransferServer(
             chunkIndex = chunkIndex,
             payloadSize = payloadSize
         )
-        val senderId = verifyBenchmarkCaller(parts, timestamp, nonce, canonical)
-            ?: return respondError(exchange, 403, "Benchmark identity or signature is invalid")
+        val senderId = LobbyRequestAuth.verifyBenchmarkCaller(
+            header = header,
+            canonical = canonical,
+            trustedPublicKey = { id -> identityStore.findPeer(id)?.publicKey },
+            usedNonces = usedSessionNonces
+        ) ?: return respondError(exchange, 403, "Benchmark identity or signature is invalid")
 
         val now = System.currentTimeMillis()
         benchmarkSessions.entries.removeIf { entry ->
@@ -1053,21 +1036,27 @@ class TransferServer(
         val match = LobbyRoutes.BENCHMARK_CLEANUP.matchEntire(path)
             ?: return respondError(exchange, 400, "Invalid benchmark cleanup route")
         val id = match.groupValues[1]
-        val header = exchange.requestHeaders.getFirst(LobbyWire.BENCHMARK_HEADER)
-            ?: return respondError(exchange, 403, "Benchmark identity is required")
-        val parts = header.split(':')
-        if (parts.size != 4) return respondError(exchange, 403, "Invalid benchmark identity")
-        val timestamp = parts[1].toLongOrNull()
-            ?: return respondError(exchange, 403, "Invalid benchmark timestamp")
-        val nonce = parts[2]
+        val header = when (val parsed = LobbyRequestAuth.parseBenchmarkHeader(exchange.requestHeaders.getFirst(LobbyWire.BENCHMARK_HEADER))) {
+            LobbyRequestAuth.BenchmarkHeaderResult.Missing ->
+                return respondError(exchange, 403, "Benchmark identity is required")
+            LobbyRequestAuth.BenchmarkHeaderResult.Invalid ->
+                return respondError(exchange, 403, "Invalid benchmark identity")
+            LobbyRequestAuth.BenchmarkHeaderResult.InvalidTimestamp ->
+                return respondError(exchange, 403, "Invalid benchmark timestamp")
+            is LobbyRequestAuth.BenchmarkHeaderResult.Valid -> parsed.header
+        }
         val canonical = LobbyWire.benchmarkCleanupCanonical(
-            deviceId = parts[0],
-            timestamp = timestamp,
-            nonce = nonce,
+            deviceId = header.deviceId,
+            timestamp = header.timestamp,
+            nonce = header.nonce,
             testId = id
         )
-        val senderId = verifyBenchmarkCaller(parts, timestamp, nonce, canonical)
-            ?: return respondError(exchange, 403, "Benchmark cleanup authentication failed")
+        val senderId = LobbyRequestAuth.verifyBenchmarkCaller(
+            header = header,
+            canonical = canonical,
+            trustedPublicKey = { id -> identityStore.findPeer(id)?.publicKey },
+            usedNonces = usedSessionNonces
+        ) ?: return respondError(exchange, 403, "Benchmark cleanup authentication failed")
         val benchmark = benchmarkSessions[id]
         if (benchmark != null && benchmark.senderId != senderId) {
             return respondError(exchange, 403, "Benchmark owner mismatch")

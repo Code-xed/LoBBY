@@ -14,7 +14,9 @@ import app.localbridge.shared.DeviceIdentity
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyProtocolJson
+import app.localbridge.shared.core.LobbyRequestAuth
 import app.localbridge.shared.core.LobbyRoutes
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.formatFileSize
@@ -187,15 +189,15 @@ internal class NativeTransferHandler(
         val publicKey = body.getString("publicKey")
         val nonce = body.getString("nonce")
         val signature = body.getString("signature")
-        if (LobbyIdentity.deviceId(publicKey) != peerId || nonce.length !in 16..128) {
+        if (LobbyIdentityCrypto.deviceId(publicKey) != peerId || nonce.length !in 16..128) {
             return errorResponse(Response.Status.FORBIDDEN, "Invalid device identity")
         }
         val signed = LobbyWire.pairingPayload(peerId, nonce, publicKey).toByteArray(Charsets.UTF_8)
-        if (!LobbyIdentity.verify(publicKey, signed, signature)) {
+        if (!LobbyIdentityCrypto.verify(publicKey, signed, signature)) {
             return errorResponse(Response.Status.FORBIDDEN, "Identity signature failed")
         }
         val own = ownIdentity()
-        val code = LobbyIdentity.pairingCode(publicKey, own.publicKey, nonce)
+        val code = LobbyIdentityCrypto.pairingCode(publicKey, own.publicKey, nonce)
         val request = PendingPair(
             nonce = nonce,
             peerId = peerId,
@@ -268,7 +270,7 @@ internal class NativeTransferHandler(
         ) {
             return errorResponse(Response.Status.BAD_REQUEST, "Invalid transfer request")
         }
-        if (LobbyIdentity.deviceId(senderPublicKey) != senderId) return errorResponse(Response.Status.FORBIDDEN, "Invalid sender identity")
+        if (LobbyIdentityCrypto.deviceId(senderPublicKey) != senderId) return errorResponse(Response.Status.FORBIDDEN, "Invalid sender identity")
         val trusted = LobbyIdentity.findTrustedPeer(context, senderId)
         if (trusted != null && trusted.publicKey != senderPublicKey) return errorResponse(Response.Status.FORBIDDEN, "Trusted identity mismatch")
         if (requestedChunkSize !in (1L * 1024L * 1024L)..(32L * 1024L * 1024L)) return errorResponse(Response.Status.BAD_REQUEST, "Invalid chunk size")
@@ -282,7 +284,7 @@ internal class NativeTransferHandler(
             senderEphemeralPublicKey = senderEphemeralPublicKey,
             senderName = senderNameClaim
         ).toByteArray(Charsets.UTF_8)
-        if (!LobbyIdentity.verify(senderPublicKey, signedPayload, signature)) return errorResponse(Response.Status.FORBIDDEN, "Transfer request signature failed")
+        if (!LobbyIdentityCrypto.verify(senderPublicKey, signedPayload, signature)) return errorResponse(Response.Status.FORBIDDEN, "Transfer request signature failed")
         if (!usedTransferIds.add(transferId)) return errorResponse(Response.Status.CONFLICT, "Transfer request was already used")
 
         val files = mutableListOf<TransferFileInfo>()
@@ -737,7 +739,7 @@ internal class NativeTransferHandler(
             return errorResponse(Response.Status.FORBIDDEN, "Transfer cancellation identity is invalid")
         }
         val canonical = LobbyWire.cancellationCanonical(id, senderId, timestamp).toByteArray(Charsets.UTF_8)
-        if (!LobbyIdentity.verify(transfer.senderPublicKey, canonical, signature)) {
+        if (!LobbyIdentityCrypto.verify(transfer.senderPublicKey, canonical, signature)) {
             return errorResponse(Response.Status.FORBIDDEN, "Transfer cancellation signature failed")
         }
         synchronized(transfer) {
@@ -765,13 +767,15 @@ internal class NativeTransferHandler(
         }
     }
 
-    private fun verifySessionRequest(transfer: IncomingTransfer, session: IHTTPSession, path: String): Boolean {
-        val header = session.headers[LobbyWire.SESSION_HEADER.lowercase()]
-        val nonce = LobbyCrypto.verifySessionAuthHeader(transfer.sessionKey, header, session.method.name, path) ?: return false
-        val now = System.currentTimeMillis()
-        usedSessionNonces.entries.removeIf { now - it.value > 180_000L }
-        return usedSessionNonces.putIfAbsent("${transfer.info.id}:$nonce", now) == null
-    }
+    private fun verifySessionRequest(transfer: IncomingTransfer, session: IHTTPSession, path: String): Boolean =
+        LobbyRequestAuth.verifySessionRequest(
+            sessionKey = transfer.sessionKey,
+            header = session.headers[LobbyWire.SESSION_HEADER.lowercase()],
+            method = session.method.name,
+            path = path,
+            usedNonces = usedSessionNonces,
+            nonceKeyPrefix = "${transfer.info.id}:"
+        )
 
     private fun transferStatus(path: String): Response {
         val id = path.removePrefix("${LobbyApi.ROOT}/transfers/")
@@ -921,24 +925,6 @@ internal class NativeTransferHandler(
         }
     }
 
-    private fun verifyBenchmarkCaller(session: IHTTPSession, canonical: String): String? {
-        val parts = session.headers[LobbyWire.BENCHMARK_HEADER.lowercase()]?.split(':') ?: return null
-        if (parts.size != 4) return null
-        val senderId = parts[0]
-        val timestamp = parts[1].toLongOrNull() ?: return null
-        val nonce = parts[2]
-        if (!senderId.matches(Regex("[a-fA-F0-9]{32}")) ||
-            !nonce.matches(Regex("[A-Za-z0-9]{16,64}")) ||
-            kotlin.math.abs(System.currentTimeMillis() - timestamp) > 120_000L
-        ) return null
-        val trusted = LobbyIdentity.findTrustedPeer(context, senderId) ?: return null
-        if (!LobbyIdentity.verify(trusted.publicKey, canonical.toByteArray(Charsets.UTF_8), parts[3])) return null
-        val now = System.currentTimeMillis()
-        usedSessionNonces.entries.removeIf { now - it.value > 180_000L }
-        if (usedSessionNonces.putIfAbsent("bench:$senderId:$nonce", now) != null) return null
-        return senderId
-    }
-
     private fun benchmarkChunk(session: IHTTPSession, path: String): Response {
         val match = LobbyRoutes.BENCHMARK_CHUNK.matchEntire(path)
             ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark route")
@@ -955,14 +941,19 @@ internal class NativeTransferHandler(
         if (!LobbyWire.validBenchmarkChunkConfig(fileCount, chunksPerFile, fileIndex, chunkIndex)) {
             return errorResponse(Response.Status.BAD_REQUEST, "Benchmark configuration is out of range")
         }
-        val parts = session.headers[LobbyWire.BENCHMARK_HEADER.lowercase()]?.split(':') ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity is required")
-        if (parts.size != 4) return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark identity")
-        val timestamp = parts[1].toLongOrNull() ?: return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark timestamp")
-        val nonce = parts[2]
+        val header = when (val parsed = LobbyRequestAuth.parseBenchmarkHeader(session.headers[LobbyWire.BENCHMARK_HEADER.lowercase()])) {
+            LobbyRequestAuth.BenchmarkHeaderResult.Missing ->
+                return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity is required")
+            LobbyRequestAuth.BenchmarkHeaderResult.Invalid ->
+                return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark identity")
+            LobbyRequestAuth.BenchmarkHeaderResult.InvalidTimestamp ->
+                return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark timestamp")
+            is LobbyRequestAuth.BenchmarkHeaderResult.Valid -> parsed.header
+        }
         val canonical = LobbyWire.benchmarkCanonical(
-            deviceId = parts[0],
-            timestamp = timestamp,
-            nonce = nonce,
+            deviceId = header.deviceId,
+            timestamp = header.timestamp,
+            nonce = header.nonce,
             testId = id,
             fileCount = fileCount,
             chunksPerFile = chunksPerFile,
@@ -970,8 +961,12 @@ internal class NativeTransferHandler(
             chunkIndex = chunkIndex,
             payloadSize = payloadSize
         )
-        val senderId = verifyBenchmarkCaller(session, canonical)
-            ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity or signature is invalid")
+        val senderId = LobbyRequestAuth.verifyBenchmarkCaller(
+            header = header,
+            canonical = canonical,
+            trustedPublicKey = { id -> LobbyIdentity.findTrustedPeer(context, id)?.publicKey },
+            usedNonces = usedSessionNonces
+        ) ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity or signature is invalid")
 
         val now = System.currentTimeMillis()
         benchmarkSessions.entries.removeIf { entry ->
@@ -1043,18 +1038,27 @@ internal class NativeTransferHandler(
         val match = LobbyRoutes.BENCHMARK_CLEANUP.matchEntire(path)
             ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark cleanup route")
         val id = match.groupValues[1]
-        val parts = session.headers[LobbyWire.BENCHMARK_HEADER.lowercase()]?.split(':') ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity is required")
-        if (parts.size != 4) return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark identity")
-        val timestamp = parts[1].toLongOrNull() ?: return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark timestamp")
-        val nonce = parts[2]
+        val header = when (val parsed = LobbyRequestAuth.parseBenchmarkHeader(session.headers[LobbyWire.BENCHMARK_HEADER.lowercase()])) {
+            LobbyRequestAuth.BenchmarkHeaderResult.Missing ->
+                return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity is required")
+            LobbyRequestAuth.BenchmarkHeaderResult.Invalid ->
+                return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark identity")
+            LobbyRequestAuth.BenchmarkHeaderResult.InvalidTimestamp ->
+                return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark timestamp")
+            is LobbyRequestAuth.BenchmarkHeaderResult.Valid -> parsed.header
+        }
         val canonical = LobbyWire.benchmarkCleanupCanonical(
-            deviceId = parts[0],
-            timestamp = timestamp,
-            nonce = nonce,
+            deviceId = header.deviceId,
+            timestamp = header.timestamp,
+            nonce = header.nonce,
             testId = id
         )
-        val senderId = verifyBenchmarkCaller(session, canonical)
-            ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark cleanup authentication failed")
+        val senderId = LobbyRequestAuth.verifyBenchmarkCaller(
+            header = header,
+            canonical = canonical,
+            trustedPublicKey = { id -> LobbyIdentity.findTrustedPeer(context, id)?.publicKey },
+            usedNonces = usedSessionNonces
+        ) ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark cleanup authentication failed")
         val benchmark = benchmarkSessions[id]
         if (benchmark != null && benchmark.senderId != senderId) return errorResponse(Response.Status.FORBIDDEN, "Benchmark owner mismatch")
         benchmarkSessions.remove(id)?.directory?.deleteRecursively()

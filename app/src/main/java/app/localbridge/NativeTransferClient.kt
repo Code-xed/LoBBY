@@ -11,6 +11,7 @@ import app.localbridge.shared.LocalProfile
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyHttp
 import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyProtocolJson
@@ -100,8 +101,8 @@ internal class NativeTransferClient(context: Context) {
                 val remote = LobbyProtocolJson.parsePeerIdentity(start.getJSONObject("identity"), device.name)
                 val remoteId = remote.deviceId
                 val remoteKey = remote.publicKey
-                if (LobbyIdentity.deviceId(remoteKey) != remoteId) throw IOException("Remote identity fingerprint is invalid")
-                val expectedCode = LobbyIdentity.pairingCode(local.publicKey, remoteKey, nonce)
+                if (LobbyIdentityCrypto.deviceId(remoteKey) != remoteId) throw IOException("Remote identity fingerprint is invalid")
+                val expectedCode = LobbyIdentityCrypto.pairingCode(local.publicKey, remoteKey, nonce)
                 if (start.getString("code") != expectedCode) throw IOException("Pairing verification code mismatch")
                 val remoteName = remote.name
                 val resolved = device.copy(
@@ -162,7 +163,7 @@ internal class NativeTransferClient(context: Context) {
                 val remoteIdentity = requestJson(device.baseUrl + LobbyApi.IDENTITY, "GET")
                 val remoteId = remoteIdentity.getString("deviceId")
                 val remoteKey = remoteIdentity.getString("publicKey")
-                if (LobbyIdentity.deviceId(remoteKey) != remoteId || (device.deviceId != null && device.deviceId != remoteId)) {
+                if (LobbyIdentityCrypto.deviceId(remoteKey) != remoteId || (device.deviceId != null && device.deviceId != remoteId)) {
                     throw IOException("Discovered device identity changed. Pair it again.")
                 }
                 val trusted = LobbyIdentity.findTrustedPeer(context, remoteId)
@@ -674,7 +675,7 @@ internal class NativeTransferClient(context: Context) {
                 val remoteIdentity = requestJson(targetDevice.baseUrl + LobbyApi.IDENTITY, "GET")
                 val remoteId = remoteIdentity.optString("deviceId", targetDevice.deviceId ?: targetDevice.name)
                 val remotePublicKey = remoteIdentity.getString("publicKey")
-                if (LobbyIdentity.deviceId(remotePublicKey) != remoteId) throw IOException("Benchmark peer identity is invalid")
+                if (LobbyIdentityCrypto.deviceId(remotePublicKey) != remoteId) throw IOException("Benchmark peer identity is invalid")
                 val trusted = LobbyIdentity.findTrustedPeer(context, remoteId)
                     ?: throw IOException("Pair with this device before benchmarking")
                 if (trusted.publicKey != remotePublicKey) throw IOException("Trusted identity mismatch")

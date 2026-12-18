@@ -7,6 +7,8 @@ import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyBenchmarkProtocol
+import app.localbridge.shared.core.LobbyBenchmarkStore
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyPorts
@@ -90,18 +92,6 @@ class TransferServer(
         @Volatile var state: String = "pending"
     )
 
-    private class BenchmarkSession(
-        val id: String,
-        val senderId: String,
-        val fileCount: Int,
-        val chunksPerFile: Int,
-        val directory: File,
-        val files: ConcurrentHashMap<Int, File> = ConcurrentHashMap(),
-        val completed: ConcurrentHashMap<Int, MutableSet<Int>> = ConcurrentHashMap(),
-        val inFlight: ConcurrentHashMap<Int, MutableSet<Int>> = ConcurrentHashMap(),
-        val createdAt: Long = System.currentTimeMillis()
-    )
-
     private data class IncomingFile(
         val meta: TransferFileInfo,
         val temp: File,
@@ -144,7 +134,7 @@ class TransferServer(
     private val incomingTransfers = ConcurrentHashMap<String, Incoming>()
     private val usedTransferIds = ConcurrentHashMap.newKeySet<String>()
     private val usedSessionNonces = ConcurrentHashMap<String, Long>()
-    private val benchmarkSessions = ConcurrentHashMap<String, BenchmarkSession>()
+    private val benchmarkStore = LobbyBenchmarkStore(benchmarkRoot)
     @Volatile private var http: HttpServer? = null
     @Volatile private var https: HttpsServer? = null
     @Volatile var webdavTlsPort: Int? = null
@@ -220,8 +210,7 @@ class TransferServer(
         pendingPairs.clear()
         usedTransferIds.clear()
         usedSessionNonces.clear()
-        benchmarkSessions.values.forEach { runCatching { it.directory.deleteRecursively() } }
-        benchmarkSessions.clear()
+        benchmarkStore.clear()
     }
 
     fun pendingOffers(): List<IncomingTransferInfo> = incomingTransfers.values
@@ -898,112 +887,36 @@ class TransferServer(
     }
 
     private fun handleBenchmarkChunk(exchange: HttpExchange, path: String) {
-        val match = LobbyRoutes.BENCHMARK_CHUNK.matchEntire(path)
-            ?: return respondError(exchange, 400, "Invalid benchmark route")
-        val id = match.groupValues[1]
-        val fileCount = match.groupValues[2].toIntOrNull()
-            ?: return respondError(exchange, 400, "Invalid benchmark file count")
-        val chunksPerFile = match.groupValues[3].toIntOrNull()
-            ?: return respondError(exchange, 400, "Invalid benchmark chunk count")
-        val fileIndex = match.groupValues[4].toIntOrNull()
-            ?: return respondError(exchange, 400, "Invalid benchmark file index")
-        val chunkIndex = match.groupValues[5].toIntOrNull()
-            ?: return respondError(exchange, 400, "Invalid benchmark chunk index")
         val contentLength = exchange.requestHeaders.getFirst("Content-Length")?.toLongOrNull()
-            ?: return respondError(exchange, 411, "Benchmark content length is required")
-        if (!LobbyWire.validBenchmarkPayloadSize(contentLength)) {
-            return respondError(exchange, 400, "Benchmark payload size is out of range")
-        }
-        val payloadSize = contentLength.toInt()
-        if (!LobbyWire.validBenchmarkChunkConfig(fileCount, chunksPerFile, fileIndex, chunkIndex)) {
-            return respondError(exchange, 400, "Benchmark configuration is out of range")
-        }
-        val header = when (val parsed = LobbyRequestAuth.parseBenchmarkHeader(exchange.requestHeaders.getFirst(LobbyWire.BENCHMARK_HEADER))) {
-            LobbyRequestAuth.BenchmarkHeaderResult.Missing ->
-                return respondError(exchange, 403, "Benchmark identity is required")
-            LobbyRequestAuth.BenchmarkHeaderResult.Invalid ->
-                return respondError(exchange, 403, "Invalid benchmark identity")
-            LobbyRequestAuth.BenchmarkHeaderResult.InvalidTimestamp ->
-                return respondError(exchange, 403, "Invalid benchmark timestamp")
-            is LobbyRequestAuth.BenchmarkHeaderResult.Valid -> parsed.header
-        }
-        val canonical = LobbyWire.benchmarkCanonical(
-            deviceId = header.deviceId,
-            timestamp = header.timestamp,
-            nonce = header.nonce,
-            testId = id,
-            fileCount = fileCount,
-            chunksPerFile = chunksPerFile,
-            fileIndex = fileIndex,
-            chunkIndex = chunkIndex,
-            payloadSize = payloadSize
-        )
-        val senderId = LobbyRequestAuth.verifyBenchmarkCaller(
-            header = header,
-            canonical = canonical,
+        val auth = when (val result = LobbyBenchmarkProtocol.authorizeChunk(
+            path = path,
+            contentLength = contentLength,
+            benchmarkHeader = exchange.requestHeaders.getFirst(LobbyWire.BENCHMARK_HEADER),
             trustedPublicKey = { id -> identityStore.findPeer(id)?.publicKey },
             usedNonces = usedSessionNonces
-        ) ?: return respondError(exchange, 403, "Benchmark identity or signature is invalid")
-
-        val now = System.currentTimeMillis()
-        benchmarkSessions.entries.removeIf { entry ->
-            val expired = now - entry.value.createdAt > 15L * 60L * 1000L
-            if (expired) runCatching { entry.value.directory.deleteRecursively() }
-            expired
+        )) {
+            is LobbyBenchmarkProtocol.ChunkAuth.Authorized -> result
+            is LobbyBenchmarkProtocol.ChunkAuth.Rejected ->
+                return respondError(exchange, result.statusCode, result.message)
         }
-        val benchmark = try {
-            benchmarkSessions.computeIfAbsent(id) {
-                val directory = File(benchmarkRoot, "lobby-bench-$id")
-                if (directory.exists()) directory.deleteRecursively()
-                if (!directory.mkdirs()) throw IllegalStateException("Could not create benchmark staging folder")
-                BenchmarkSession(id, senderId, fileCount, chunksPerFile, directory)
-            }
-        } catch (error: Exception) {
-            return respondError(exchange, 500, error.message ?: "Could not prepare benchmark")
+        benchmarkStore.prepare(auth)?.let { prepareError ->
+            return respondError(exchange, prepareError.statusCode, prepareError.message)
         }
-        if (benchmark.senderId != senderId || benchmark.fileCount != fileCount || benchmark.chunksPerFile != chunksPerFile) {
-            return respondError(exchange, 409, "Benchmark session configuration changed")
-        }
-
         var payload: File? = null
-        val completed = benchmark.completed.computeIfAbsent(fileIndex) { ConcurrentHashMap.newKeySet() }
-        val inFlight = benchmark.inFlight.computeIfAbsent(fileIndex) { ConcurrentHashMap.newKeySet() }
         return try {
-            payload = File.createTempFile("benchmark-", ".part", benchmark.directory)
-            val received = copyLimited(exchange.requestBody, payload, payloadSize.toLong())
-            if (received != payloadSize.toLong()) {
+            val tempPayload = File.createTempFile("benchmark-", ".part", benchmarkRoot)
+            payload = tempPayload
+            val received = copyLimited(exchange.requestBody, tempPayload, auth.payloadSize.toLong())
+            if (received != auth.payloadSize.toLong()) {
                 return respondError(exchange, 400, "Benchmark payload size mismatch")
             }
-            if (chunkIndex in completed) {
-                return respondJson(exchange, JSONObject().put("ok", true).put("duplicate", true))
-            }
-            if (!inFlight.add(chunkIndex)) {
-                return respondError(exchange, 409, "Benchmark chunk is already in progress")
-            }
-            try {
-                val target = benchmark.files.computeIfAbsent(fileIndex) { index ->
-                    File(benchmark.directory, "file-$index.part").also { file ->
-                        RandomAccessFile(file, "rw").use { it.setLength(chunksPerFile.toLong() * payloadSize) }
-                    }
-                }
-                RandomAccessFile(target, "rw").use { output ->
-                    output.seek(chunkIndex.toLong() * payloadSize)
-                    FileInputStream(payload!!).use { input ->
-                        val buffer = ByteArray(256 * 1024)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
-                        }
-                    }
-                    output.fd.sync()
-                }
-                completed.add(chunkIndex)
-                respondJson(exchange, JSONObject().put("ok", true).put("receivedBytes", payloadSize))
-            } catch (error: Exception) {
-                respondError(exchange, 500, error.message ?: "Benchmark write failed")
-            } finally {
-                inFlight.remove(chunkIndex)
+            when (val stored = benchmarkStore.storeChunk(auth, tempPayload)) {
+                LobbyBenchmarkStore.ChunkResult.Duplicate ->
+                    respondJson(exchange, JSONObject().put("ok", true).put("duplicate", true))
+                is LobbyBenchmarkStore.ChunkResult.Stored ->
+                    respondJson(exchange, JSONObject().put("ok", true).put("receivedBytes", stored.receivedBytes))
+                is LobbyBenchmarkStore.ChunkResult.Rejected ->
+                    respondError(exchange, stored.statusCode, stored.message)
             }
         } catch (error: Exception) {
             respondError(exchange, 500, error.message ?: "Benchmark write failed")
@@ -1013,36 +926,22 @@ class TransferServer(
     }
 
     private fun handleBenchmarkCleanup(exchange: HttpExchange, path: String) {
-        val match = LobbyRoutes.BENCHMARK_CLEANUP.matchEntire(path)
-            ?: return respondError(exchange, 400, "Invalid benchmark cleanup route")
-        val id = match.groupValues[1]
-        val header = when (val parsed = LobbyRequestAuth.parseBenchmarkHeader(exchange.requestHeaders.getFirst(LobbyWire.BENCHMARK_HEADER))) {
-            LobbyRequestAuth.BenchmarkHeaderResult.Missing ->
-                return respondError(exchange, 403, "Benchmark identity is required")
-            LobbyRequestAuth.BenchmarkHeaderResult.Invalid ->
-                return respondError(exchange, 403, "Invalid benchmark identity")
-            LobbyRequestAuth.BenchmarkHeaderResult.InvalidTimestamp ->
-                return respondError(exchange, 403, "Invalid benchmark timestamp")
-            is LobbyRequestAuth.BenchmarkHeaderResult.Valid -> parsed.header
-        }
-        val canonical = LobbyWire.benchmarkCleanupCanonical(
-            deviceId = header.deviceId,
-            timestamp = header.timestamp,
-            nonce = header.nonce,
-            testId = id
-        )
-        val senderId = LobbyRequestAuth.verifyBenchmarkCaller(
-            header = header,
-            canonical = canonical,
+        val auth = when (val result = LobbyBenchmarkProtocol.authorizeCleanup(
+            path = path,
+            benchmarkHeader = exchange.requestHeaders.getFirst(LobbyWire.BENCHMARK_HEADER),
             trustedPublicKey = { id -> identityStore.findPeer(id)?.publicKey },
             usedNonces = usedSessionNonces
-        ) ?: return respondError(exchange, 403, "Benchmark cleanup authentication failed")
-        val benchmark = benchmarkSessions[id]
-        if (benchmark != null && benchmark.senderId != senderId) {
-            return respondError(exchange, 403, "Benchmark owner mismatch")
+        )) {
+            is LobbyBenchmarkProtocol.CleanupAuth.Authorized -> result
+            is LobbyBenchmarkProtocol.CleanupAuth.Rejected ->
+                return respondError(exchange, result.statusCode, result.message)
         }
-        benchmarkSessions.remove(id)?.let { runCatching { it.directory.deleteRecursively() } }
-        respondJson(exchange, JSONObject().put("ok", true))
+        when (val cleaned = benchmarkStore.cleanup(auth)) {
+            LobbyBenchmarkStore.CleanupResult.Cleared ->
+                respondJson(exchange, JSONObject().put("ok", true))
+            is LobbyBenchmarkStore.CleanupResult.Rejected ->
+                respondError(exchange, cleaned.statusCode, cleaned.message)
+        }
     }
 
     private fun copyLimited(input: InputStream, target: File, limit: Long): Long {

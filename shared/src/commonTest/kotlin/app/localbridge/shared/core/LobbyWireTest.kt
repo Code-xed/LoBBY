@@ -42,6 +42,37 @@ class LobbyWireTest {
     }
 
     @Test
+    fun serializesTransferRequestInAndroidFieldOrder() {
+        val files = listOf(TransferFileInfo("a/b.txt", 7, "text/plain"))
+
+        assertEquals(
+            "{\"transferId\":\"t\",\"timestamp\":9,\"senderId\":\"s\",\"senderPublicKey\":\"pk\"," +
+                "\"senderName\":\"LoBBY-x\",\"senderEphemeralPublicKey\":\"eph\",\"chunkSize\":8," +
+                "\"files\":[{\"name\":\"a\\/b.txt\",\"size\":7,\"mime\":\"text\\/plain\"}]," +
+                "\"signature\":\"sig\"}",
+            LobbyWire.transferRequestJson(
+                transferId = "t",
+                timestamp = 9,
+                senderId = "s",
+                senderPublicKey = "pk",
+                senderName = "LoBBY-x",
+                senderEphemeralPublicKey = "eph",
+                chunkSize = 8,
+                files = files,
+                signature = "sig"
+            )
+        )
+    }
+
+    @Test
+    fun countsChunksLikeBothPlatforms() {
+        assertEquals(0, LobbyWire.chunkCount(0, 10))
+        assertEquals(1, LobbyWire.chunkCount(1, 10))
+        assertEquals(1, LobbyWire.chunkCount(10, 10))
+        assertEquals(2, LobbyWire.chunkCount(11, 10))
+    }
+
+    @Test
     fun receiverCanonicalUsesWireFileArrayVerbatim() {
         val filesJson = "[{\"name\":\"a\\/b\",\"size\":0,\"mime\":\"text\\/plain\"}]"
 

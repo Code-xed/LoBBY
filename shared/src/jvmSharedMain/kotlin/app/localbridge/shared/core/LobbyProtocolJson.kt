@@ -4,7 +4,6 @@ import app.localbridge.shared.DeviceIdentity
 import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
-import app.localbridge.shared.TransferFileInfo
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -61,17 +60,6 @@ object LobbyProtocolJson {
         .put("avatarColorId", avatarColorId)
         .put("code", code)
         .put("createdAt", createdAt)
-
-    fun filesJsonArray(files: List<TransferFileInfo>): JSONArray = JSONArray().apply {
-        files.forEach { file ->
-            val item = JSONObject()
-                .put("name", file.name)
-                .put("size", file.size)
-                .put("mime", file.mimeType)
-            file.preview?.takeIf { it.isNotBlank() }?.let { item.put("preview", it) }
-            put(item)
-        }
-    }
 
     fun incomingTransferJson(info: IncomingTransferInfo): JSONObject {
         val files = JSONArray()

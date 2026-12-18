@@ -186,7 +186,6 @@ class TransferClient(
             }
             val initialFiles = prepared.map { SendFileUi(name = it.name, size = it.size) }
             progressFiles = initialFiles
-            val filesText = filesArrayJson(wireFiles)
             val senderName = deviceName.take(80)
             val chunkSize = tuning.chunkSizeMiB.toLong() * 1024L * 1024L
             val newTransferId = UUID.randomUUID().toString().replace("-", "")
@@ -204,20 +203,17 @@ class TransferClient(
                 senderEphemeralPublicKey = senderEphemeralPublicKey,
                 senderName = senderName
             )
-            val requestBody = buildString {
-                append('{')
-                append("\"transferId\":").append(androidJsonQuote(newTransferId)).append(',')
-                append("\"timestamp\":").append(timestamp).append(',')
-                append("\"senderId\":").append(androidJsonQuote(local.deviceId)).append(',')
-                append("\"senderPublicKey\":").append(androidJsonQuote(local.publicKey)).append(',')
-                append("\"senderName\":").append(androidJsonQuote(senderName)).append(',')
-                append("\"senderEphemeralPublicKey\":").append(androidJsonQuote(senderEphemeralPublicKey)).append(',')
-                append("\"chunkSize\":").append(chunkSize).append(',')
-                append("\"files\":").append(filesText).append(',')
-                append("\"signature\":")
-                    .append(androidJsonQuote(identityStore.sign(canonical.toByteArray(Charsets.UTF_8))))
-                    .append('}')
-            }
+            val requestBody = LobbyWire.transferRequestJson(
+                transferId = newTransferId,
+                timestamp = timestamp,
+                senderId = local.deviceId,
+                senderPublicKey = local.publicKey,
+                senderName = senderName,
+                senderEphemeralPublicKey = senderEphemeralPublicKey,
+                chunkSize = chunkSize,
+                files = wireFiles,
+                signature = identityStore.sign(canonical.toByteArray(Charsets.UTF_8))
+            )
             val created = requestJson(device.baseUrl + LobbyApi.TRANSFER_REQUEST, "POST", requestBody)
             onProgress(
                 SendUiState(

@@ -96,7 +96,7 @@ internal class NativeTransferClient(context: Context) {
                     nonce = nonce,
                     signature = LobbyIdentity.sign(context, payload.toByteArray(Charsets.UTF_8))
                 )
-                val start = requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body)
+                val start = requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body.toString())
                 val remote = start.getJSONObject("identity")
                 val remoteId = remote.getString("deviceId")
                 val remoteKey = remote.getString("publicKey")
@@ -184,7 +184,6 @@ internal class NativeTransferClient(context: Context) {
                         preview = if (index == previewIndex) previewData else null
                     )
                 }
-                val filesJson = LobbyProtocolJson.filesJsonArray(wireFiles)
                 val timestamp = System.currentTimeMillis()
                 val chunkSize = tuning.chunkSizeMiB * 1024L * 1024L
                 val senderEphemeral = LobbyCrypto.createEphemeralKeyPair()
@@ -200,16 +199,17 @@ internal class NativeTransferClient(context: Context) {
                     senderEphemeralPublicKey = senderEphemeralPublicKey,
                     senderName = senderName
                 )
-                val request = JSONObject()
-                    .put("transferId", transferId)
-                    .put("timestamp", timestamp)
-                    .put("senderId", localIdentity.deviceId)
-                    .put("senderPublicKey", localIdentity.publicKey)
-                    .put("senderName", senderName)
-                    .put("senderEphemeralPublicKey", senderEphemeralPublicKey)
-                    .put("chunkSize", chunkSize)
-                    .put("files", filesJson)
-                    .put("signature", LobbyIdentity.sign(context, canonical.toByteArray(Charsets.UTF_8)))
+                val request = LobbyWire.transferRequestJson(
+                    transferId = transferId,
+                    timestamp = timestamp,
+                    senderId = localIdentity.deviceId,
+                    senderPublicKey = localIdentity.publicKey,
+                    senderName = senderName,
+                    senderEphemeralPublicKey = senderEphemeralPublicKey,
+                    chunkSize = chunkSize,
+                    files = wireFiles,
+                    signature = LobbyIdentity.sign(context, canonical.toByteArray(Charsets.UTF_8))
+                )
                 val created = requestJson(device.baseUrl + LobbyApi.TRANSFER_REQUEST, "POST", request)
                 val accepted = awaitAcceptance(device, transferId, cancelled, created.optString("status", "pending"), remoteId, localIdentity.deviceId, remoteKey)
                 val receiverEphemeralPublicKey = accepted.getString("receiverEphemeralPublicKey")
@@ -422,7 +422,7 @@ internal class NativeTransferClient(context: Context) {
                     publishProgress(System.nanoTime(), true)
                 }
                 if (cancelled.get()) throw InterruptedException("Transfer cancelled")
-                requestJson(device.baseUrl + LobbyApi.transferComplete(transferId), "POST", JSONObject(), sessionKey, readTimeoutMs = 300_000)
+                requestJson(device.baseUrl + LobbyApi.transferComplete(transferId), "POST", "{}", sessionKey, readTimeoutMs = 300_000)
                 val now = System.currentTimeMillis()
                 prepared.forEach { file ->
                     TransferHistoryStore.add(
@@ -450,7 +450,7 @@ internal class NativeTransferClient(context: Context) {
                             val canonical = LobbyWire.cancellationCanonical(id, senderId, timestamp).toByteArray(Charsets.UTF_8)
                             val cancelBody = JSONObject().put("senderId", senderId).put("timestamp", timestamp)
                                 .put("signature", LobbyIdentity.sign(context, canonical))
-                            requestJson(device.baseUrl + LobbyApi.transferCancel(id), "POST", cancelBody)
+                            requestJson(device.baseUrl + LobbyApi.transferCancel(id), "POST", cancelBody.toString())
                         }
                     } catch (_: Exception) { }
                 }
@@ -628,10 +628,10 @@ internal class NativeTransferClient(context: Context) {
     private fun requestJson(
         url: String,
         method: String,
-        body: JSONObject? = null,
+        body: String? = null,
         sessionKey: SecretKeySpec? = null,
         readTimeoutMs: Int = 15_000
-    ): JSONObject = LobbyHttp.requestJson(url, method, body?.toString(), sessionKey, readTimeoutMs)
+    ): JSONObject = LobbyHttp.requestJson(url, method, body, sessionKey, readTimeoutMs)
 
     fun runBenchmark(
         device: app.localbridge.shared.DiscoveredDevice?,

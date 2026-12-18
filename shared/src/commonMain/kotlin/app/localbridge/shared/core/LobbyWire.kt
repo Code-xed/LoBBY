@@ -54,6 +54,33 @@ object LobbyWire {
         append(']')
     }
 
+    /**
+     * Serializes a transfer request using the exact Android field order so the
+     * embedded `files` array survives as the signed byte sequence on every target.
+     */
+    fun transferRequestJson(
+        transferId: String,
+        timestamp: Long,
+        senderId: String,
+        senderPublicKey: String,
+        senderName: String,
+        senderEphemeralPublicKey: String,
+        chunkSize: Long,
+        files: List<TransferFileInfo>,
+        signature: String
+    ): String = buildString {
+        append("{\"transferId\":").append(jsonQuote(transferId))
+        append(",\"timestamp\":").append(timestamp)
+        append(",\"senderId\":").append(jsonQuote(senderId))
+        append(",\"senderPublicKey\":").append(jsonQuote(senderPublicKey))
+        append(",\"senderName\":").append(jsonQuote(senderName))
+        append(",\"senderEphemeralPublicKey\":").append(jsonQuote(senderEphemeralPublicKey))
+        append(",\"chunkSize\":").append(chunkSize)
+        append(",\"files\":").append(filesArray(files))
+        append(",\"signature\":").append(jsonQuote(signature))
+        append('}')
+    }
+
     fun pairingPayload(deviceId: String, nonce: String, publicKey: String): String =
         "PAIR|$deviceId|$nonce|$publicKey"
 

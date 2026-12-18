@@ -1,7 +1,5 @@
 package app.localbridge.desktop.core
 
-import app.localbridge.shared.TransferFileInfo
-import app.localbridge.shared.core.LobbyWire
 import java.io.File
 import java.net.URLDecoder
 import java.nio.file.Files
@@ -38,14 +36,6 @@ data class PairCodeUi(
     val peerName: String,
     val code: String
 )
-
-/**
- * Serializes the transfer file list exactly as the Android sender does when signing.
- */
-internal fun filesArrayJson(files: List<TransferFileInfo>): String = LobbyWire.filesArray(files)
-
-/** Backwards-compatible alias; quoting now lives in :shared. */
-internal fun androidJsonQuote(value: String): String = LobbyWire.jsonQuote(value)
 
 internal fun queryParameter(rawQuery: String?, key: String): String? {
     if (rawQuery.isNullOrBlank()) return null

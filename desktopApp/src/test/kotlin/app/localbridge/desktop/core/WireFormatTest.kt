@@ -12,13 +12,13 @@ class WireFormatTest {
         // JVM org.json is not an oracle here: it only escapes '/' after '<',
         // while Android's JSONStringer always escapes '/'. Signatures depend on
         // the Android behavior, so these expectations are the source of truth.
-        assertEquals("\"plain.txt\"", androidJsonQuote("plain.txt"))
-        assertEquals("\"a\\/b\"", androidJsonQuote("a/b"))
-        assertEquals("\"a\\\\b\"", androidJsonQuote("a\\b"))
-        assertEquals("\"say \\\"hi\\\"\"", androidJsonQuote("say \"hi\""))
-        assertEquals("\"line\\nfeed\"", androidJsonQuote("line\nfeed"))
-        assertEquals("\"\\u0001\"", androidJsonQuote("\u0001"))
-        assertEquals("\"caf\u00e9\"", androidJsonQuote("caf\u00e9"))
+        assertEquals("\"plain.txt\"", LobbyWire.jsonQuote("plain.txt"))
+        assertEquals("\"a\\/b\"", LobbyWire.jsonQuote("a/b"))
+        assertEquals("\"a\\\\b\"", LobbyWire.jsonQuote("a\\b"))
+        assertEquals("\"say \\\"hi\\\"\"", LobbyWire.jsonQuote("say \"hi\""))
+        assertEquals("\"line\\nfeed\"", LobbyWire.jsonQuote("line\nfeed"))
+        assertEquals("\"\\u0001\"", LobbyWire.jsonQuote("\u0001"))
+        assertEquals("\"caf\u00e9\"", LobbyWire.jsonQuote("caf\u00e9"))
     }
 
     @Test
@@ -28,7 +28,7 @@ class WireFormatTest {
             TransferFileInfo("photo.jpg", 4_096L, "image/jpeg")
         )
 
-        val text = filesArrayJson(files)
+        val text = LobbyWire.filesArray(files)
 
         assertEquals(
             "[{\"name\":\"a\\/b\\\\c\\\"d\\n.txt\",\"size\":123,\"mime\":\"text\\/plain\"}," +

@@ -3,6 +3,9 @@ package app.localbridge.shared.core
 import app.localbridge.shared.TransferFileInfo
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LobbyWireTest {
     @Test
@@ -81,6 +84,56 @@ class LobbyWireTest {
     }
 
     @Test
+    fun computesChunkRangesAndEta() {
+        assertNull(LobbyWire.chunkRange(0, 10, 0))
+        assertNull(LobbyWire.chunkRange(10, 0, 0))
+        assertNull(LobbyWire.chunkRange(10, 10, -1))
+        assertNull(LobbyWire.chunkRange(10, 10, 1))
+        assertEquals(LobbyWire.ChunkRange(0, 10), LobbyWire.chunkRange(10, 10, 0))
+        assertEquals(LobbyWire.ChunkRange(10, 1), LobbyWire.chunkRange(11, 10, 1))
+        assertNull(LobbyWire.chunkRange(11, 10, 2))
+
+        assertEquals(8L, LobbyWire.transferEtaSeconds(1000, 200, 100.0))
+        assertEquals(0L, LobbyWire.transferEtaSeconds(1000, 1200, 100.0))
+        assertNull(LobbyWire.transferEtaSeconds(1000, 200, 0.0))
+    }
+
+    @Test
+    fun smoothsSpeedSamplesAtIntervalBoundaries() {
+        assertNull(
+            LobbyWire.nextSpeedSample(
+                previousSpeed = 0.0,
+                lastSpeedBytes = 0,
+                lastSpeedAtNanos = 1_000_000_000L,
+                completedBytes = 500,
+                nowNanos = 1_249_999_999L
+            )
+        )
+        val first = LobbyWire.nextSpeedSample(
+            previousSpeed = 0.0,
+            lastSpeedBytes = 0,
+            lastSpeedAtNanos = 1_000_000_000L,
+            completedBytes = 1000,
+            nowNanos = 2_000_000_000L
+        )
+        assertNotNull(first)
+        assertEquals(1000.0, first.bytesPerSecond)
+        assertEquals(1000L, first.lastSpeedBytes)
+        assertEquals(2_000_000_000L, first.lastSpeedAtNanos)
+
+        val smoothed = LobbyWire.nextSpeedSample(
+            previousSpeed = 100.0,
+            lastSpeedBytes = 500,
+            lastSpeedAtNanos = 0L,
+            completedBytes = 1500,
+            nowNanos = 1_000_000_000L
+        )
+        assertNotNull(smoothed)
+        assertEquals(100.0 * 0.65 + 1000.0 * 0.35, smoothed.bytesPerSecond)
+        assertEquals(1500L, smoothed.lastSpeedBytes)
+    }
+
+    @Test
     fun buildsBenchmarkCanonicalStringsAndValidatesConfig() {
         assertEquals(
             "BENCH|dev|123|nonce|test|2|3|1|2|4096",
@@ -110,6 +163,30 @@ class LobbyWireTest {
 }
 
 class LobbyApiTest {
+    @Test
+    fun matchesReceiverRoutesAndTransferIds() {
+        val chunk = LobbyRoutes.TRANSFER_CHUNK.matchEntire("/api/lobby/v1/transfers/t_1/files/12/chunks/3")
+        assertNotNull(chunk)
+        assertEquals("t_1", chunk.groupValues[1])
+        assertEquals("12", chunk.groupValues[2])
+        assertEquals("3", chunk.groupValues[3])
+        assertNull(LobbyRoutes.TRANSFER_CHUNK.matchEntire("/api/lobby/v1/transfers/t.1/files/12/chunks/3"))
+
+        val benchmark = LobbyRoutes.BENCHMARK_CHUNK.matchEntire(
+            "/api/lobby/v1/benchmark/0123456789abcdefABCDEF0123456789/2/3/4/5"
+        )
+        assertNotNull(benchmark)
+        assertEquals(listOf("0123456789abcdefABCDEF0123456789", "2", "3", "4", "5"), benchmark.groupValues.drop(1))
+        assertNull(LobbyRoutes.BENCHMARK_CHUNK.matchEntire("/api/lobby/v1/benchmark/xyz/2/3/4/5"))
+
+        assertTrue(LobbyRoutes.BENCHMARK_CLEANUP.matches("/api/lobby/v1/benchmark/0123456789abcdefABCDEF0123456789"))
+        assertTrue(LobbyRoutes.TRANSFER_ID.matches("0123456789abcdef"))
+        assertTrue(LobbyRoutes.TRANSFER_ID.matches("a".repeat(80)))
+        assertTrue(!LobbyRoutes.TRANSFER_ID.matches("short"))
+        assertTrue(!LobbyRoutes.TRANSFER_ID.matches("a".repeat(81)))
+        assertTrue(!LobbyRoutes.TRANSFER_ID.matches("has.dot.in.it"))
+    }
+
     @Test
     fun buildsCanonicalRoutes() {
         assertEquals("/api/lobby/v1/identity", LobbyApi.IDENTITY)

@@ -8,8 +8,10 @@ import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyProtocolJson
+import app.localbridge.shared.core.LobbyRoutes
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.screens.PairingRequestUi
 import com.sun.net.httpserver.HttpExchange
@@ -71,9 +73,6 @@ class TransferServer(
         }
     } else null
     private companion object {
-        val CHUNK_ROUTE = Regex("^${LobbyApi.ROOT}/transfers/([A-Za-z0-9_-]+)/files/(\\d+)/chunks/(\\d+)$")
-        val BENCHMARK_CHUNK_ROUTE = Regex("^${LobbyApi.ROOT}/benchmark/([A-Fa-f0-9]{32})/(\\d+)/(\\d+)/(\\d+)/(\\d+)$")
-        val BENCHMARK_CLEANUP_ROUTE = Regex("^${LobbyApi.ROOT}/benchmark/([A-Fa-f0-9]{32})$")
         const val API = LobbyApi.ROOT
     }
 
@@ -238,9 +237,11 @@ class TransferServer(
                 receivedBytes = it.completedBytes.get(),
                 fileReceivedBytes = it.fileStates.map { file -> file.receivedBytes(it.chunkSize) },
                 speedBytesPerSecond = it.speedBytesPerSecond,
-                etaSeconds = if (it.speedBytesPerSecond > 0.0) {
-                    ((it.totalBytes - it.completedBytes.get()).coerceAtLeast(0L) / it.speedBytesPerSecond).toLong()
-                } else null
+                etaSeconds = LobbyWire.transferEtaSeconds(
+                    it.totalBytes,
+                    it.completedBytes.get(),
+                    it.speedBytesPerSecond
+                )
             )
         }
 
@@ -329,7 +330,7 @@ class TransferServer(
                 method == "GET" && path == "$API/transfers/pending" ->
                     respondJson(exchange, JSONArray().apply { pendingOffers().forEach { put(LobbyProtocolJson.incomingTransferJson(it)) } })
 
-                method == "PUT" && CHUNK_ROUTE.matches(path) ->
+                method == "PUT" && LobbyRoutes.TRANSFER_CHUNK.matches(path) ->
                     handleChunk(exchange, path)
 
                 method == "POST" && path.startsWith("$API/transfers/") && path.endsWith("/complete") ->
@@ -369,15 +370,15 @@ class TransferServer(
         if (peerId.isBlank() || publicKey.isBlank() || nonce.length !in 16..128) {
             return respondError(exchange, 400, "Invalid device identity")
         }
-        if (IdentityStore.deviceId(publicKey) != peerId) {
+        if (LobbyIdentityCrypto.deviceId(publicKey) != peerId) {
             return respondError(exchange, 403, "Invalid device identity")
         }
         val signed = LobbyWire.pairingPayload(peerId, nonce, publicKey).toByteArray(Charsets.UTF_8)
-        if (!IdentityStore.verify(publicKey, signed, signature)) {
+        if (!LobbyIdentityCrypto.verify(publicKey, signed, signature)) {
             return respondError(exchange, 403, "Identity signature failed")
         }
         val own = identityStore.identity()
-        val code = IdentityStore.pairingCode(publicKey, own.publicKey, nonce)
+        val code = LobbyIdentityCrypto.pairingCode(publicKey, own.publicKey, nonce)
         val request = PendingPair(
             nonce = nonce,
             peerId = peerId,
@@ -478,7 +479,7 @@ class TransferServer(
         ) {
             return respondError(exchange, 400, "Invalid transfer request")
         }
-        if (IdentityStore.deviceId(senderPublicKey) != senderId) {
+        if (LobbyIdentityCrypto.deviceId(senderPublicKey) != senderId) {
             return respondError(exchange, 403, "Invalid sender identity")
         }
         val trusted = identityStore.findPeer(senderId)
@@ -498,7 +499,7 @@ class TransferServer(
             senderEphemeralPublicKey = senderEphemeralPublicKey,
             senderName = senderName
         )
-        if (!IdentityStore.verify(senderPublicKey, canonical.toByteArray(Charsets.UTF_8), signature)) {
+        if (!LobbyIdentityCrypto.verify(senderPublicKey, canonical.toByteArray(Charsets.UTF_8), signature)) {
             return respondError(exchange, 403, "Transfer request signature failed")
         }
         if (!usedTransferIds.add(transferId)) {
@@ -588,7 +589,7 @@ class TransferServer(
     }
 
     private fun handleChunk(exchange: HttpExchange, path: String) {
-        val match = CHUNK_ROUTE.matchEntire(path)
+        val match = LobbyRoutes.TRANSFER_CHUNK.matchEntire(path)
             ?: return respondError(exchange, 400, "Invalid chunk route")
         val id = match.groupValues[1]
         val fileIndex = match.groupValues[2].toInt()
@@ -600,11 +601,10 @@ class TransferServer(
         }
         val file = incoming.fileStates.getOrNull(fileIndex)
             ?: return respondError(exchange, 404, "File index not found")
-        val offset = chunkIndex.toLong() * incoming.chunkSize
-        if (file.meta.size == 0L || offset < 0L || offset >= file.meta.size) {
-            return respondError(exchange, 400, "Chunk index is out of range")
-        }
-        val expectedLength = minOf(incoming.chunkSize, file.meta.size - offset)
+        val range = LobbyWire.chunkRange(file.meta.size, incoming.chunkSize, chunkIndex)
+            ?: return respondError(exchange, 400, "Chunk index is out of range")
+        val offset = range.offset
+        val expectedLength = range.length
         val expectedEncryptedLength = LobbyCrypto.encryptedLength(expectedLength)
         val contentLength = exchange.requestHeaders.getFirst("Content-Length")?.toLongOrNull()
             ?: return respondError(exchange, 411, "Chunk content length is required")
@@ -626,10 +626,7 @@ class TransferServer(
                 drain(exchange.requestBody, contentLength)
                 return respondJson(
                     exchange,
-                    JSONObject()
-                        .put("status", "receiving")
-                        .put("receivedBytes", incoming.completedBytes.get())
-                        .put("totalBytes", incoming.totalBytes)
+                    LobbyProtocolJson.chunkProgressJson(incoming.completedBytes.get(), incoming.totalBytes)
                 )
             }
             LobbyCrypto.decryptStreamToFile(
@@ -650,10 +647,7 @@ class TransferServer(
             onIncomingChanged?.invoke()
             respondJson(
                 exchange,
-                JSONObject()
-                    .put("status", "receiving")
-                    .put("receivedBytes", incoming.completedBytes.get())
-                    .put("totalBytes", incoming.totalBytes)
+                LobbyProtocolJson.chunkProgressJson(incoming.completedBytes.get(), incoming.totalBytes)
             )
         } catch (error: Exception) {
             respondError(exchange, 400, error.message ?: "Could not authenticate chunk")
@@ -743,7 +737,7 @@ class TransferServer(
             return respondError(exchange, 403, "Transfer cancellation identity is invalid")
         }
         val canonical = LobbyWire.cancellationCanonical(id, senderId, timestamp).toByteArray(Charsets.UTF_8)
-        if (!IdentityStore.verify(incoming.senderPublicKey, canonical, signature)) {
+        if (!LobbyIdentityCrypto.verify(incoming.senderPublicKey, canonical, signature)) {
             return respondError(exchange, 403, "Transfer cancellation signature failed")
         }
         synchronized(incoming) {
@@ -779,7 +773,7 @@ class TransferServer(
     }
 
     private fun verifySession(incoming: Incoming, exchange: HttpExchange, path: String): Boolean {
-        val header = exchange.requestHeaders.getFirst("X-LoBBY-Session")
+        val header = exchange.requestHeaders.getFirst(LobbyWire.SESSION_HEADER)
         val nonce = LobbyCrypto.verifySessionAuthHeader(
             incoming.sessionKey,
             header,
@@ -793,17 +787,16 @@ class TransferServer(
 
     private fun updateSpeed(incoming: Incoming) {
         synchronized(incoming) {
-            val now = System.nanoTime()
-            val bytes = incoming.completedBytes.get()
-            val elapsed = now - incoming.lastSpeedAt
-            if (elapsed >= 250_000_000L) {
-                val delta = (bytes - incoming.lastSpeedBytes).coerceAtLeast(0L)
-                val sample = delta * 1_000_000_000.0 / elapsed.toDouble()
-                incoming.speedBytesPerSecond = if (incoming.speedBytesPerSecond <= 0.0) sample
-                else incoming.speedBytesPerSecond * 0.65 + sample * 0.35
-                incoming.lastSpeedBytes = bytes
-                incoming.lastSpeedAt = now
-            }
+            val sample = LobbyWire.nextSpeedSample(
+                previousSpeed = incoming.speedBytesPerSecond,
+                lastSpeedBytes = incoming.lastSpeedBytes,
+                lastSpeedAtNanos = incoming.lastSpeedAt,
+                completedBytes = incoming.completedBytes.get(),
+                nowNanos = System.nanoTime()
+            ) ?: return
+            incoming.speedBytesPerSecond = sample.bytesPerSecond
+            incoming.lastSpeedBytes = sample.lastSpeedBytes
+            incoming.lastSpeedAt = sample.lastSpeedAtNanos
         }
     }
 
@@ -940,7 +933,7 @@ class TransferServer(
             kotlin.math.abs(System.currentTimeMillis() - timestamp) > 120_000L
         ) return null
         val trusted = identityStore.findPeer(senderId) ?: return null
-        if (!IdentityStore.verify(trusted.publicKey, canonical.toByteArray(Charsets.UTF_8), parts[3])) return null
+        if (!LobbyIdentityCrypto.verify(trusted.publicKey, canonical.toByteArray(Charsets.UTF_8), parts[3])) return null
         val now = System.currentTimeMillis()
         usedSessionNonces.entries.removeIf { now - it.value > 180_000L }
         if (usedSessionNonces.putIfAbsent("bench:$senderId:$nonce", now) != null) return null
@@ -948,7 +941,7 @@ class TransferServer(
     }
 
     private fun handleBenchmarkChunk(exchange: HttpExchange, path: String) {
-        val match = BENCHMARK_CHUNK_ROUTE.matchEntire(path)
+        val match = LobbyRoutes.BENCHMARK_CHUNK.matchEntire(path)
             ?: return respondError(exchange, 400, "Invalid benchmark route")
         val id = match.groupValues[1]
         val fileCount = match.groupValues[2].toIntOrNull()
@@ -1057,7 +1050,7 @@ class TransferServer(
     }
 
     private fun handleBenchmarkCleanup(exchange: HttpExchange, path: String) {
-        val match = BENCHMARK_CLEANUP_ROUTE.matchEntire(path)
+        val match = LobbyRoutes.BENCHMARK_CLEANUP.matchEntire(path)
             ?: return respondError(exchange, 400, "Invalid benchmark cleanup route")
         val id = match.groupValues[1]
         val header = exchange.requestHeaders.getFirst(LobbyWire.BENCHMARK_HEADER)

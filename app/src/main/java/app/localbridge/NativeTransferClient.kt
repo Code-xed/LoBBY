@@ -241,8 +241,9 @@ internal class NativeTransferClient(context: Context) {
                     ArrayDeque<Chunk>().apply {
                         val count = LobbyWire.chunkCount(file.size, chunkSize)
                         repeat(count) { chunkIndex ->
-                            val offset = chunkIndex.toLong() * chunkSize
-                            add(Chunk(fileIndex, chunkIndex, offset, minOf(chunkSize, file.size - offset)))
+                            LobbyWire.chunkRange(file.size, chunkSize, chunkIndex)?.let { range ->
+                                add(Chunk(fileIndex, chunkIndex, range.offset, range.length))
+                            }
                         }
                     }
                 }
@@ -263,14 +264,13 @@ internal class NativeTransferClient(context: Context) {
                     val sampledBytes = samples.sumOf { it.first }
                     val sampledMs = samples.sumOf { it.second }.coerceAtLeast(1L)
                     val speed = sampledBytes * 1000.0 / sampledMs
-                    val remaining = (totalBytes - currentBytes).coerceAtLeast(0L)
                     val completedFiles = prepared.indices.count { fileBytes.get(it) >= prepared[it].size }
                     onProgress(TransferProgress(
                         status = "Sending",
                         transferredBytes = currentBytes,
                         totalBytes = totalBytes,
                         speedBytesPerSecond = speed,
-                        etaSeconds = if (speed > 0) (remaining / speed).toLong() else null,
+                        etaSeconds = LobbyWire.transferEtaSeconds(totalBytes, currentBytes, speed),
                         currentFile = activeFileName[0],
                         currentFileIndex = activeFileIndex.get().toInt(),
                         fileCount = prepared.size,
@@ -482,22 +482,13 @@ internal class NativeTransferClient(context: Context) {
             if (state == "failed" || state == "cancelled") throw IOException("Receiver could not prepare the transfer")
             if (state == "accepted" || state == "receiving") {
                 response = requestJson(device.baseUrl + LobbyApi.transfer(transferId), "GET")
-                val receiverId = response.optString("receiverDeviceId")
-                val ephemeralPublicKey = response.optString("receiverEphemeralPublicKey")
-                val signature = response.optString("receiverEphemeralSignature")
-                if (receiverId != expectedReceiverId || ephemeralPublicKey.isBlank() || signature.isBlank()) {
-                    throw IOException("Receiver session identity is incomplete")
-                }
-                val transcript = LobbyWire.sessionTranscript(
+                return LobbyProtocolJson.requireAcceptedReceiver(
+                    response = response,
                     transferId = transferId,
+                    expectedReceiverId = expectedReceiverId,
                     senderId = senderId,
-                    receiverId = receiverId,
-                    receiverEphemeralPublicKey = ephemeralPublicKey
-                ).toByteArray(Charsets.UTF_8)
-                if (!LobbyIdentity.verify(trustedReceiverKey, transcript, signature)) {
-                    throw IOException("Receiver session authentication failed")
-                }
-                return response
+                    trustedReceiverKey = trustedReceiverKey
+                )
             }
             Thread.sleep(1000)
             response = requestJson(device.baseUrl + LobbyApi.transfer(transferId), "GET")
@@ -570,7 +561,7 @@ internal class NativeTransferClient(context: Context) {
             ).openConnection() as HttpURLConnection).apply {
                 requestMethod = "PUT"
                 val requestPath = LobbyApi.transferChunk(transferId, chunk.fileIndex, chunk.chunkIndex)
-                setRequestProperty("X-LoBBY-Session", LobbyCrypto.createSessionAuthHeader(sessionKey, "PUT", requestPath))
+                setRequestProperty(LobbyWire.SESSION_HEADER, LobbyCrypto.createSessionAuthHeader(sessionKey, "PUT", requestPath))
                 doOutput = true
                 connectTimeout = 15_000
                 readTimeout = 120_000

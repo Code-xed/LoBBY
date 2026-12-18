@@ -12,6 +12,7 @@ import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyHttp
+import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONObject
@@ -86,10 +87,10 @@ class TransferClient(
         val remoteId = remote.deviceId
         val remoteKey = remote.publicKey
         val remoteName = remote.name
-        if (IdentityStore.deviceId(remoteKey) != remoteId) {
+        if (LobbyIdentityCrypto.deviceId(remoteKey) != remoteId) {
             throw IOException("Remote identity fingerprint is invalid")
         }
-        val expectedCode = IdentityStore.pairingCode(local.publicKey, remoteKey, nonce)
+        val expectedCode = LobbyIdentityCrypto.pairingCode(local.publicKey, remoteKey, nonce)
         if (started.optString("code") != expectedCode) {
             throw IOException("Pairing verification code mismatch")
         }
@@ -137,7 +138,7 @@ class TransferClient(
             val remoteIdentity = requestJson(device.baseUrl + LobbyApi.IDENTITY, "GET")
             val remoteId = remoteIdentity.getString("deviceId")
             val remoteKey = remoteIdentity.getString("publicKey")
-            if (IdentityStore.deviceId(remoteKey) != remoteId ||
+            if (LobbyIdentityCrypto.deviceId(remoteKey) != remoteId ||
                 (device.deviceId != null && device.deviceId != remoteId)
             ) {
                 throw IOException("Discovered device identity changed. Pair it again.")
@@ -266,7 +267,6 @@ class TransferClient(
                         )
                     }
                     progressFiles = progressList
-                    val remaining = (totalBytes - doneBytes).coerceAtLeast(0L)
                     onProgress(
                         SendUiState(
                             deviceName = device.name,
@@ -274,7 +274,7 @@ class TransferClient(
                             totalBytes = totalBytes,
                             transferredBytes = doneBytes,
                             speedBytesPerSecond = speed,
-                            etaSeconds = if (speed > 0.0 && !paused) (remaining / speed).toLong() else null,
+                            etaSeconds = LobbyWire.transferEtaSeconds(totalBytes, doneBytes, speed),
                             currentFile = progressList.firstOrNull { !it.done }?.name
                                 ?: progressList.lastOrNull()?.name.orEmpty(),
                             files = progressList,
@@ -317,8 +317,9 @@ class TransferClient(
                                         val chunkIndex = nextChunk.getAndIncrement()
                                         if (chunkIndex >= chunkCount) break
                                         awaitResume()
-                                        val offset = chunkIndex.toLong() * chunkSize
-                                        val length = minOf(chunkSize, meta.size - offset)
+                                        val range = LobbyWire.chunkRange(meta.size, chunkSize, chunkIndex) ?: break
+                                        val offset = range.offset
+                                        val length = range.length
                                         uploadChunk(
                                             device = device,
                                             transferId = newTransferId,
@@ -419,22 +420,13 @@ class TransferClient(
             }
             if (state == "accepted" || state == "receiving") {
                 val response = requestJson(device.baseUrl + LobbyApi.transfer(transferId), "GET")
-                val receiverId = response.optString("receiverDeviceId")
-                val ephemeralPublicKey = response.optString("receiverEphemeralPublicKey")
-                val signature = response.optString("receiverEphemeralSignature")
-                if (receiverId != expectedReceiverId || ephemeralPublicKey.isBlank() || signature.isBlank()) {
-                    throw IOException("Receiver session identity is incomplete")
-                }
-                val transcript = LobbyWire.sessionTranscript(
+                return LobbyProtocolJson.requireAcceptedReceiver(
+                    response = response,
                     transferId = transferId,
+                    expectedReceiverId = expectedReceiverId,
                     senderId = senderId,
-                    receiverId = receiverId,
-                    receiverEphemeralPublicKey = ephemeralPublicKey
+                    trustedReceiverKey = trustedReceiverKey
                 )
-                if (!IdentityStore.verify(trustedReceiverKey, transcript.toByteArray(Charsets.UTF_8), signature)) {
-                    throw IOException("Receiver session authentication failed")
-                }
-                return response
             }
             onProgress(
                 SendUiState(
@@ -517,7 +509,7 @@ class TransferClient(
                 val remoteIdentity = requestJson(targetDevice.baseUrl + LobbyApi.IDENTITY, "GET")
                 val remoteId = remoteIdentity.optString("deviceId", targetDevice.deviceId ?: targetDevice.name)
                 val remotePublicKey = remoteIdentity.getString("publicKey")
-                if (IdentityStore.deviceId(remotePublicKey) != remoteId) {
+                if (LobbyIdentityCrypto.deviceId(remotePublicKey) != remoteId) {
                     throw IOException("Benchmark peer identity is invalid")
                 }
                 if (!useLoopback && targetDevice.deviceId != null && targetDevice.deviceId != remoteId) {
@@ -825,7 +817,7 @@ class TransferClient(
                     setRequestProperty("Content-Type", "application/octet-stream")
                     setRequestProperty("Connection", "close")
                     setRequestProperty(
-                        "X-LoBBY-Session",
+                        LobbyWire.SESSION_HEADER,
                         LobbyCrypto.createSessionAuthHeader(sessionKey, "PUT", path)
                     )
                 }

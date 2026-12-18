@@ -6,6 +6,7 @@ import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 
 /** Peer identity fields read from pairing and discovery responses. */
 data class ParsedPeerIdentity(
@@ -95,6 +96,40 @@ object LobbyProtocolJson {
         .put("receiverDeviceId", receiverDeviceId)
         .put("receiverEphemeralPublicKey", receiverEphemeralPublicKey)
         .put("receiverEphemeralSignature", receiverEphemeralSignature)
+
+    fun chunkProgressJson(receivedBytes: Long, totalBytes: Long): JSONObject = JSONObject()
+        .put("status", "receiving")
+        .put("receivedBytes", receivedBytes)
+        .put("totalBytes", totalBytes)
+
+    /**
+     * Verifies the receiver's accepted-session response against the ephemeral
+     * transcript. Both sender clients use the exact same checks and errors.
+     */
+    fun requireAcceptedReceiver(
+        response: JSONObject,
+        transferId: String,
+        expectedReceiverId: String,
+        senderId: String,
+        trustedReceiverKey: String
+    ): JSONObject {
+        val receiverId = response.optString("receiverDeviceId")
+        val ephemeralPublicKey = response.optString("receiverEphemeralPublicKey")
+        val signature = response.optString("receiverEphemeralSignature")
+        if (receiverId != expectedReceiverId || ephemeralPublicKey.isBlank() || signature.isBlank()) {
+            throw IOException("Receiver session identity is incomplete")
+        }
+        val transcript = LobbyWire.sessionTranscript(
+            transferId = transferId,
+            senderId = senderId,
+            receiverId = receiverId,
+            receiverEphemeralPublicKey = ephemeralPublicKey
+        ).toByteArray(Charsets.UTF_8)
+        if (!LobbyIdentityCrypto.verify(trustedReceiverKey, transcript, signature)) {
+            throw IOException("Receiver session authentication failed")
+        }
+        return response
+    }
 
     fun incomingTransferJson(info: IncomingTransferInfo): JSONObject {
         val files = JSONArray()

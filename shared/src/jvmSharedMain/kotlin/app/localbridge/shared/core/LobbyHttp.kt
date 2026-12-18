@@ -31,7 +31,7 @@ object LobbyHttp {
             connection.readTimeout = readTimeoutMs
             if (sessionKey != null) {
                 connection.setRequestProperty(
-                    "X-LoBBY-Session",
+                    LobbyWire.SESSION_HEADER,
                     LobbyCrypto.createSessionAuthHeader(sessionKey, method, parsed.path)
                 )
             }

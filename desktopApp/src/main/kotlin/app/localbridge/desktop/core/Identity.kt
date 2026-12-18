@@ -67,14 +67,4 @@ class IdentityStore(root: File) {
         val updated = peers().map { if (it.deviceId == deviceId) it.copy(name = clean) else it }
         peersFile.writeText(LobbyTrustedPeersCodec.encode(updated), Charsets.UTF_8)
     }
-
-    companion object {
-        fun verify(publicKeyBase64: String, payload: ByteArray, signatureBase64: String): Boolean =
-            LobbyIdentityCrypto.verify(publicKeyBase64, payload, signatureBase64)
-
-        fun deviceId(publicKeyBase64: String): String = LobbyIdentityCrypto.deviceId(publicKeyBase64)
-
-        fun pairingCode(firstPublicKey: String, secondPublicKey: String, nonce: String): String =
-            LobbyIdentityCrypto.pairingCode(firstPublicKey, secondPublicKey, nonce)
-    }
 }

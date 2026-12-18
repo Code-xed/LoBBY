@@ -15,6 +15,7 @@ import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyProtocolJson
+import app.localbridge.shared.core.LobbyRoutes
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.screens.PairingRequestUi
@@ -453,9 +454,11 @@ internal class NativeTransferHandler(
                     receivedBytes = transfer.completedBytes.get(),
                     fileReceivedBytes = perFile,
                     speedBytesPerSecond = transfer.speedBytesPerSecond,
-                    etaSeconds = if (transfer.speedBytesPerSecond > 0.0) {
-                        ((transfer.info.totalBytes - transfer.completedBytes.get()).coerceAtLeast(0L) / transfer.speedBytesPerSecond).toLong()
-                    } else null
+                    etaSeconds = LobbyWire.transferEtaSeconds(
+                        transfer.info.totalBytes,
+                        transfer.completedBytes.get(),
+                        transfer.speedBytesPerSecond
+                    )
                 )
             }
         return (native + extraActiveTransfers()).sortedBy { it.createdAt }
@@ -488,7 +491,7 @@ internal class NativeTransferHandler(
     }
 
     private fun receiveChunk(session: IHTTPSession, path: String): Response {
-        val match = Regex("^/api/lobby/v1/transfers/([A-Za-z0-9_-]+)/files/(\\d+)/chunks/(\\d+)$").matchEntire(path)
+        val match = LobbyRoutes.TRANSFER_CHUNK.matchEntire(path)
             ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid chunk route")
         val id = match.groupValues[1]
         val fileIndex = match.groupValues[2].toInt()
@@ -498,11 +501,10 @@ internal class NativeTransferHandler(
             return errorResponse(Response.Status.FORBIDDEN, "Transfer session authentication failed")
         }
         val file = transfer.files.getOrNull(fileIndex) ?: return errorResponse(Response.Status.NOT_FOUND, "File index not found")
-        val offset = chunkIndex.toLong() * transfer.chunkSize
-        if (file.size == 0L || offset < 0L || offset >= file.size) {
-            return errorResponse(Response.Status.BAD_REQUEST, "Chunk index is out of range")
-        }
-        val expectedLength = minOf(transfer.chunkSize, file.size - offset)
+        val range = LobbyWire.chunkRange(file.size, transfer.chunkSize, chunkIndex)
+            ?: return errorResponse(Response.Status.BAD_REQUEST, "Chunk index is out of range")
+        val offset = range.offset
+        val expectedLength = range.length
         val expectedEncryptedLength = LobbyCrypto.encryptedLength(expectedLength)
         val contentLength = session.headers["content-length"]?.toLongOrNull()
             ?: return errorResponse(Response.Status.LENGTH_REQUIRED, "Chunk content length is required")
@@ -528,7 +530,9 @@ internal class NativeTransferHandler(
                     if (read < 0) break
                     remaining -= read
                 }
-                return jsonResponse(JSONObject().put("status", "receiving").put("receivedBytes", transfer.completedBytes.get()).put("totalBytes", transfer.info.totalBytes))
+                return jsonResponse(
+                    LobbyProtocolJson.chunkProgressJson(transfer.completedBytes.get(), transfer.info.totalBytes)
+                )
             }
 
             LobbyCrypto.decryptStreamToFile(
@@ -544,7 +548,9 @@ internal class NativeTransferHandler(
                 persistIncomingTransfer(transfer)
             }
             onTransferChanged?.invoke()
-            return jsonResponse(JSONObject().put("status", "receiving").put("receivedBytes", transfer.completedBytes.get()).put("totalBytes", transfer.info.totalBytes))
+            return jsonResponse(
+                LobbyProtocolJson.chunkProgressJson(transfer.completedBytes.get(), transfer.info.totalBytes)
+            )
         } catch (error: Exception) {
             return errorResponse(Response.Status.BAD_REQUEST, error.message ?: "Could not authenticate chunk")
         } finally {
@@ -554,20 +560,16 @@ internal class NativeTransferHandler(
 
     private fun updateReceiveSpeed(transfer: IncomingTransfer) {
         synchronized(transfer) {
-            val now = System.nanoTime()
-            val bytes = transfer.completedBytes.get()
-            val elapsed = now - transfer.lastSpeedAtNanos
-            if (elapsed >= 250_000_000L) {
-                val delta = (bytes - transfer.lastSpeedBytes).coerceAtLeast(0L)
-                val sample = delta * 1_000_000_000.0 / elapsed.toDouble()
-                transfer.speedBytesPerSecond = if (transfer.speedBytesPerSecond <= 0.0) {
-                    sample
-                } else {
-                    transfer.speedBytesPerSecond * 0.65 + sample * 0.35
-                }
-                transfer.lastSpeedBytes = bytes
-                transfer.lastSpeedAtNanos = now
-            }
+            val sample = LobbyWire.nextSpeedSample(
+                previousSpeed = transfer.speedBytesPerSecond,
+                lastSpeedBytes = transfer.lastSpeedBytes,
+                lastSpeedAtNanos = transfer.lastSpeedAtNanos,
+                completedBytes = transfer.completedBytes.get(),
+                nowNanos = System.nanoTime()
+            ) ?: return
+            transfer.speedBytesPerSecond = sample.bytesPerSecond
+            transfer.lastSpeedBytes = sample.lastSpeedBytes
+            transfer.lastSpeedAtNanos = sample.lastSpeedAtNanos
         }
     }
 
@@ -764,7 +766,7 @@ internal class NativeTransferHandler(
     }
 
     private fun verifySessionRequest(transfer: IncomingTransfer, session: IHTTPSession, path: String): Boolean {
-        val header = session.headers["x-lobby-session"]
+        val header = session.headers[LobbyWire.SESSION_HEADER.lowercase()]
         val nonce = LobbyCrypto.verifySessionAuthHeader(transfer.sessionKey, header, session.method.name, path) ?: return false
         val now = System.currentTimeMillis()
         usedSessionNonces.entries.removeIf { now - it.value > 180_000L }
@@ -841,7 +843,7 @@ internal class NativeTransferHandler(
                 if (!manifestFile.isFile) return@forEach
                 val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
                 val id = manifest.getString("id")
-                if (!id.matches(Regex("[A-Za-z0-9_-]{16,80}"))) return@forEach
+                if (!LobbyRoutes.TRANSFER_ID.matches(id)) return@forEach
                 val state = manifest.optString("state", "pending")
                 if (state !in setOf("pending", "accepted", "receiving")) {
                     folder.deleteRecursively()
@@ -938,7 +940,7 @@ internal class NativeTransferHandler(
     }
 
     private fun benchmarkChunk(session: IHTTPSession, path: String): Response {
-        val match = Regex("^/api/lobby/v1/benchmark/([A-Fa-f0-9]{32})/(\\d+)/(\\d+)/(\\d+)/(\\d+)$").matchEntire(path)
+        val match = LobbyRoutes.BENCHMARK_CHUNK.matchEntire(path)
             ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark route")
         val id = match.groupValues[1]
         val fileCount = match.groupValues[2].toIntOrNull() ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark file count")
@@ -1038,7 +1040,7 @@ internal class NativeTransferHandler(
     }
 
     private fun cleanupBenchmark(session: IHTTPSession, path: String): Response {
-        val match = Regex("^/api/lobby/v1/benchmark/([A-Fa-f0-9]{32})$").matchEntire(path)
+        val match = LobbyRoutes.BENCHMARK_CLEANUP.matchEntire(path)
             ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark cleanup route")
         val id = match.groupValues[1]
         val parts = session.headers[LobbyWire.BENCHMARK_HEADER.lowercase()]?.split(':') ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity is required")

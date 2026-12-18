@@ -13,6 +13,7 @@ import app.localbridge.TransferHistoryEntry
 import app.localbridge.TransferHistoryStore
 import app.localbridge.WebdavInterfaces
 import app.localbridge.shared.core.LobbyWebdav
+import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.formatFileSize
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
@@ -391,14 +392,18 @@ internal class WebdavRequestHandler(
         var lastTick = System.nanoTime()
         fun publish(force: Boolean = false) {
             val now = System.nanoTime()
-            val elapsed = now - lastTick
-            if (!force && elapsed < 200_000_000L) return
-            if (elapsed >= 200_000_000L) {
-                val delta = (received - lastSpeedBytes).coerceAtLeast(0L)
-                val sample = delta * 1_000_000_000.0 / elapsed.toDouble()
-                speed = if (speed <= 0.0) sample else speed * 0.65 + sample * 0.35
-                lastSpeedBytes = received
-                lastTick = now
+            if (!force && now - lastTick < 200_000_000L) return
+            LobbyWire.nextSpeedSample(
+                previousSpeed = speed,
+                lastSpeedBytes = lastSpeedBytes,
+                lastSpeedAtNanos = lastTick,
+                completedBytes = received,
+                nowNanos = now,
+                minIntervalNanos = 200_000_000L
+            )?.let { sample ->
+                speed = sample.bytesPerSecond
+                lastSpeedBytes = sample.lastSpeedBytes
+                lastTick = sample.lastSpeedAtNanos
             }
             val safeTotal = if (totalBytes > 0L) totalBytes else received
             val eta = if (speed > 0.0 && safeTotal > received) ((safeTotal - received) / speed).toLong() else null

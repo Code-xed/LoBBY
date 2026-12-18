@@ -10,6 +10,16 @@ import app.localbridge.shared.TransferFileInfo
  * for quoting; keep this object dependency-free so it runs on every target.
  */
 object LobbyWire {
+    const val SESSION_HEADER = "X-LoBBY-Session"
+
+    data class ChunkRange(val offset: Long, val length: Long)
+
+    data class SpeedSample(
+        val bytesPerSecond: Double,
+        val lastSpeedBytes: Long,
+        val lastSpeedAtNanos: Long
+    )
+
     /**
      * Quotes a string exactly like Android's `org.json.JSONStringer`, including
      * the `\/` escape. Transfer request signatures cover the serialized file
@@ -190,4 +200,34 @@ object LobbyWire {
     /** Number of encrypted chunks for one file; empty files need no chunks. */
     fun chunkCount(size: Long, chunkSize: Long): Int =
         if (size <= 0L) 0 else (((size - 1L) / chunkSize) + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+    /** Byte range of one chunk, or null when the index is out of range. */
+    fun chunkRange(fileSize: Long, chunkSize: Long, chunkIndex: Int): ChunkRange? {
+        if (fileSize <= 0L || chunkSize <= 0L || chunkIndex < 0) return null
+        val offset = chunkIndex.toLong() * chunkSize
+        if (offset < 0L || offset >= fileSize) return null
+        return ChunkRange(offset, minOf(chunkSize, fileSize - offset))
+    }
+
+    fun transferEtaSeconds(totalBytes: Long, receivedBytes: Long, bytesPerSecond: Double): Long? =
+        if (bytesPerSecond > 0.0) {
+            ((totalBytes - receivedBytes).coerceAtLeast(0L) / bytesPerSecond).toLong()
+        } else null
+
+    /** Exponentially smoothed transfer speed used by both native receivers. */
+    fun nextSpeedSample(
+        previousSpeed: Double,
+        lastSpeedBytes: Long,
+        lastSpeedAtNanos: Long,
+        completedBytes: Long,
+        nowNanos: Long,
+        minIntervalNanos: Long = 250_000_000L
+    ): SpeedSample? {
+        val elapsed = nowNanos - lastSpeedAtNanos
+        if (elapsed < minIntervalNanos) return null
+        val delta = (completedBytes - lastSpeedBytes).coerceAtLeast(0L)
+        val sample = delta * 1_000_000_000.0 / elapsed.toDouble()
+        val speed = if (previousSpeed <= 0.0) sample else previousSpeed * 0.65 + sample * 0.35
+        return SpeedSample(speed, completedBytes, nowNanos)
+    }
 }

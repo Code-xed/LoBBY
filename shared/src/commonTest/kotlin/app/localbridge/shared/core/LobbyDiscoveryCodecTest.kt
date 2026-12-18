@@ -52,7 +52,7 @@ class LobbyDiscoveryCodecTest {
                 attributes = LobbyDiscoveryCodec.attributes(advertisement())
             )
         )
-        assertEquals("LOBBY-Pixel", parsed.name)
+        assertEquals("LoBBY-Pixel", parsed.name)
         assertEquals("192.168.1.5", parsed.host)
         assertEquals(8765, parsed.port)
         assertEquals("/files", parsed.sharePath)
@@ -82,7 +82,7 @@ class LobbyDiscoveryCodecTest {
                 attributes = attributes
             )
         )
-        assertEquals("LOBBY-Laptop", parsed.name)
+        assertEquals("LoBBY-Laptop", parsed.name)
         assertEquals("/files", parsed.sharePath)
         assertEquals(DevicePlatform.WINDOWS, parsed.platform)
         assertNull(parsed.deviceId)

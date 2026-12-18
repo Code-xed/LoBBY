@@ -3,17 +3,12 @@ package app.localbridge
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
+import app.localbridge.shared.core.LobbyIdentityCrypto
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
-import java.security.MessageDigest
-import java.security.Signature
 import java.security.spec.ECGenParameterSpec
-import java.security.spec.X509EncodedKeySpec
-import java.util.Locale
 
 /** Persistent per-installation EC identity and explicitly paired peer store. */
 object LobbyIdentity {
@@ -45,44 +40,24 @@ object LobbyIdentity {
             generator.generateKeyPair()
         }
         val publicBytes = keyStore.getCertificate(KEY_ALIAS).publicKey.encoded
-        val publicKey = Base64.encodeToString(publicBytes, Base64.NO_WRAP)
-        return Identity(fingerprint(publicBytes), publicKey)
+        val publicKey = LobbyIdentityCrypto.encode(publicBytes)
+        return Identity(LobbyIdentityCrypto.fingerprint(publicBytes), publicKey)
     }
 
     fun sign(context: Context, payload: ByteArray): String {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val privateKey = keyStore.getKey(KEY_ALIAS, null) as? java.security.PrivateKey
             ?: throw IllegalStateException("LoBBY device identity is unavailable")
-        val signer = Signature.getInstance("SHA256withECDSA")
-        signer.initSign(privateKey)
-        signer.update(payload)
-        return Base64.encodeToString(signer.sign(), Base64.NO_WRAP)
+        return LobbyIdentityCrypto.sign(privateKey, payload)
     }
 
-    fun verify(publicKeyBase64: String, payload: ByteArray, signatureBase64: String): Boolean = try {
-        val encoded = Base64.decode(publicKeyBase64, Base64.DEFAULT)
-        val key = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(encoded))
-        val verifier = Signature.getInstance("SHA256withECDSA")
-        verifier.initVerify(key)
-        verifier.update(payload)
-        verifier.verify(Base64.decode(signatureBase64, Base64.DEFAULT))
-    } catch (_: Exception) {
-        false
-    }
+    fun verify(publicKeyBase64: String, payload: ByteArray, signatureBase64: String): Boolean =
+        LobbyIdentityCrypto.verify(publicKeyBase64, payload, signatureBase64)
 
-    fun deviceId(publicKeyBase64: String): String = fingerprint(Base64.decode(publicKeyBase64, Base64.DEFAULT))
+    fun deviceId(publicKeyBase64: String): String = LobbyIdentityCrypto.deviceId(publicKeyBase64)
 
-    private fun fingerprint(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
-        .digest(bytes).take(16).joinToString("") { "%02x".format(it) }
-
-    fun pairingCode(firstPublicKey: String, secondPublicKey: String, nonce: String): String {
-        val keys = listOf(firstPublicKey, secondPublicKey).sorted()
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("${keys[0]}|${keys[1]}|$nonce".toByteArray(Charsets.UTF_8))
-        val value = ((digest[0].toInt() and 0xff) shl 16) or
-            ((digest[1].toInt() and 0xff) shl 8) or (digest[2].toInt() and 0xff)
-        return String.format(Locale.ROOT, "%06d", value % 1_000_000)
-    }
+    fun pairingCode(firstPublicKey: String, secondPublicKey: String, nonce: String): String =
+        LobbyIdentityCrypto.pairingCode(firstPublicKey, secondPublicKey, nonce)
 
     fun trustedPeers(context: Context): List<TrustedPeer> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PEERS_KEY, "[]") ?: "[]"

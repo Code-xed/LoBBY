@@ -2,19 +2,13 @@ package app.localbridge.desktop.core
 
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
+import app.localbridge.shared.core.LobbyIdentityCrypto
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyFactory
-import java.security.KeyPairGenerator
-import java.security.MessageDigest
 import java.security.PrivateKey
-import java.security.Signature
-import java.security.spec.ECGenParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
-import java.security.spec.X509EncodedKeySpec
-import java.util.Base64
-import java.util.Locale
 
 /** Public half of a LoBBY installation identity. */
 data class LocalIdentity(
@@ -53,27 +47,20 @@ class IdentityStore(root: File) {
     init {
         synchronized(lock) {
             if (!privateKeyFile.isFile || !publicKeyFile.isFile) {
-                val generated = KeyPairGenerator.getInstance("EC").apply {
-                    initialize(ECGenParameterSpec("secp256r1"))
-                }.generateKeyPair()
-                privateKeyFile.writeText(encode(generated.private.encoded))
-                publicKeyFile.writeText(encode(generated.public.encoded))
+                val generated = LobbyIdentityCrypto.generateKeyPair()
+                privateKeyFile.writeText(LobbyIdentityCrypto.encode(generated.private.encoded))
+                publicKeyFile.writeText(LobbyIdentityCrypto.encode(generated.public.encoded))
             }
-            val publicBytes = decode(publicKeyFile.readText())
+            val publicBytes = LobbyIdentityCrypto.decode(publicKeyFile.readText())
             privateKey = KeyFactory.getInstance("EC")
-                .generatePrivate(PKCS8EncodedKeySpec(decode(privateKeyFile.readText())))
-            identity = LocalIdentity(fingerprint(publicBytes), encode(publicBytes))
+                .generatePrivate(PKCS8EncodedKeySpec(LobbyIdentityCrypto.decode(privateKeyFile.readText())))
+            identity = LocalIdentity(LobbyIdentityCrypto.fingerprint(publicBytes), LobbyIdentityCrypto.encode(publicBytes))
         }
     }
 
     fun identity(): LocalIdentity = identity
 
-    fun sign(payload: ByteArray): String {
-        val signer = Signature.getInstance("SHA256withECDSA")
-        signer.initSign(privateKey)
-        signer.update(payload)
-        return encode(signer.sign())
-    }
+    fun sign(payload: ByteArray): String = LobbyIdentityCrypto.sign(privateKey, payload)
 
     fun peers(): List<TrustedPeer> = synchronized(lock) {
         if (!peersFile.isFile) return emptyList()
@@ -148,42 +135,12 @@ class IdentityStore(root: File) {
     }
 
     companion object {
-        fun verify(publicKeyBase64: String, payload: ByteArray, signatureBase64: String): Boolean = try {
-            val key = KeyFactory.getInstance("EC")
-                .generatePublic(X509EncodedKeySpec(decode(publicKeyBase64)))
-            val verifier = Signature.getInstance("SHA256withECDSA")
-            verifier.initVerify(key)
-            verifier.update(payload)
-            verifier.verify(decode(signatureBase64))
-        } catch (_: Exception) {
-            false
-        }
+        fun verify(publicKeyBase64: String, payload: ByteArray, signatureBase64: String): Boolean =
+            LobbyIdentityCrypto.verify(publicKeyBase64, payload, signatureBase64)
 
-        fun deviceId(publicKeyBase64: String): String = try {
-            fingerprint(decode(publicKeyBase64))
-        } catch (_: Exception) {
-            ""
-        }
+        fun deviceId(publicKeyBase64: String): String = LobbyIdentityCrypto.deviceId(publicKeyBase64)
 
-        fun pairingCode(firstPublicKey: String, secondPublicKey: String, nonce: String): String {
-            val keys = listOf(firstPublicKey, secondPublicKey).sorted()
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest("${keys[0]}|${keys[1]}|$nonce".toByteArray(Charsets.UTF_8))
-            val value = ((digest[0].toInt() and 0xff) shl 16) or
-                ((digest[1].toInt() and 0xff) shl 8) or
-                (digest[2].toInt() and 0xff)
-            return String.format(Locale.ROOT, "%06d", value % 1_000_000)
-        }
-
-        private fun fingerprint(bytes: ByteArray): String {
-            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-            return digest.copyOf(16).joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
-        }
-
-        private fun encode(bytes: ByteArray): String =
-            Base64.getEncoder().encodeToString(bytes)
-
-        private fun decode(value: String): ByteArray =
-            Base64.getMimeDecoder().decode(value.trim())
+        fun pairingCode(firstPublicKey: String, secondPublicKey: String, nonce: String): String =
+            LobbyIdentityCrypto.pairingCode(firstPublicKey, secondPublicKey, nonce)
     }
 }

@@ -18,10 +18,11 @@ class BenchmarkFlowTest {
 
         val mixed = LobbyBenchmarkFlow.payload(byteArrayOf(7, 8, 9), requestedSizeBytes = 100)
         assertEquals(64 * 1024, mixed.sizeBytes)
-        assertEquals(7, mixed.fixedBytes!![0])
-        assertEquals(8, mixed.fixedBytes[1])
-        assertEquals(9, mixed.fixedBytes[2])
-        assertEquals(7, mixed.fixedBytes[3])
+        val fixed = mixed.fixedBytes!!
+        assertEquals(7, fixed[0])
+        assertEquals(8, fixed[1])
+        assertEquals(9, fixed[2])
+        assertEquals(7, fixed[3])
 
         val requested = LobbyBenchmarkFlow.payload(null, requestedSizeBytes = 128 * 1024)
         assertEquals(128 * 1024, requested.sizeBytes)

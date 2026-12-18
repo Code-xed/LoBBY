@@ -72,9 +72,7 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.desktop.DesktopController
 import app.localbridge.desktop.DesktopSection
 import app.localbridge.desktop.core.DesktopPlatform
-import app.localbridge.desktop.core.IncomingOfferUi
 import app.localbridge.desktop.core.PairCodeUi
-import app.localbridge.desktop.core.PairingRequestUi
 import app.localbridge.desktop.core.SendUiState
 import app.localbridge.desktop.core.decodeTransferPreview
 import app.localbridge.desktop.core.formatBytes
@@ -93,6 +91,8 @@ import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.ThemeMode
+import app.localbridge.shared.screens.IncomingTransferUi
+import app.localbridge.shared.screens.PairingRequestUi
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.AndroidLogo
@@ -731,7 +731,7 @@ private fun TrustedPeerRow(peer: TrustedPeerInfo) {
 }
 
 @Composable
-private fun IncomingOfferCard(controller: DesktopController, offer: IncomingOfferUi) {
+private fun IncomingOfferCard(controller: DesktopController, offer: IncomingTransferUi) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = CardShape,
@@ -875,7 +875,7 @@ private fun PairingRequestCard(controller: DesktopController, request: PairingRe
     ) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             DeviceAvatarV2(
-                name = request.peerName,
+                name = request.name,
                 trusted = false,
                 size = 42.dp,
                 avatarId = request.avatarId,
@@ -884,7 +884,7 @@ private fun PairingRequestCard(controller: DesktopController, request: PairingRe
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "${request.peerName.removePrefix("LoBBY-")} wants to pair",
+                    text = "${request.name.removePrefix("LoBBY-")} wants to pair",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onTertiaryContainer
@@ -2233,7 +2233,7 @@ private fun IncomingPairDialog(controller: DesktopController) {
         text = {
             Column {
                 Text(
-                    text = "${request.peerName.removePrefix("LoBBY-")} wants to pair with this device.",
+                    text = "${request.name.removePrefix("LoBBY-")} wants to pair with this device.",
                     fontSize = 13.sp
                 )
                 Spacer(Modifier.height(10.dp))

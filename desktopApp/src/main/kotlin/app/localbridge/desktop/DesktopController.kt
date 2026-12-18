@@ -11,9 +11,7 @@ import app.localbridge.desktop.core.DesktopSettings
 import app.localbridge.desktop.core.DesktopWebdavHandler
 import app.localbridge.desktop.core.HistoryStore
 import app.localbridge.desktop.core.IdentityStore
-import app.localbridge.desktop.core.IncomingOfferUi
 import app.localbridge.desktop.core.PairCodeUi
-import app.localbridge.desktop.core.PairingRequestUi
 import app.localbridge.desktop.core.SendFileUi
 import app.localbridge.desktop.core.SendUiState
 import app.localbridge.desktop.core.SettingsStore
@@ -28,6 +26,8 @@ import app.localbridge.shared.PairBenchmark
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyPorts
+import app.localbridge.shared.screens.IncomingTransferUi
+import app.localbridge.shared.screens.PairingRequestUi
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -70,7 +70,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
         private set
     var webdavTlsError by mutableStateOf<String?>(null)
         private set
-    var incomingOffers by mutableStateOf<List<IncomingOfferUi>>(emptyList())
+    var incomingOffers by mutableStateOf<List<IncomingTransferUi>>(emptyList())
         private set
     var pairingRequests by mutableStateOf<List<PairingRequestUi>>(emptyList())
         private set
@@ -333,7 +333,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
                 if (notifiedPairs.add(request.nonce)) {
                     DesktopNotifier.notify(
                         "Pairing request",
-                        "${request.peerName.removePrefix("LoBBY-")} wants to pair · code ${request.code}"
+                        "${request.name.removePrefix("LoBBY-")} wants to pair · code ${request.code}"
                     )
                 }
             }

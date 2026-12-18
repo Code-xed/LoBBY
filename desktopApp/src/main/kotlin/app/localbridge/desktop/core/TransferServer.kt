@@ -9,6 +9,8 @@ import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyWire
+import app.localbridge.shared.screens.IncomingTransferUi
+import app.localbridge.shared.screens.PairingRequestUi
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import com.sun.net.httpserver.HttpsConfigurator
@@ -220,16 +222,20 @@ class TransferServer(
         benchmarkSessions.clear()
     }
 
-    fun pendingOffers(): List<IncomingOfferUi> = incomingTransfers.values
+    fun pendingOffers(): List<IncomingTransferUi> = incomingTransfers.values
         .filter { it.state in setOf("pending", "accepted", "receiving") }
         .sortedBy { it.createdAt }
         .map {
-            IncomingOfferUi(
+            IncomingTransferUi(
                 id = it.id,
                 senderName = it.senderName,
                 files = it.files,
                 totalBytes = it.totalBytes,
                 receivedBytes = it.completedBytes.get(),
+                speedBytesPerSecond = it.speedBytesPerSecond,
+                etaSeconds = if (it.speedBytesPerSecond > 0.0) {
+                    ((it.totalBytes - it.completedBytes.get()).coerceAtLeast(0L) / it.speedBytesPerSecond).toLong()
+                } else null,
                 status = it.state,
                 fileReceivedBytes = it.fileStates.map { file -> file.receivedBytes(it.chunkSize) }
             )
@@ -247,9 +253,9 @@ class TransferServer(
             .map {
                 PairingRequestUi(
                     nonce = it.nonce,
-                    peerId = it.peerId,
-                    peerName = it.peerName,
+                    name = it.peerName,
                     code = it.code,
+                    peerId = it.peerId,
                     avatarId = it.avatarId,
                     avatarColorId = it.avatarColorId
                 )
@@ -285,7 +291,7 @@ class TransferServer(
             identityStore.trust(
                 TrustedPeerInfo(
                     deviceId = request.peerId,
-                    name = request.peerName,
+                    name = request.name,
                     publicKey = request.publicKey,
                     addedAt = System.currentTimeMillis(),
                     avatarId = request.avatarId,
@@ -394,7 +400,14 @@ class TransferServer(
             )
         } else {
             onPairRequest?.invoke(
-                PairingRequestUi(nonce, peerId, peerName, code, peerAvatarId, peerAvatarColorId)
+                PairingRequestUi(
+                    nonce = nonce,
+                    name = peerName,
+                    code = code,
+                    peerId = peerId,
+                    avatarId = peerAvatarId,
+                    avatarColorId = peerAvatarColorId
+                )
             )
         }
         respondJson(
@@ -1066,7 +1079,7 @@ class TransferServer(
         return received
     }
 
-    private fun IncomingOfferUi.toJson(): JSONObject = JSONObject()
+    private fun IncomingTransferUi.toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("senderName", senderName)
         .put("totalBytes", totalBytes)

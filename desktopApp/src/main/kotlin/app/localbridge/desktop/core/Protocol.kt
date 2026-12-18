@@ -11,28 +11,6 @@ import java.net.URLDecoder
 import java.nio.file.Files
 import java.util.Locale
 
-data class PairingRequestUi(
-    val nonce: String,
-    val peerId: String,
-    val peerName: String,
-    val code: String,
-    val avatarId: String = ProfileAvatarPreset.SIGIL.id,
-    val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
-)
-
-data class IncomingOfferUi(
-    val id: String,
-    val senderName: String,
-    val files: List<TransferFileInfo>,
-    val totalBytes: Long,
-    val receivedBytes: Long,
-    val status: String,
-    val fileReceivedBytes: List<Long> = emptyList()
-) {
-    val progress: Float
-        get() = if (totalBytes <= 0L) 0f else (receivedBytes.toFloat() / totalBytes).coerceIn(0f, 1f)
-}
-
 /** Progress for one file in an active outgoing transfer. */
 data class SendFileUi(
     val name: String,

@@ -37,6 +37,8 @@ import app.localbridge.LobbyPreferencesStore
 import app.localbridge.LoopbackSelfTest
 import app.localbridge.TransferPerformance
 import app.localbridge.WifiCapabilityProbe
+import app.localbridge.shared.ProfileAvatarColorPreset
+import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.StorageSpaceInfo
 import app.localbridge.shared.TransferProfile
@@ -160,7 +162,10 @@ internal fun MainScreenRoutes(
                             PairingRequestUi(
                                 nonce = it.optString("nonce"),
                                 name = it.optString("name", "LoBBY device"),
-                                code = it.optString("code")
+                                code = it.optString("code"),
+                                peerId = it.optString("deviceId"),
+                                avatarId = ProfileAvatarPreset.fromId(it.optString("avatarId", "")).id,
+                                avatarColorId = ProfileAvatarColorPreset.fromId(it.optString("avatarColorId", "")).id
                             )
                         },
                         incomingTransfers = transfer.incomingTransfers.map {

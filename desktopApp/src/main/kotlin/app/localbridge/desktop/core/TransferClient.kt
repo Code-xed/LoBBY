@@ -16,6 +16,7 @@ import app.localbridge.shared.core.LobbyHttp
 import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyPairingFlow
 import app.localbridge.shared.core.LobbyTransferFlow
+import app.localbridge.shared.core.LobbyTransferProtocol
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -174,30 +175,18 @@ class TransferClient(
             val newTransferId = UUID.randomUUID().toString().replace("-", "")
             transferId = newTransferId
             val timestamp = System.currentTimeMillis()
-            val senderEphemeral = LobbyCrypto.createEphemeralKeyPair()
-            val senderEphemeralPublicKey = LobbyCrypto.encodePublicKey(senderEphemeral)
-            val canonical = LobbyWire.transferCanonical(
-                transferId = newTransferId,
-                timestamp = timestamp,
-                senderId = local.deviceId,
-                senderPublicKey = local.publicKey,
-                files = wireFiles,
-                chunkSize = chunkSize,
-                senderEphemeralPublicKey = senderEphemeralPublicKey,
-                senderName = senderName
-            )
-            val requestBody = LobbyWire.transferRequestJson(
+            val outgoing = LobbyTransferProtocol.createRequest(
                 transferId = newTransferId,
                 timestamp = timestamp,
                 senderId = local.deviceId,
                 senderPublicKey = local.publicKey,
                 senderName = senderName,
-                senderEphemeralPublicKey = senderEphemeralPublicKey,
                 chunkSize = chunkSize,
                 files = wireFiles,
-                signature = identityStore.sign(canonical.toByteArray(Charsets.UTF_8))
+                sign = identityStore::sign
             )
-            val created = requestJson(device.baseUrl + LobbyApi.TRANSFER_REQUEST, "POST", requestBody)
+            val senderEphemeral = outgoing.ephemeralKey
+            val created = requestJson(device.baseUrl + LobbyApi.TRANSFER_REQUEST, "POST", outgoing.requestJson)
             onProgress(
                 SendUiState(
                     deviceName = device.name,
@@ -773,11 +762,11 @@ class TransferClient(
 
     private fun cancelRemote(device: DiscoveredDevice, transferId: String, local: DeviceIdentity) {
         val timestamp = System.currentTimeMillis()
-        val canonical = LobbyWire.cancellationCanonical(transferId, local.deviceId, timestamp)
-        val body = LobbyWire.cancellationRequestJson(
+        val body = LobbyTransferProtocol.cancellationRequestJson(
+            transferId = transferId,
             senderId = local.deviceId,
             timestamp = timestamp,
-            signature = identityStore.sign(canonical.toByteArray(Charsets.UTF_8))
+            sign = identityStore::sign
         )
         requestJson(device.baseUrl + LobbyApi.transferCancel(transferId), "POST", body)
     }

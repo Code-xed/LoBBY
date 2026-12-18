@@ -13,6 +13,7 @@ import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyRequestAuth
 import app.localbridge.shared.core.LobbyRoutes
+import app.localbridge.shared.core.LobbyTransferProtocol
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.screens.PairingRequestUi
 import com.sun.net.httpserver.HttpExchange
@@ -472,57 +473,32 @@ class TransferServer(
         // HashMap. Re-serializing `files` here would reorder keys and break the signature,
         // so verify against the exact JSON array text from the request body.
         val rawFilesJson = extractTopLevelArray(rawBody, "files")
-        if (transferId.length !in 16..80 ||
-            kotlin.math.abs(System.currentTimeMillis() - timestamp) > 300_000L ||
-            filesJson == null ||
-            rawFilesJson == null ||
-            filesJson.length() !in 1..64
-        ) {
-            return respondError(exchange, 400, "Invalid transfer request")
-        }
-        if (LobbyIdentityCrypto.deviceId(senderPublicKey) != senderId) {
-            return respondError(exchange, 403, "Invalid sender identity")
-        }
         val trusted = identityStore.findPeer(senderId)
-        if (trusted != null && trusted.publicKey != senderPublicKey) {
-            return respondError(exchange, 403, "Trusted identity mismatch")
-        }
-        if (chunkSize !in (1L * 1024L * 1024L)..(32L * 1024L * 1024L)) {
-            return respondError(exchange, 400, "Invalid chunk size")
-        }
-        val canonical = LobbyWire.transferCanonicalWithFilesJson(
+        val request = when (val check = LobbyTransferProtocol.verifyRequest(
             transferId = transferId,
             timestamp = timestamp,
             senderId = senderId,
             senderPublicKey = senderPublicKey,
-            filesJson = rawFilesJson,
             chunkSize = chunkSize,
             senderEphemeralPublicKey = senderEphemeralPublicKey,
-            senderName = senderName
-        )
-        if (!LobbyIdentityCrypto.verify(senderPublicKey, canonical.toByteArray(Charsets.UTF_8), signature)) {
-            return respondError(exchange, 403, "Transfer request signature failed")
-        }
-        if (!usedTransferIds.add(transferId)) {
-            return respondError(exchange, 409, "Transfer request was already used")
-        }
-
-        val files = mutableListOf<TransferFileInfo>()
-        var total = 0L
-        for (index in 0 until filesJson.length()) {
-            val item = filesJson.getJSONObject(index)
-            val size = item.getLong("size")
-            if (size < 0L || size > Long.MAX_VALUE - total) {
-                return respondError(exchange, 400, "File size is invalid or total size overflows")
-            }
-            total += size
-            files += TransferFileInfo(
-                name = sanitizeFileName(item.getString("name")),
-                size = size,
-                mimeType = item.optString("mime", "application/octet-stream"),
-                preview = item.optString("preview", "").takeIf { it.isNotBlank() }
+            senderName = senderName,
+            signature = signature,
+            filesJson = filesJson,
+            rawFilesJson = rawFilesJson,
+            trustedPeer = trusted,
+            usedTransferIds = usedTransferIds,
+            sanitizeName = ::sanitizeFileName,
+            normalizePreview = { it.takeIf(String::isNotBlank) }
+        )) {
+            is LobbyTransferProtocol.RequestCheck.Valid -> check
+            is LobbyTransferProtocol.RequestCheck.Rejected -> return respondError(
+                exchange,
+                check.statusCode,
+                check.message
             )
         }
+        val files = request.files
+        val total = request.totalBytes
 
         val own = identityStore.identity()
         val receiverEphemeral = LobbyCrypto.createEphemeralKeyPair()
@@ -734,12 +710,16 @@ class TransferServer(
         val senderId = body.optString("senderId")
         val timestamp = body.optLong("timestamp", 0L)
         val signature = body.optString("signature")
-        if (senderId != incoming.senderId || kotlin.math.abs(System.currentTimeMillis() - timestamp) > 120_000L) {
-            return respondError(exchange, 403, "Transfer cancellation identity is invalid")
-        }
-        val canonical = LobbyWire.cancellationCanonical(id, senderId, timestamp).toByteArray(Charsets.UTF_8)
-        if (!LobbyIdentityCrypto.verify(incoming.senderPublicKey, canonical, signature)) {
-            return respondError(exchange, 403, "Transfer cancellation signature failed")
+        val cancelCheck = LobbyTransferProtocol.verifyCancellation(
+            transferId = id,
+            senderId = senderId,
+            timestamp = timestamp,
+            signature = signature,
+            expectedSenderId = incoming.senderId,
+            senderPublicKey = incoming.senderPublicKey
+        )
+        if (cancelCheck is LobbyTransferProtocol.CancellationCheck.Rejected) {
+            return respondError(exchange, cancelCheck.statusCode, cancelCheck.message)
         }
         synchronized(incoming) {
             if (incoming.state == "completed") {

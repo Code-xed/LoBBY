@@ -18,6 +18,7 @@ import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyRequestAuth
 import app.localbridge.shared.core.LobbyRoutes
+import app.localbridge.shared.core.LobbyTransferProtocol
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.screens.PairingRequestUi
@@ -263,49 +264,35 @@ internal class NativeTransferHandler(
         val senderNameClaim = body.optString("senderName", "LoBBY-${senderId.take(8)}").take(80)
         val signature = body.getString("signature")
         val filesJson = body.getJSONArray("files")
-        if (transferId.length !in 16..80 ||
-            timestamp < System.currentTimeMillis() - 300_000L ||
-            timestamp > System.currentTimeMillis() + 300_000L ||
-            filesJson.length() !in 1..64
-        ) {
-            return errorResponse(Response.Status.BAD_REQUEST, "Invalid transfer request")
-        }
-        if (LobbyIdentityCrypto.deviceId(senderPublicKey) != senderId) return errorResponse(Response.Status.FORBIDDEN, "Invalid sender identity")
         val trusted = LobbyIdentity.findTrustedPeer(context, senderId)
-        if (trusted != null && trusted.publicKey != senderPublicKey) return errorResponse(Response.Status.FORBIDDEN, "Trusted identity mismatch")
-        if (requestedChunkSize !in (1L * 1024L * 1024L)..(32L * 1024L * 1024L)) return errorResponse(Response.Status.BAD_REQUEST, "Invalid chunk size")
-        val signedPayload = LobbyWire.transferCanonicalWithFilesJson(
+        val request = when (val check = LobbyTransferProtocol.verifyRequest(
             transferId = transferId,
             timestamp = timestamp,
             senderId = senderId,
             senderPublicKey = senderPublicKey,
-            filesJson = filesJson.toString(),
             chunkSize = requestedChunkSize,
             senderEphemeralPublicKey = senderEphemeralPublicKey,
-            senderName = senderNameClaim
-        ).toByteArray(Charsets.UTF_8)
-        if (!LobbyIdentityCrypto.verify(senderPublicKey, signedPayload, signature)) return errorResponse(Response.Status.FORBIDDEN, "Transfer request signature failed")
-        if (!usedTransferIds.add(transferId)) return errorResponse(Response.Status.CONFLICT, "Transfer request was already used")
-
-        val files = mutableListOf<TransferFileInfo>()
-        var total = 0L
-        for (index in 0 until filesJson.length()) {
-            val item = filesJson.getJSONObject(index)
-            val name = app.localbridge.shared.sanitizeIncomingFileName(item.getString("name"))
-            val size = item.getLong("size")
-            if (size < 0L || size > Long.MAX_VALUE - total) {
-                return errorResponse(Response.Status.BAD_REQUEST, "File size is invalid or total size overflows")
-            }
-            total += size
-            val preview = item.optString("preview", "")
-                .takeIf { it.length in 32..400_000 }
-            files += TransferFileInfo(
-                name = name,
-                size = size,
-                mimeType = item.optString("mime", "application/octet-stream"),
-                preview = preview
+            senderName = senderNameClaim,
+            signature = signature,
+            filesJson = filesJson,
+            rawFilesJson = filesJson.toString(),
+            trustedPeer = trusted,
+            usedTransferIds = usedTransferIds,
+            sanitizeName = { app.localbridge.shared.sanitizeIncomingFileName(it) },
+            normalizePreview = { it.takeIf { value -> value.length in 32..400_000 } }
+        )) {
+            is LobbyTransferProtocol.RequestCheck.Valid -> check
+            is LobbyTransferProtocol.RequestCheck.Rejected -> return errorResponse(
+                when (check.statusCode) {
+                    403 -> Response.Status.FORBIDDEN
+                    409 -> Response.Status.CONFLICT
+                    else -> Response.Status.BAD_REQUEST
+                },
+                check.message
             )
         }
+        val files = request.files
+        val total = request.totalBytes
         val nowForCleanup = System.currentTimeMillis()
         incomingTransfers.entries.removeIf {
             nowForCleanup - it.value.info.createdAt > 24L * 60L * 60L * 1000L &&
@@ -735,12 +722,16 @@ internal class NativeTransferHandler(
         val senderId = body.optString("senderId")
         val timestamp = body.optLong("timestamp", 0L)
         val signature = body.optString("signature")
-        if (senderId != transfer.info.senderId || kotlin.math.abs(System.currentTimeMillis() - timestamp) > 120_000L) {
-            return errorResponse(Response.Status.FORBIDDEN, "Transfer cancellation identity is invalid")
-        }
-        val canonical = LobbyWire.cancellationCanonical(id, senderId, timestamp).toByteArray(Charsets.UTF_8)
-        if (!LobbyIdentityCrypto.verify(transfer.senderPublicKey, canonical, signature)) {
-            return errorResponse(Response.Status.FORBIDDEN, "Transfer cancellation signature failed")
+        val cancelCheck = LobbyTransferProtocol.verifyCancellation(
+            transferId = id,
+            senderId = senderId,
+            timestamp = timestamp,
+            signature = signature,
+            expectedSenderId = transfer.info.senderId,
+            senderPublicKey = transfer.senderPublicKey
+        )
+        if (cancelCheck is LobbyTransferProtocol.CancellationCheck.Rejected) {
+            return errorResponse(Response.Status.FORBIDDEN, cancelCheck.message)
         }
         synchronized(transfer) {
             if (transfer.state == "completed") return jsonResponse(JSONObject().put("status", "completed"))

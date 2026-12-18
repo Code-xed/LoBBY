@@ -37,8 +37,6 @@ import app.localbridge.LobbyPreferencesStore
 import app.localbridge.LoopbackSelfTest
 import app.localbridge.TransferPerformance
 import app.localbridge.WifiCapabilityProbe
-import app.localbridge.shared.ProfileAvatarColorPreset
-import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.StorageSpaceInfo
 import app.localbridge.shared.TransferProfile
@@ -49,7 +47,6 @@ import app.localbridge.shared.nav.LobbyNavigator
 import app.localbridge.shared.nav.LobbyRoute
 import app.localbridge.shared.screens.FileSelectorNode
 import app.localbridge.shared.screens.HomeScreen
-import app.localbridge.shared.screens.PairingRequestUi
 import app.localbridge.shared.screens.QueuedSendFileUi
 import app.localbridge.shared.screens.SendScreen
 import app.localbridge.shared.screens.SettingsScreen
@@ -157,16 +154,7 @@ internal fun MainScreenRoutes(
                         running = discoveryStorage.running,
                         status = discoveryStorage.status,
                         url = discoveryStorage.url,
-                        pairingRequests = transfer.pairingRequests.map {
-                            PairingRequestUi(
-                                nonce = it.optString("nonce"),
-                                name = it.optString("name", "LoBBY device"),
-                                code = it.optString("code"),
-                                peerId = it.optString("deviceId"),
-                                avatarId = ProfileAvatarPreset.fromId(it.optString("avatarId", "")).id,
-                                avatarColorId = ProfileAvatarColorPreset.fromId(it.optString("avatarColorId", "")).id
-                            )
-                        },
+                        pairingRequests = transfer.pairingRequests,
                         incomingTransfers = transfer.incomingTransfers,
                         nearbyDevices = discoveryStorage.nearbyDevices,
                         isTrustedDevice = { device ->

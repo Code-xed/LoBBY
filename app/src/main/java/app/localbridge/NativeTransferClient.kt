@@ -97,22 +97,18 @@ internal class NativeTransferClient(context: Context) {
                     signature = LobbyIdentity.sign(context, payload.toByteArray(Charsets.UTF_8))
                 )
                 val start = requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body.toString())
-                val remote = start.getJSONObject("identity")
-                val remoteId = remote.getString("deviceId")
-                val remoteKey = remote.getString("publicKey")
+                val remote = LobbyProtocolJson.parsePeerIdentity(start.getJSONObject("identity"), device.name)
+                val remoteId = remote.deviceId
+                val remoteKey = remote.publicKey
                 if (LobbyIdentity.deviceId(remoteKey) != remoteId) throw IOException("Remote identity fingerprint is invalid")
                 val expectedCode = LobbyIdentity.pairingCode(local.publicKey, remoteKey, nonce)
                 if (start.getString("code") != expectedCode) throw IOException("Pairing verification code mismatch")
-                val remoteName = remote.optString("name", device.name).ifBlank { device.name }
+                val remoteName = remote.name
                 val resolved = device.copy(
                     deviceId = remoteId,
                     name = remoteName,
-                    avatarId = app.localbridge.shared.ProfileAvatarPreset.fromId(
-                        remote.optString("avatarId", "")
-                    ).id,
-                    avatarColorId = app.localbridge.shared.ProfileAvatarColorPreset.fromId(
-                        remote.optString("avatarColorId", "")
-                    ).id
+                    avatarId = remote.avatarId,
+                    avatarColorId = remote.avatarColorId
                 )
                 onPeerProfile(resolved)
                 onCode(expectedCode, remoteName, remoteId)

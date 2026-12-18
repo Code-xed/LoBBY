@@ -7,6 +7,15 @@ import app.localbridge.shared.ProfileAvatarPreset
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Peer identity fields read from pairing and discovery responses. */
+data class ParsedPeerIdentity(
+    val deviceId: String,
+    val publicKey: String,
+    val name: String,
+    val avatarId: String,
+    val avatarColorId: String
+)
+
 /**
  * Shared `org.json` shapes used by both the Android and desktop transports.
  *
@@ -27,6 +36,15 @@ object LobbyProtocolJson {
         .put("avatarId", ProfileAvatarPreset.fromId(avatarId).id)
         .put("avatarColorId", ProfileAvatarColorPreset.fromId(avatarColorId).id)
         .apply { protocol?.let { put("protocol", it) } }
+
+    fun parsePeerIdentity(json: JSONObject, fallbackName: String): ParsedPeerIdentity =
+        ParsedPeerIdentity(
+            deviceId = json.getString("deviceId"),
+            publicKey = json.getString("publicKey"),
+            name = json.optString("name", fallbackName).ifBlank { fallbackName },
+            avatarId = ProfileAvatarPreset.fromId(json.optString("avatarId", "")).id,
+            avatarColorId = ProfileAvatarColorPreset.fromId(json.optString("avatarColorId", "")).id
+        )
 
     fun pairRequestJson(
         identity: DeviceIdentity,

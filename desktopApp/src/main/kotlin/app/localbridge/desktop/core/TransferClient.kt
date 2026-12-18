@@ -82,10 +82,10 @@ class TransferClient(
             signature = identityStore.sign(LobbyWire.pairingPayload(local.deviceId, nonce, local.publicKey).toByteArray(Charsets.UTF_8))
         )
         val started = requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body.toString())
-        val remote = started.getJSONObject("identity")
-        val remoteId = remote.getString("deviceId")
-        val remoteKey = remote.getString("publicKey")
-        val remoteName = remote.optString("name", device.name)
+        val remote = LobbyProtocolJson.parsePeerIdentity(started.getJSONObject("identity"), device.name)
+        val remoteId = remote.deviceId
+        val remoteKey = remote.publicKey
+        val remoteName = remote.name
         if (IdentityStore.deviceId(remoteKey) != remoteId) {
             throw IOException("Remote identity fingerprint is invalid")
         }
@@ -104,8 +104,8 @@ class TransferClient(
                     name = remoteName,
                     publicKey = remoteKey,
                     addedAt = System.currentTimeMillis(),
-                    avatarId = ProfileAvatarPreset.fromId(remote.optString("avatarId", "")).id,
-                    avatarColorId = ProfileAvatarColorPreset.fromId(remote.optString("avatarColorId", "")).id
+                    avatarId = remote.avatarId,
+                    avatarColorId = remote.avatarColorId
                 )
                 identityStore.trust(peer)
                 return peer

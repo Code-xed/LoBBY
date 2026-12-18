@@ -32,7 +32,7 @@ import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
-import org.json.JSONObject
+import app.localbridge.shared.screens.PairingRequestUi
 
 /**
  * Owns active outgoing/incoming transfers, pairing verification state,
@@ -62,7 +62,7 @@ internal class TransferSessionController(
     var pairingSucceeded by mutableStateOf(false)
 
     var incomingTransfers by mutableStateOf<List<IncomingTransferInfo>>(emptyList())
-    var pairingRequests by mutableStateOf<List<JSONObject>>(emptyList())
+    var pairingRequests by mutableStateOf<List<PairingRequestUi>>(emptyList())
     var dismissedIncomingIds by mutableStateOf<Set<String>>(emptySet())
 
     var historyEntries by mutableStateOf(TransferHistoryStore.load(context))

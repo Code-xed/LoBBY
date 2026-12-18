@@ -17,6 +17,7 @@ import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.formatFileSize
+import app.localbridge.shared.screens.PairingRequestUi
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
@@ -126,7 +127,7 @@ internal class NativeTransferHandler(
         session.method == Method.POST && path == LobbyApi.PAIR_REQUEST ->
             createPairRequest(session)
         session.method == Method.GET && path == LobbyApi.PAIR_REQUESTS ->
-            jsonResponse(JSONArray().apply { pendingPairRequests().forEach { put(it) } })
+            jsonResponse(JSONArray().apply { pendingPairJson().forEach { put(it) } })
         session.method == Method.GET && path == LobbyApi.PAIR_STATUS ->
             pairStatus(session.parameters["nonce"]?.firstOrNull().orEmpty())
         session.method == Method.POST && path == LobbyApi.TRANSFER_REQUEST ->
@@ -212,20 +213,32 @@ internal class NativeTransferHandler(
         }
     }
 
-    fun pendingPairRequests(): List<JSONObject> = pendingPairs.values
+    private fun activePendingPairs(): List<PendingPair> = pendingPairs.values
         .filter { it.state == "pending" && System.currentTimeMillis() - it.createdAt < 180_000L }
         .sortedBy { it.createdAt }
-        .map {
-            LobbyProtocolJson.pendingPairJson(
-                nonce = it.nonce,
-                peerId = it.peerId,
-                name = it.peerName,
-                avatarId = it.peerAvatarId,
-                avatarColorId = it.peerAvatarColorId,
-                code = it.code,
-                createdAt = it.createdAt
-            )
-        }
+
+    private fun pendingPairJson(): List<JSONObject> = activePendingPairs().map {
+        LobbyProtocolJson.pendingPairJson(
+            nonce = it.nonce,
+            peerId = it.peerId,
+            name = it.peerName,
+            avatarId = it.peerAvatarId,
+            avatarColorId = it.peerAvatarColorId,
+            code = it.code,
+            createdAt = it.createdAt
+        )
+    }
+
+    fun pendingPairRequests(): List<PairingRequestUi> = activePendingPairs().map {
+        PairingRequestUi(
+            nonce = it.nonce,
+            name = it.peerName,
+            code = it.code,
+            peerId = it.peerId,
+            avatarId = it.peerAvatarId,
+            avatarColorId = it.peerAvatarColorId
+        )
+    }
 
     private fun pairStatus(nonce: String): Response {
         val request = pendingPairs[nonce] ?: return errorResponse(Response.Status.NOT_FOUND, "Pairing request not found")

@@ -1,0 +1,58 @@
+package app.localbridge.desktop.core
+
+import app.localbridge.shared.core.LobbyWebdav
+import org.json.JSONArray
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class WebdavSharedHelpersTest {
+    @Test
+    fun `parses byte ranges like both servers`() {
+        assertNull(LobbyWebdav.parseRange(null, 100))
+        assertEquals(LobbyWebdav.ByteRange(0, 99), LobbyWebdav.parseRange("bytes=0-", 100))
+        assertEquals(LobbyWebdav.ByteRange(10, 20), LobbyWebdav.parseRange("bytes=10-20", 100))
+        assertEquals(LobbyWebdav.ByteRange(90, 99), LobbyWebdav.parseRange("bytes=-10", 100))
+        assertEquals(LobbyWebdav.ByteRange(0, 99), LobbyWebdav.parseRange("bytes=-500", 100))
+        assertFailsWith<IllegalArgumentException> { LobbyWebdav.parseRange("bytes=0-1,3-4", 100) }
+        assertFailsWith<IllegalArgumentException> { LobbyWebdav.parseRange("bytes=100-", 100) }
+        assertFailsWith<IllegalArgumentException> { LobbyWebdav.parseRange("bytes=9-2", 100) }
+    }
+
+    @Test
+    fun `decodes path segments and rejects traversal or encoded separators`() {
+        assertEquals(listOf("a b", "c+d"), LobbyWebdav.decodeSegments("/a%20b/c%2Bd/"))
+        assertFailsWith<IllegalArgumentException> { LobbyWebdav.decodeSegments("a/../b") }
+        assertFailsWith<IllegalArgumentException> { LobbyWebdav.decodeSegments("a%2Fb") }
+        assertFailsWith<IllegalArgumentException> { LobbyWebdav.decodeSegments("a%5Cb") }
+    }
+
+    @Test
+    fun `sorts and serializes browser listing entries`() {
+        val json = LobbyWebdav.listingJson(
+            listOf(
+                LobbyWebdav.ListingEntry("beta.txt", 10, false, 5, "text/plain"),
+                LobbyWebdav.ListingEntry("Zeta", -1, true, 6, "vnd.android.document/directory"),
+                LobbyWebdav.ListingEntry("alpha.txt", 20, false, 7, "text/plain")
+            )
+        )
+        val array = JSONArray(json)
+        assertEquals(listOf("Zeta", "alpha.txt", "beta.txt"), (0 until array.length()).map { array.getJSONObject(it).getString("name") })
+        val folder = array.getJSONObject(0)
+        assertTrue(folder.getBoolean("directory"))
+        assertEquals(-1L, folder.getLong("size"))
+        assertEquals(6L, folder.getLong("modified"))
+        assertEquals("vnd.android.document/directory", folder.getString("type"))
+    }
+
+    @Test
+    fun `shared mime table covers common web assets and leaves platform fallbacks`() {
+        assertEquals("text/html; charset=utf-8", LobbyWebdav.commonMimeType("index.HTML"))
+        assertEquals("image/jpeg", LobbyWebdav.commonMimeType("photo.jpeg"))
+        assertEquals("font/woff2", LobbyWebdav.commonMimeType("font.woff2"))
+        assertNull(LobbyWebdav.commonMimeType("archive.zip"))
+        assertNull(LobbyWebdav.commonMimeType("README"))
+    }
+}

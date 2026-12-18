@@ -81,6 +81,24 @@ class LobbyWireTest {
     }
 
     @Test
+    fun buildsBenchmarkCanonicalStringsAndValidatesConfig() {
+        assertEquals(
+            "BENCH|dev|123|nonce|test|2|3|1|2|4096",
+            LobbyWire.benchmarkCanonical("dev", 123, "nonce", "test", 2, 3, 1, 2, 4096)
+        )
+        assertEquals("BENCH-CLEAN|dev|123|nonce|test", LobbyWire.benchmarkCleanupCanonical("dev", 123, "nonce", "test"))
+        assertEquals("dev:123:nonce:sig", LobbyWire.benchmarkHeaderValue("dev", 123, "nonce", "sig"))
+        assertEquals(true, LobbyWire.validBenchmarkPayloadSize(64L * 1024L))
+        assertEquals(false, LobbyWire.validBenchmarkPayloadSize(16L * 1024L * 1024L + 1L))
+        assertEquals(true, LobbyWire.validBenchmarkChunkConfig(2, 3, 1, 2))
+        assertEquals(false, LobbyWire.validBenchmarkChunkConfig(8, 8, 0, 0))
+        assertEquals(false, LobbyWire.validBenchmarkChunkConfig(2, 3, 2, 0))
+        assertEquals(false, LobbyWire.validBenchmarkChunkConfig(2, 3, 0, 3))
+        assertEquals(0, LobbyWire.benchmarkPatternBuffer(0, 0)[0].toInt())
+        assertEquals((31 + 7) and 0xff, LobbyWire.benchmarkPatternBuffer(1, 0)[1].toInt() and 0xff)
+    }
+
+    @Test
     fun receiverCanonicalUsesWireFileArrayVerbatim() {
         val filesJson = "[{\"name\":\"a\\/b\",\"size\":0,\"mime\":\"text\\/plain\"}]"
 

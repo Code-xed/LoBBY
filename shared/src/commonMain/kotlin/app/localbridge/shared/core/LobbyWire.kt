@@ -139,6 +139,51 @@ object LobbyWire {
     fun cancellationCanonical(transferId: String, senderId: String, timestamp: Long): String =
         "CANCEL|$transferId|$senderId|$timestamp"
 
+    const val BENCHMARK_HEADER = "X-LoBBY-Benchmark"
+
+    fun benchmarkCanonical(
+        deviceId: String,
+        timestamp: Long,
+        nonce: String,
+        testId: String,
+        fileCount: Int,
+        chunksPerFile: Int,
+        fileIndex: Int,
+        chunkIndex: Int,
+        payloadSize: Int
+    ): String = "BENCH|$deviceId|$timestamp|$nonce|$testId|$fileCount|$chunksPerFile|$fileIndex|$chunkIndex|$payloadSize"
+
+    fun benchmarkCleanupCanonical(
+        deviceId: String,
+        timestamp: Long,
+        nonce: String,
+        testId: String
+    ): String = "BENCH-CLEAN|$deviceId|$timestamp|$nonce|$testId"
+
+    fun benchmarkHeaderValue(
+        deviceId: String,
+        timestamp: Long,
+        nonce: String,
+        signature: String
+    ): String = "$deviceId:$timestamp:$nonce:$signature"
+
+    fun validBenchmarkPayloadSize(size: Long): Boolean = size in (64L * 1024L)..(16L * 1024L * 1024L)
+
+    fun validBenchmarkChunkConfig(
+        fileCount: Int,
+        chunksPerFile: Int,
+        fileIndex: Int,
+        chunkIndex: Int
+    ): Boolean = fileCount in 1..8 &&
+        chunksPerFile in 1..8 &&
+        fileCount * chunksPerFile in 1..24 &&
+        fileIndex in 0 until fileCount &&
+        chunkIndex in 0 until chunksPerFile
+
+    /** Deterministic benchmark payload pattern shared by both clients. */
+    fun benchmarkPatternBuffer(fileIndex: Int, chunkIndex: Int): ByteArray =
+        ByteArray(256 * 1024) { ((it * 31 + fileIndex * 7 + chunkIndex) and 0xff).toByte() }
+
     fun cancellationRequestJson(senderId: String, timestamp: Long, signature: String): String =
         "{\"senderId\":${jsonQuote(senderId)},\"timestamp\":$timestamp,\"signature\":${jsonQuote(signature)}}"
 

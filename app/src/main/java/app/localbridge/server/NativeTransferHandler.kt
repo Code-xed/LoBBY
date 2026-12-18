@@ -920,7 +920,7 @@ internal class NativeTransferHandler(
     }
 
     private fun verifyBenchmarkCaller(session: IHTTPSession, canonical: String): String? {
-        val parts = session.headers["x-lobby-benchmark"]?.split(':') ?: return null
+        val parts = session.headers[LobbyWire.BENCHMARK_HEADER.lowercase()]?.split(':') ?: return null
         if (parts.size != 4) return null
         val senderId = parts[0]
         val timestamp = parts[1].toLongOrNull() ?: return null
@@ -947,17 +947,27 @@ internal class NativeTransferHandler(
         val chunkIndex = match.groupValues[5].toIntOrNull() ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark chunk index")
         val payloadSize = session.headers["content-length"]?.toIntOrNull()
             ?: return errorResponse(Response.Status.LENGTH_REQUIRED, "Benchmark content length is required")
-        if (payloadSize !in (64 * 1024)..(16 * 1024 * 1024)) {
+        if (!LobbyWire.validBenchmarkPayloadSize(payloadSize.toLong())) {
             return errorResponse(Response.Status.BAD_REQUEST, "Benchmark payload size is out of range")
         }
-        if (fileCount !in 1..8 || chunksPerFile !in 1..8 || fileCount * chunksPerFile !in 1..24 || fileIndex !in 0 until fileCount || chunkIndex !in 0 until chunksPerFile) {
+        if (!LobbyWire.validBenchmarkChunkConfig(fileCount, chunksPerFile, fileIndex, chunkIndex)) {
             return errorResponse(Response.Status.BAD_REQUEST, "Benchmark configuration is out of range")
         }
-        val parts = session.headers["x-lobby-benchmark"]?.split(':') ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity is required")
+        val parts = session.headers[LobbyWire.BENCHMARK_HEADER.lowercase()]?.split(':') ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity is required")
         if (parts.size != 4) return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark identity")
         val timestamp = parts[1].toLongOrNull() ?: return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark timestamp")
         val nonce = parts[2]
-        val canonical = "BENCH|${parts[0]}|$timestamp|$nonce|$id|$fileCount|$chunksPerFile|$fileIndex|$chunkIndex|$payloadSize"
+        val canonical = LobbyWire.benchmarkCanonical(
+            deviceId = parts[0],
+            timestamp = timestamp,
+            nonce = nonce,
+            testId = id,
+            fileCount = fileCount,
+            chunksPerFile = chunksPerFile,
+            fileIndex = fileIndex,
+            chunkIndex = chunkIndex,
+            payloadSize = payloadSize
+        )
         val senderId = verifyBenchmarkCaller(session, canonical)
             ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity or signature is invalid")
 
@@ -1031,11 +1041,16 @@ internal class NativeTransferHandler(
         val match = Regex("^/api/lobby/v1/benchmark/([A-Fa-f0-9]{32})$").matchEntire(path)
             ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark cleanup route")
         val id = match.groupValues[1]
-        val parts = session.headers["x-lobby-benchmark"]?.split(':') ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity is required")
+        val parts = session.headers[LobbyWire.BENCHMARK_HEADER.lowercase()]?.split(':') ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity is required")
         if (parts.size != 4) return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark identity")
         val timestamp = parts[1].toLongOrNull() ?: return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark timestamp")
         val nonce = parts[2]
-        val canonical = "BENCH-CLEAN|${parts[0]}|$timestamp|$nonce|$id"
+        val canonical = LobbyWire.benchmarkCleanupCanonical(
+            deviceId = parts[0],
+            timestamp = timestamp,
+            nonce = nonce,
+            testId = id
+        )
         val senderId = verifyBenchmarkCaller(session, canonical)
             ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark cleanup authentication failed")
         val benchmark = benchmarkSessions[id]

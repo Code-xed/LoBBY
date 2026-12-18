@@ -805,7 +805,17 @@ internal class NativeTransferClient(context: Context) {
         if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
         val timestamp = System.currentTimeMillis()
         val nonce = UUID.randomUUID().toString().replace("-", "")
-        val canonical = "BENCH|${identity.deviceId}|$timestamp|$nonce|$testId|$fileCount|$chunksPerFile|$fileIndex|$chunkIndex|$payloadSize"
+        val canonical = LobbyWire.benchmarkCanonical(
+            deviceId = identity.deviceId,
+            timestamp = timestamp,
+            nonce = nonce,
+            testId = testId,
+            fileCount = fileCount,
+            chunksPerFile = chunksPerFile,
+            fileIndex = fileIndex,
+            chunkIndex = chunkIndex,
+            payloadSize = payloadSize
+        )
         val signature = LobbyIdentity.sign(context, canonical.toByteArray(Charsets.UTF_8))
         val path = LobbyApi.benchmarkChunk(testId, fileCount, chunksPerFile, fileIndex, chunkIndex)
         val connection = (URL(device.baseUrl + path).openConnection() as HttpURLConnection).apply {
@@ -815,9 +825,12 @@ internal class NativeTransferClient(context: Context) {
             readTimeout = 60_000
             setFixedLengthStreamingMode(payloadSize)
             setRequestProperty("Content-Type", "application/octet-stream")
-            setRequestProperty("X-LoBBY-Benchmark", "${identity.deviceId}:$timestamp:$nonce:$signature")
+            setRequestProperty(
+                LobbyWire.BENCHMARK_HEADER,
+                LobbyWire.benchmarkHeaderValue(identity.deviceId, timestamp, nonce, signature)
+            )
         }
-        val data = customBytes ?: ByteArray(256 * 1024) { ((it * 31 + fileIndex * 7 + chunkIndex) and 0xff).toByte() }
+        val data = customBytes ?: LobbyWire.benchmarkPatternBuffer(fileIndex, chunkIndex)
         activeConnections.add(connection)
         try {
             connection.outputStream.use { output ->
@@ -860,13 +873,16 @@ internal class NativeTransferClient(context: Context) {
     private fun cleanupBenchmark(device: app.localbridge.shared.DiscoveredDevice, testId: String, identity: DeviceIdentity) {
         val timestamp = System.currentTimeMillis()
         val nonce = UUID.randomUUID().toString().replace("-", "")
-        val canonical = "BENCH-CLEAN|${identity.deviceId}|$timestamp|$nonce|$testId"
+        val canonical = LobbyWire.benchmarkCleanupCanonical(identity.deviceId, timestamp, nonce, testId)
         val signature = LobbyIdentity.sign(context, canonical.toByteArray(Charsets.UTF_8))
         val connection = (URL(device.baseUrl + LobbyApi.benchmark(testId)).openConnection() as HttpURLConnection).apply {
             requestMethod = "DELETE"
             connectTimeout = 5_000
             readTimeout = 5_000
-            setRequestProperty("X-LoBBY-Benchmark", "${identity.deviceId}:$timestamp:$nonce:$signature")
+            setRequestProperty(
+                LobbyWire.BENCHMARK_HEADER,
+                LobbyWire.benchmarkHeaderValue(identity.deviceId, timestamp, nonce, signature)
+            )
         }
         try {
             val code = connection.responseCode

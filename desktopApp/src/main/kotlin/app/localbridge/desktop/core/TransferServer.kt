@@ -961,24 +961,31 @@ class TransferServer(
             ?: return respondError(exchange, 400, "Invalid benchmark chunk index")
         val contentLength = exchange.requestHeaders.getFirst("Content-Length")?.toLongOrNull()
             ?: return respondError(exchange, 411, "Benchmark content length is required")
-        if (contentLength !in (64L * 1024L)..(16L * 1024L * 1024L)) {
+        if (!LobbyWire.validBenchmarkPayloadSize(contentLength)) {
             return respondError(exchange, 400, "Benchmark payload size is out of range")
         }
         val payloadSize = contentLength.toInt()
-        if (fileCount !in 1..8 || chunksPerFile !in 1..8 ||
-            fileCount * chunksPerFile !in 1..24 ||
-            fileIndex !in 0 until fileCount || chunkIndex !in 0 until chunksPerFile
-        ) {
+        if (!LobbyWire.validBenchmarkChunkConfig(fileCount, chunksPerFile, fileIndex, chunkIndex)) {
             return respondError(exchange, 400, "Benchmark configuration is out of range")
         }
-        val header = exchange.requestHeaders.getFirst("X-LoBBY-Benchmark")
+        val header = exchange.requestHeaders.getFirst(LobbyWire.BENCHMARK_HEADER)
             ?: return respondError(exchange, 403, "Benchmark identity is required")
         val parts = header.split(':')
         if (parts.size != 4) return respondError(exchange, 403, "Invalid benchmark identity")
         val timestamp = parts[1].toLongOrNull()
             ?: return respondError(exchange, 403, "Invalid benchmark timestamp")
         val nonce = parts[2]
-        val canonical = "BENCH|${parts[0]}|$timestamp|$nonce|$id|$fileCount|$chunksPerFile|$fileIndex|$chunkIndex|$payloadSize"
+        val canonical = LobbyWire.benchmarkCanonical(
+            deviceId = parts[0],
+            timestamp = timestamp,
+            nonce = nonce,
+            testId = id,
+            fileCount = fileCount,
+            chunksPerFile = chunksPerFile,
+            fileIndex = fileIndex,
+            chunkIndex = chunkIndex,
+            payloadSize = payloadSize
+        )
         val senderId = verifyBenchmarkCaller(parts, timestamp, nonce, canonical)
             ?: return respondError(exchange, 403, "Benchmark identity or signature is invalid")
 
@@ -1053,14 +1060,19 @@ class TransferServer(
         val match = BENCHMARK_CLEANUP_ROUTE.matchEntire(path)
             ?: return respondError(exchange, 400, "Invalid benchmark cleanup route")
         val id = match.groupValues[1]
-        val header = exchange.requestHeaders.getFirst("X-LoBBY-Benchmark")
+        val header = exchange.requestHeaders.getFirst(LobbyWire.BENCHMARK_HEADER)
             ?: return respondError(exchange, 403, "Benchmark identity is required")
         val parts = header.split(':')
         if (parts.size != 4) return respondError(exchange, 403, "Invalid benchmark identity")
         val timestamp = parts[1].toLongOrNull()
             ?: return respondError(exchange, 403, "Invalid benchmark timestamp")
         val nonce = parts[2]
-        val canonical = "BENCH-CLEAN|${parts[0]}|$timestamp|$nonce|$id"
+        val canonical = LobbyWire.benchmarkCleanupCanonical(
+            deviceId = parts[0],
+            timestamp = timestamp,
+            nonce = nonce,
+            testId = id
+        )
         val senderId = verifyBenchmarkCaller(parts, timestamp, nonce, canonical)
             ?: return respondError(exchange, 403, "Benchmark cleanup authentication failed")
         val benchmark = benchmarkSessions[id]

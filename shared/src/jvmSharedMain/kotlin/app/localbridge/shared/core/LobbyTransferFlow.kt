@@ -1,11 +1,16 @@
 package app.localbridge.shared.core
 
 import org.json.JSONObject
+import java.io.FileInputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import javax.crypto.spec.SecretKeySpec
 
 /**
- * Sender-side transfer approval polling shared by the Android and desktop
- * clients. Callers provide the HTTP status fetch and platform UI/cancellation
- * callbacks while the state machine and verification stay identical.
+ * Sender-side transfer approval polling and encrypted chunk upload retries
+ * shared by the Android and desktop clients. Callers provide the HTTP status
+ * fetch, file input positioning, and platform UI/cancellation callbacks.
  */
 object LobbyTransferFlow {
     fun awaitAcceptance(
@@ -23,9 +28,9 @@ object LobbyTransferFlow {
         repeat(300) {
             if (isCancelled()) throw InterruptedException("Transfer cancelled")
             when (state) {
-                "declined" -> throw java.io.IOException("The receiving device declined the transfer")
+                "declined" -> throw IOException("The receiving device declined the transfer")
                 "failed", "cancelled" ->
-                    throw java.io.IOException("Receiver could not prepare the transfer")
+                    throw IOException("Receiver could not prepare the transfer")
                 "accepted", "receiving" -> {
                     val response = fetchTransferStatus()
                     return LobbyProtocolJson.requireAcceptedReceiver(
@@ -41,6 +46,100 @@ object LobbyTransferFlow {
             sleep(1_000L)
             state = fetchTransferStatus().optString("status", "pending")
         }
-        throw java.io.IOException("Receiver did not respond to the transfer request")
+        throw IOException("Receiver did not respond to the transfer request")
+    }
+
+    fun uploadChunk(
+        baseUrl: String,
+        transferId: String,
+        fileIndex: Int,
+        chunkIndex: Int,
+        offset: Long,
+        length: Long,
+        sessionKey: SecretKeySpec,
+        bufferSize: Int,
+        maxAttempts: Int = 8,
+        connectionHeader: String = "keep-alive",
+        isCancelled: () -> Boolean,
+        openInputStream: (block: (FileInputStream) -> Unit) -> Unit,
+        onBytesDelta: (Long) -> Unit = {},
+        onConnectionOpened: (HttpURLConnection) -> Unit = {},
+        onConnectionClosed: (HttpURLConnection) -> Unit = {},
+        retryDelayMs: (Int) -> Long = { attempt ->
+            minOf(4_000L, 300L * (1L shl (attempt - 1).coerceAtMost(10)))
+        },
+        sleep: (Long) -> Unit = { Thread.sleep(it) }
+    ) {
+        val path = LobbyApi.transferChunk(transferId, fileIndex, chunkIndex)
+        val encryptedLength = LobbyCrypto.encryptedLength(length)
+        var attempt = 0
+        var lastError: Exception? = null
+        while (attempt < maxAttempts) {
+            if (isCancelled()) throw InterruptedException("Transfer cancelled")
+            attempt++
+            var attemptBytes = 0L
+            val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = "PUT"
+                setRequestProperty(
+                    LobbyWire.SESSION_HEADER,
+                    LobbyCrypto.createSessionAuthHeader(sessionKey, "PUT", path)
+                )
+                doOutput = true
+                connectTimeout = 15_000
+                readTimeout = 120_000
+                setFixedLengthStreamingMode(encryptedLength)
+                setRequestProperty("Content-Type", "application/octet-stream")
+                setRequestProperty("Connection", connectionHeader)
+            }
+            onConnectionOpened(connection)
+            try {
+                connection.outputStream.use { output ->
+                    val onPlainBytes: (Int) -> Unit = { count ->
+                        attemptBytes += count
+                        onBytesDelta(count.toLong())
+                    }
+                    openInputStream { input ->
+                        input.channel.position(offset)
+                        LobbyCrypto.encryptRange(
+                            input = input,
+                            output = output,
+                            length = length,
+                            key = sessionKey,
+                            transferId = transferId,
+                            fileIndex = fileIndex,
+                            chunkIndex = chunkIndex,
+                            offset = offset,
+                            bufferSize = bufferSize,
+                            cancelled = isCancelled,
+                            onPlainBytes = onPlainBytes
+                        )
+                    }
+                }
+                val code = connection.responseCode
+                if (code !in 200..299) {
+                    val detail = try {
+                        connection.errorStream?.bufferedReader()?.use { it.readText() }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    val trimmed = detail?.takeIf { it.isNotBlank() }?.take(300)
+                    throw IOException("Chunk upload HTTP $code${trimmed?.let { ": $it" } ?: ""}")
+                }
+                return
+            } catch (error: Exception) {
+                lastError = error
+                if (attemptBytes > 0L) onBytesDelta(-attemptBytes)
+                if (error is InterruptedException || isCancelled() || attempt >= maxAttempts) throw error
+                try {
+                    sleep(retryDelayMs(attempt))
+                } catch (_: InterruptedException) {
+                    throw InterruptedException("Transfer cancelled")
+                }
+            } finally {
+                onConnectionClosed(connection)
+                connection.disconnect()
+            }
+        }
+        throw lastError ?: IOException("Chunk upload failed")
     }
 }

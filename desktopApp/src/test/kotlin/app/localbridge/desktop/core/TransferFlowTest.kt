@@ -1,14 +1,21 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyTransferFlow
 import app.localbridge.shared.core.LobbyWire
+import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+import java.net.InetSocketAddress
 import java.nio.file.Path
+import javax.crypto.spec.SecretKeySpec
 
 class TransferFlowTest {
     @TempDir
@@ -163,5 +170,67 @@ class TransferFlowTest {
             )
         }
         assertEquals("Receiver session authentication failed", error.message)
+    }
+
+    @Test
+    fun `uploadChunk retries transient failure, rolls back bytes delta, and uploads decryptable chunk`() {
+        val transferId = "0123456789abcdef0123456789abcdef"
+        val sourceFile = temp.resolve("chunk-src.bin").toFile().apply {
+            writeBytes("abcdefHelloWorld123456".toByteArray(Charsets.UTF_8))
+        }
+        val expectedPlain = "HelloWorld".toByteArray(Charsets.UTF_8)
+        val offset = 6L
+        val length = expectedPlain.size.toLong()
+        val key = SecretKeySpec(ByteArray(32) { (it + 3).toByte() }, "AES")
+
+        var attempts = 0
+        var uploadedBytes = ByteArray(0)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            attempts++
+            uploadedBytes = exchange.requestBody.readBytes()
+            val body = if (attempts == 1) "{\"error\":\"retry me\"}" else "{\"ok\":true}"
+            val status = if (attempts == 1) 500 else 200
+            val bytes = body.toByteArray(Charsets.UTF_8)
+            exchange.sendResponseHeaders(status, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            var deltaSum = 0L
+            LobbyTransferFlow.uploadChunk(
+                baseUrl = "http://127.0.0.1:${server.address.port}",
+                transferId = transferId,
+                fileIndex = 0,
+                chunkIndex = 0,
+                offset = offset,
+                length = length,
+                sessionKey = key,
+                bufferSize = 64 * 1024,
+                maxAttempts = 3,
+                connectionHeader = "close",
+                isCancelled = { false },
+                openInputStream = { block -> FileInputStream(sourceFile).use(block) },
+                onBytesDelta = { deltaSum += it },
+                sleep = {}
+            )
+            assertEquals(2, attempts)
+            assertEquals(length, deltaSum)
+
+            val decryptedOut = File(temp.toFile(), "chunk-out.bin")
+            LobbyCrypto.decryptStreamToFile(
+                input = ByteArrayInputStream(uploadedBytes),
+                targetFile = decryptedOut,
+                expectedPlainLength = length,
+                key = key,
+                transferId = transferId,
+                fileIndex = 0,
+                chunkIndex = 0,
+                offset = offset
+            )
+            assertEquals("HelloWorld", decryptedOut.readText(Charsets.UTF_8))
+        } finally {
+            server.stop(0)
+        }
     }
 }

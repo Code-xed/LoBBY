@@ -517,13 +517,7 @@ internal class NativeTransferHandler(
 
         try {
             if (file.completedChunks.contains(chunkIndex)) {
-                var remaining = expectedEncryptedLength
-                val drain = ByteArray(64 * 1024)
-                while (remaining > 0L) {
-                    val read = session.inputStream.read(drain, 0, minOf(drain.size.toLong(), remaining).toInt())
-                    if (read < 0) break
-                    remaining -= read
-                }
+                LobbyChunkProtocol.drainStream(session.inputStream, expectedEncryptedLength)
                 return jsonResponse(
                     LobbyProtocolJson.chunkProgressJson(transfer.completedBytes.get(), transfer.info.totalBytes)
                 )

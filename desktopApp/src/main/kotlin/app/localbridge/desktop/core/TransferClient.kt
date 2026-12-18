@@ -24,7 +24,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.URL
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -603,63 +602,20 @@ class TransferClient(
         bufferSize: Int,
         isCancelled: () -> Boolean
     ) {
-        val path = LobbyApi.transferChunk(transferId, fileIndex, chunkIndex)
-        var attempt = 0
-        var lastError: Exception? = null
-        while (attempt < 6) {
-            if (isCancelled()) throw InterruptedException("Transfer cancelled")
-            attempt++
-            try {
-                val connection = (URL(device.baseUrl + path).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "PUT"
-                    doOutput = true
-                    connectTimeout = 15_000
-                    readTimeout = 120_000
-                    setFixedLengthStreamingMode(LobbyCrypto.encryptedLength(length))
-                    setRequestProperty("Content-Type", "application/octet-stream")
-                    setRequestProperty("Connection", "close")
-                    setRequestProperty(
-                        LobbyWire.SESSION_HEADER,
-                        LobbyCrypto.createSessionAuthHeader(sessionKey, "PUT", path)
-                    )
-                }
-                try {
-                    connection.outputStream.use { output ->
-                        FileInputStream(file).use { input ->
-                            input.channel.position(offset)
-                            LobbyCrypto.encryptRange(
-                                input = input,
-                                output = output,
-                                length = length,
-                                key = sessionKey,
-                                transferId = transferId,
-                                fileIndex = fileIndex,
-                                chunkIndex = chunkIndex,
-                                offset = offset,
-                                bufferSize = bufferSize,
-                                cancelled = isCancelled,
-                                onPlainBytes = { }
-                            )
-                        }
-                    }
-                    val code = connection.responseCode
-                    if (code !in 200..299) {
-                        val detail = runCatching {
-                            connection.errorStream?.bufferedReader()?.use { it.readText() }
-                        }.getOrNull()
-                        throw IOException("Chunk upload HTTP $code${detail?.takeIf { it.isNotBlank() }?.let { ": ${it.take(300)}" } ?: ""}")
-                    }
-                    return
-                } finally {
-                    connection.disconnect()
-                }
-            } catch (error: Exception) {
-                lastError = error
-                if (error is InterruptedException || isCancelled() || attempt >= 6) throw error
-                Thread.sleep(minOf(4_000L, 300L * (1L shl (attempt - 1))))
-            }
-        }
-        throw lastError ?: IOException("Chunk upload failed")
+        LobbyTransferFlow.uploadChunk(
+            baseUrl = device.baseUrl,
+            transferId = transferId,
+            fileIndex = fileIndex,
+            chunkIndex = chunkIndex,
+            offset = offset,
+            length = length,
+            sessionKey = sessionKey,
+            bufferSize = bufferSize,
+            maxAttempts = 6,
+            connectionHeader = "close",
+            isCancelled = isCancelled,
+            openInputStream = { block -> FileInputStream(file).use(block) }
+        )
     }
 
     private fun cancelRemote(device: DiscoveredDevice, transferId: String, local: DeviceIdentity) {

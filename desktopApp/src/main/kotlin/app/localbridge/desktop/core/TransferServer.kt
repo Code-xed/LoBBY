@@ -866,13 +866,7 @@ class TransferServer(
     }
 
     private fun drain(input: InputStream, length: Long) {
-        var remaining = length
-        val buffer = ByteArray(64 * 1024)
-        while (remaining > 0L) {
-            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-            if (read < 0) break
-            remaining -= read
-        }
+        LobbyChunkProtocol.drainStream(input, length)
     }
 
     private fun respondJson(exchange: HttpExchange, body: JSONObject, status: Int = 200) {

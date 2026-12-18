@@ -224,5 +224,9 @@ class ReceiverProtocolTest {
             hasInFlight = { true }
         )
         assertFalse(timedOut)
+
+        val remainingStream = java.io.ByteArrayInputStream(byteArrayOf(1, 2, 3, 4, 5))
+        LobbyChunkProtocol.drainStream(remainingStream, 3L)
+        assertEquals(2, remainingStream.available())
     }
 }

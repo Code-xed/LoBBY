@@ -518,75 +518,35 @@ internal class NativeTransferClient(context: Context) {
         activeConnections: MutableSet<HttpURLConnection>,
         onBytesDelta: (Long) -> Unit
     ) {
-        var attempt = 0
-        var lastError: Exception? = null
-        while (attempt < 8) {
-            if (cancelled.get()) throw InterruptedException("Transfer cancelled")
-            attempt++
-            var attemptBytes = 0L
-            val encryptedLength = LobbyCrypto.encryptedLength(chunk.length)
-            val connection = (URL(
-                device.baseUrl + LobbyApi.transferChunk(transferId, chunk.fileIndex, chunk.chunkIndex)
-            ).openConnection() as HttpURLConnection).apply {
-                requestMethod = "PUT"
-                val requestPath = LobbyApi.transferChunk(transferId, chunk.fileIndex, chunk.chunkIndex)
-                setRequestProperty(LobbyWire.SESSION_HEADER, LobbyCrypto.createSessionAuthHeader(sessionKey, "PUT", requestPath))
-                doOutput = true
-                connectTimeout = 15_000
-                readTimeout = 120_000
-                setFixedLengthStreamingMode(encryptedLength)
-                setRequestProperty("Content-Type", "application/octet-stream")
-                setRequestProperty("Connection", "keep-alive")
-            }
-            activeConnections.add(connection)
-            try {
-                connection.outputStream.use { output ->
-                    val onPlainBytes: (Int) -> Unit = { count ->
-                        attemptBytes += count
-                        onBytesDelta(count.toLong())
-                    }
-                    if (file.staged != null) {
-                        FileInputStream(file.staged).use { input ->
-                            input.channel.position(chunk.offset)
-                            LobbyCrypto.encryptRange(
-                                input, output, chunk.length, sessionKey, transferId,
-                                chunk.fileIndex, chunk.chunkIndex, chunk.offset,
-                                tuning.bufferKiB * 1024, { cancelled.get() }, onPlainBytes
-                            )
-                        }
-                    } else {
-                        val pfd = context.contentResolver.openFileDescriptor(file.item.uri, "r")
-                            ?: throw IOException("Cannot reopen ${file.item.name}")
-                        try {
-                            FileInputStream(pfd.fileDescriptor).use { input ->
-                                input.channel.position(chunk.offset)
-                                LobbyCrypto.encryptRange(
-                                    input, output, chunk.length, sessionKey, transferId,
-                                    chunk.fileIndex, chunk.chunkIndex, chunk.offset,
-                                    tuning.bufferKiB * 1024, { cancelled.get() }, onPlainBytes
-                                )
-                            }
-                        } finally { pfd.close() }
+        LobbyTransferFlow.uploadChunk(
+            baseUrl = device.baseUrl,
+            transferId = transferId,
+            fileIndex = chunk.fileIndex,
+            chunkIndex = chunk.chunkIndex,
+            offset = chunk.offset,
+            length = chunk.length,
+            sessionKey = sessionKey,
+            bufferSize = tuning.bufferKiB * 1024,
+            maxAttempts = 8,
+            connectionHeader = "keep-alive",
+            isCancelled = { cancelled.get() },
+            openInputStream = { block ->
+                if (file.staged != null) {
+                    FileInputStream(file.staged).use(block)
+                } else {
+                    val pfd = context.contentResolver.openFileDescriptor(file.item.uri, "r")
+                        ?: throw IOException("Cannot reopen ${file.item.name}")
+                    try {
+                        FileInputStream(pfd.fileDescriptor).use(block)
+                    } finally {
+                        pfd.close()
                     }
                 }
-                val code = connection.responseCode
-                if (code !in 200..299) {
-                    val detail = try { connection.errorStream?.bufferedReader()?.use { it.readText() } } catch (_: Exception) { null }
-                    throw IOException("Chunk upload HTTP $code${detail?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""}")
-                }
-                return
-            } catch (error: Exception) {
-                lastError = error
-                if (attemptBytes > 0L) onBytesDelta(-attemptBytes)
-                if (error is InterruptedException || cancelled.get() || attempt >= 8) throw error
-                val delay = when (attempt) { 1 -> 300L; 2 -> 600L; 3 -> 1_000L; 4 -> 2_000L; else -> 4_000L }
-                try { Thread.sleep(delay) } catch (_: InterruptedException) { throw InterruptedException("Transfer cancelled") }
-            } finally {
-                activeConnections.remove(connection)
-                connection.disconnect()
-            }
-        }
-        throw lastError ?: IOException("Chunk upload failed")
+            },
+            onBytesDelta = onBytesDelta,
+            onConnectionOpened = { activeConnections.add(it) },
+            onConnectionClosed = { activeConnections.remove(it) }
+        )
     }
 
     private fun requestJson(

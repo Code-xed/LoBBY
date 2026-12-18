@@ -79,4 +79,15 @@ object LobbyChunkProtocol {
         }
         return !hasInFlight()
     }
+
+    fun drainStream(input: java.io.InputStream, byteCount: Long) {
+        if (byteCount <= 0L) return
+        val buffer = ByteArray(64 * 1024)
+        var remaining = byteCount
+        while (remaining > 0L) {
+            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+            if (read < 0) break
+            remaining -= read
+        }
+    }
 }

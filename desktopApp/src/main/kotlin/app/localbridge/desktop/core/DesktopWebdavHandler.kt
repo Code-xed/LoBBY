@@ -10,7 +10,6 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
-import java.net.URLDecoder
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.KeyStore
@@ -138,20 +137,10 @@ class DesktopWebdavHandler(
         )
     }
 
-    private fun decodeRelative(raw: String): String =
-        raw.split('/').filter { it.isNotBlank() }.joinToString("/") { segment ->
-            URLDecoder.decode(segment.replace("+", "%2B"), Charsets.UTF_8.name())
-        }
+    private fun decodeRelative(raw: String): String = LobbyWebdav.decodeRelative(raw)
 
-    private fun resolve(relative: String): File? {
-        val root = rootProvider().canonicalFile
-        val segments = relative.split('/').filter { it.isNotBlank() }
-        if (segments.any { it == "." || it == ".." || it.contains('\\') || it.contains('/') }) return null
-        val candidate = segments.fold(root) { parent, child -> File(parent, child) }.canonicalFile
-        return candidate.takeIf {
-            it.path == root.path || it.path.startsWith(root.path + File.separator)
-        }
-    }
+    private fun resolve(relative: String): File? =
+        LobbyWebdav.resolveUnderRoot(rootProvider(), relative.split('/'))
 
     private fun listing(exchange: HttpExchange, relative: String) {
         val directory = resolve(relative)

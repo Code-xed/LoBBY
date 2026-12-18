@@ -30,6 +30,26 @@ class WebdavSharedHelpersTest {
     }
 
     @Test
+    fun `resolves share paths inside the canonical root and rejects escapes`() {
+        val root = java.nio.file.Files.createTempDirectory("lobby-webdav-resolve").toFile()
+        try {
+            val nested = java.io.File(root, "folder/file.txt").apply {
+                parentFile.mkdirs()
+                writeText("ok")
+            }
+            assertEquals(root.canonicalFile, LobbyWebdav.resolveUnderRoot(root, ""))
+            assertEquals(nested.canonicalFile, LobbyWebdav.resolveUnderRoot(root, "folder/file.txt"))
+            assertEquals(null, LobbyWebdav.resolveUnderRoot(root, listOf("..", "escape.txt")))
+            assertEquals(null, LobbyWebdav.resolveUnderRoot(root, listOf("folder", "bad/name")))
+            assertFailsWith<IllegalArgumentException> {
+                LobbyWebdav.decodeRelative("folder/../escape.txt")
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `sorts and serializes browser listing entries`() {
         val json = LobbyWebdav.listingJson(
             listOf(

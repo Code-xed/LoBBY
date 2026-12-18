@@ -2,6 +2,7 @@ package app.localbridge.shared.core
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.URLDecoder
 
 /**
@@ -52,6 +53,27 @@ object LobbyWebdav {
                 "Invalid path"
             }
         }
+
+    /** Joins decoded, validated path segments back into a relative path. */
+    fun decodeRelative(path: String): String = decodeSegments(path).joinToString("/")
+
+    /**
+     * Resolves decoded path segments under [root] and rejects anything that
+     * canonicalizes outside the share root. Both server handlers use this
+     * containment rule; Android SAF storage resolves document IDs separately.
+     */
+    fun resolveUnderRoot(root: File, segments: List<String>): File? {
+        if (segments.any { it == "." || it == ".." || it.contains('/') || it.contains('\\') }) return null
+        val canonicalRoot = root.canonicalFile
+        val candidate = segments
+            .filter { it.isNotBlank() }
+            .fold(canonicalRoot) { parent, child -> File(parent, child) }
+            .canonicalFile
+        return candidate.takeIf { it.toPath().startsWith(canonicalRoot.toPath()) }
+    }
+
+    fun resolveUnderRoot(root: File, relativePath: String): File? =
+        resolveUnderRoot(root, relativePath.split('/'))
 
     fun listingJsonArray(entries: List<ListingEntry>): JSONArray {
         val result = JSONArray()

@@ -4,6 +4,7 @@ import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.TrustedPeerInfo
 import org.json.JSONArray
 import java.security.KeyPair
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Transfer request creation and verification shared by the Android and
@@ -40,6 +41,20 @@ object LobbyTransferProtocol {
             val statusCode: Int,
             val message: String
         ) : CancellationCheck()
+    }
+
+    data class ReceiverSession(
+        val sessionKey: SecretKeySpec,
+        val receiverEphemeralPublicKey: String,
+        val receiverEphemeralSignature: String
+    )
+
+    sealed class SessionSetup {
+        data class Valid(val session: ReceiverSession) : SessionSetup()
+        data class Rejected(
+            val statusCode: Int,
+            val message: String
+        ) : SessionSetup()
     }
 
     fun createRequest(
@@ -94,6 +109,42 @@ object LobbyTransferProtocol {
             senderId = senderId,
             timestamp = timestamp,
             signature = sign(canonical)
+        )
+    }
+
+    fun establishReceiverSession(
+        transferId: String,
+        senderId: String,
+        senderEphemeralPublicKey: String,
+        receiverId: String,
+        sign: (ByteArray) -> String
+    ): SessionSetup {
+        val receiverEphemeral = LobbyCrypto.createEphemeralKeyPair()
+        val receiverEphemeralPublicKey = LobbyCrypto.encodePublicKey(receiverEphemeral)
+        val sessionKey = try {
+            LobbyCrypto.deriveSessionKey(
+                receiverEphemeral.private,
+                senderEphemeralPublicKey,
+                transferId,
+                senderId,
+                receiverId
+            )
+        } catch (_: Exception) {
+            return SessionSetup.Rejected(400, "Invalid ephemeral session key")
+        }
+        val transcript = LobbyWire.sessionTranscript(
+            transferId = transferId,
+            senderId = senderId,
+            receiverId = receiverId,
+            receiverEphemeralPublicKey = receiverEphemeralPublicKey
+        )
+        val signature = sign(transcript.toByteArray(Charsets.UTF_8))
+        return SessionSetup.Valid(
+            ReceiverSession(
+                sessionKey = sessionKey,
+                receiverEphemeralPublicKey = receiverEphemeralPublicKey,
+                receiverEphemeralSignature = signature
+            )
         )
     }
 

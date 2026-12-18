@@ -9,8 +9,10 @@ import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyBenchmarkProtocol
 import app.localbridge.shared.core.LobbyBenchmarkStore
+import app.localbridge.shared.core.LobbyChunkProtocol
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyIdentityCrypto
+import app.localbridge.shared.core.LobbyPairingProtocol
 import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyRequestAuth
@@ -356,52 +358,54 @@ class TransferServer(
         val nonce = body.optString("nonce")
         val signature = body.optString("signature")
         val peerName = body.optString("name", "LoBBY device").take(80)
-        val peerAvatarId = ProfileAvatarPreset.fromId(body.optString("avatarId", "")).id
-        val peerAvatarColorId = ProfileAvatarColorPreset.fromId(body.optString("avatarColorId", "")).id
-        if (peerId.isBlank() || publicKey.isBlank() || nonce.length !in 16..128) {
-            return respondError(exchange, 400, "Invalid device identity")
-        }
-        if (LobbyIdentityCrypto.deviceId(publicKey) != peerId) {
-            return respondError(exchange, 403, "Invalid device identity")
-        }
-        val signed = LobbyWire.pairingPayload(peerId, nonce, publicKey).toByteArray(Charsets.UTF_8)
-        if (!LobbyIdentityCrypto.verify(publicKey, signed, signature)) {
-            return respondError(exchange, 403, "Identity signature failed")
-        }
-        val own = identityStore.identity()
-        val code = LobbyIdentityCrypto.pairingCode(publicKey, own.publicKey, nonce)
-        val request = PendingPair(
-            nonce = nonce,
+        val verified = when (val check = LobbyPairingProtocol.verifyRequest(
             peerId = peerId,
-            peerName = peerName,
             publicKey = publicKey,
-            code = code,
+            nonce = nonce,
+            signature = signature,
+            name = peerName,
+            rawAvatarId = body.optString("avatarId", ""),
+            rawAvatarColorId = body.optString("avatarColorId", ""),
+            invalidIdentityStatus = 400,
+            invalidNonceStatus = 400,
+            localIdentity = identityStore::identity
+        )) {
+            is LobbyPairingProtocol.RequestCheck.Valid -> check
+            is LobbyPairingProtocol.RequestCheck.Rejected ->
+                return respondError(exchange, check.statusCode, check.message)
+        }
+        val request = PendingPair(
+            nonce = verified.request.nonce,
+            peerId = verified.request.peerId,
+            peerName = verified.request.peerName,
+            publicKey = verified.request.publicKey,
+            code = verified.request.code,
             createdAt = System.currentTimeMillis(),
-            avatarId = peerAvatarId,
-            avatarColorId = peerAvatarColorId
+            avatarId = verified.request.avatarId,
+            avatarColorId = verified.request.avatarColorId
         )
-        pendingPairs[nonce] = request
+        pendingPairs[request.nonce] = request
         if (autoAcceptPairs) {
             request.state = "accepted"
             identityStore.trust(
                 TrustedPeerInfo(
-                    deviceId = peerId,
-                    name = peerName,
-                    publicKey = publicKey,
+                    deviceId = request.peerId,
+                    name = request.peerName,
+                    publicKey = request.publicKey,
                     addedAt = System.currentTimeMillis(),
-                    avatarId = peerAvatarId,
-                    avatarColorId = peerAvatarColorId
+                    avatarId = request.avatarId,
+                    avatarColorId = request.avatarColorId
                 )
             )
         } else {
             onPairRequest?.invoke(
                 PairingRequestUi(
-                    nonce = nonce,
-                    name = peerName,
-                    code = code,
-                    peerId = peerId,
-                    avatarId = peerAvatarId,
-                    avatarColorId = peerAvatarColorId
+                    nonce = request.nonce,
+                    name = request.peerName,
+                    code = request.code,
+                    peerId = request.peerId,
+                    avatarId = request.avatarId,
+                    avatarColorId = request.avatarColorId
                 )
             )
         }
@@ -409,9 +413,18 @@ class TransferServer(
             exchange,
             JSONObject()
                 .put("status", request.state)
-                .put("nonce", nonce)
-                .put("code", code)
-                .put("identity", LobbyProtocolJson.identityJson(own, deviceName, avatarId, avatarColorId, protocol = 1))
+                .put("nonce", request.nonce)
+                .put("code", request.code)
+                .put(
+                    "identity",
+                    LobbyProtocolJson.identityJson(
+                        verified.localIdentity,
+                        deviceName,
+                        avatarId,
+                        avatarColorId,
+                        protocol = 1
+                    )
+                )
         )
     }
 
@@ -490,26 +503,20 @@ class TransferServer(
         val total = request.totalBytes
 
         val own = identityStore.identity()
-        val receiverEphemeral = LobbyCrypto.createEphemeralKeyPair()
-        val receiverPublicKey = LobbyCrypto.encodePublicKey(receiverEphemeral)
-        val sessionKey = runCatching {
-            LobbyCrypto.deriveSessionKey(
-                receiverEphemeral.private,
-                senderEphemeralPublicKey,
-                transferId,
-                senderId,
-                own.deviceId
-            )
-        }.getOrElse {
-            return respondError(exchange, 400, "Invalid ephemeral session key")
-        }
-        val transcript = LobbyWire.sessionTranscript(
+        val session = when (val setup = LobbyTransferProtocol.establishReceiverSession(
             transferId = transferId,
             senderId = senderId,
+            senderEphemeralPublicKey = senderEphemeralPublicKey,
             receiverId = own.deviceId,
-            receiverEphemeralPublicKey = receiverPublicKey
-        )
-        val receiverSignature = identityStore.sign(transcript.toByteArray(Charsets.UTF_8))
+            sign = identityStore::sign
+        )) {
+            is LobbyTransferProtocol.SessionSetup.Valid -> setup.session
+            is LobbyTransferProtocol.SessionSetup.Rejected ->
+                return respondError(exchange, setup.statusCode, setup.message)
+        }
+        val sessionKey = session.sessionKey
+        val receiverPublicKey = session.receiverEphemeralPublicKey
+        val receiverSignature = session.receiverEphemeralSignature
         val incoming = Incoming(
             id = transferId,
             senderId = senderId,
@@ -555,28 +562,34 @@ class TransferServer(
     }
 
     private fun handleChunk(exchange: HttpExchange, path: String) {
-        val match = LobbyRoutes.TRANSFER_CHUNK.matchEntire(path)
-            ?: return respondError(exchange, 400, "Invalid chunk route")
-        val id = match.groupValues[1]
-        val fileIndex = match.groupValues[2].toInt()
-        val chunkIndex = match.groupValues[3].toInt()
-        val incoming = incomingTransfers[id]
+        val route = when (val parsed = LobbyChunkProtocol.parseRoute(path)) {
+            is LobbyChunkProtocol.RouteCheck.Valid -> parsed.route
+            is LobbyChunkProtocol.RouteCheck.Rejected ->
+                return respondError(exchange, parsed.statusCode, parsed.message)
+        }
+        val incoming = incomingTransfers[route.transferId]
             ?: return respondError(exchange, 404, "Transfer session not found")
         if (!verifySession(incoming, exchange, path)) {
             return respondError(exchange, 403, "Transfer session authentication failed")
         }
-        val file = incoming.fileStates.getOrNull(fileIndex)
+        val file = incoming.fileStates.getOrNull(route.fileIndex)
             ?: return respondError(exchange, 404, "File index not found")
-        val range = LobbyWire.chunkRange(file.meta.size, incoming.chunkSize, chunkIndex)
-            ?: return respondError(exchange, 400, "Chunk index is out of range")
-        val offset = range.offset
-        val expectedLength = range.length
-        val expectedEncryptedLength = LobbyCrypto.encryptedLength(expectedLength)
-        val contentLength = exchange.requestHeaders.getFirst("Content-Length")?.toLongOrNull()
-            ?: return respondError(exchange, 411, "Chunk content length is required")
-        if (contentLength != expectedEncryptedLength) {
-            return respondError(exchange, 400, "Chunk content length mismatch")
+        val window = when (val checked = LobbyChunkProtocol.validateWindow(
+            route = route,
+            fileSize = file.meta.size,
+            chunkSize = incoming.chunkSize,
+            contentLengthHeader = exchange.requestHeaders.getFirst("Content-Length")
+        )) {
+            is LobbyChunkProtocol.WindowCheck.Valid -> checked.window
+            is LobbyChunkProtocol.WindowCheck.Rejected ->
+                return respondError(exchange, checked.statusCode, checked.message)
         }
+        val fileIndex = route.fileIndex
+        val chunkIndex = route.chunkIndex
+        val offset = window.offset
+        val expectedLength = window.length
+        val expectedEncryptedLength = window.encryptedLength
+        val contentLength = window.contentLength
 
         synchronized(incoming) {
             if (incoming.state !in setOf("accepted", "receiving") || incoming.finalizing.get()) {

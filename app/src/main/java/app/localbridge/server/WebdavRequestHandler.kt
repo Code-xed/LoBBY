@@ -81,10 +81,7 @@ internal class WebdavRequestHandler(
 
     private fun resolveFile(path: String): File? {
         val root = webdavFileRoot ?: return null
-        val candidate = LobbyWebdav.decodeSegments(path).fold(root) { parent, child -> File(parent, child) }
-        val canonicalRoot = root.canonicalFile
-        val canonical = candidate.canonicalFile
-        return canonical.takeIf { it.path == canonicalRoot.path || it.path.startsWith(canonicalRoot.path + File.separator) }
+        return LobbyWebdav.resolveUnderRoot(root, LobbyWebdav.decodeSegments(path))
     }
 
     /** Uses DocumentsContract's children query for one directory only. */

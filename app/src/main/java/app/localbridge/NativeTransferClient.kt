@@ -14,8 +14,8 @@ import app.localbridge.shared.core.LobbyBenchmarkTransport
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyHttp
+import app.localbridge.shared.core.LobbyPairingFlow
 import app.localbridge.shared.core.LobbyPorts
-import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyTransferFlow
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONObject
@@ -90,52 +90,41 @@ internal class NativeTransferClient(context: Context) {
                 val local = LobbyIdentity.get(context)
                 val profile = localProfile()
                 val nonce = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "")
-                val payload = LobbyWire.pairingPayload(local.deviceId, nonce, local.publicKey)
-                val body = LobbyProtocolJson.pairRequestJson(
-                    identity = local,
-                    name = "LoBBY-${profile.displayName}",
+                val paired = LobbyPairingFlow.requestPairing(
+                    fallbackPeerName = device.name,
+                    localIdentity = local,
+                    senderName = "LoBBY-${profile.displayName}",
                     avatarId = profile.avatarId,
                     avatarColorId = profile.avatarColorId,
                     nonce = nonce,
-                    signature = LobbyIdentity.sign(context, payload.toByteArray(Charsets.UTF_8))
+                    sign = { LobbyIdentity.sign(context, it) },
+                    sendRequest = { body -> requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body) },
+                    fetchStatus = { requestJson(device.baseUrl + LobbyApi.pairStatus(nonce), "GET") },
+                    isCancelled = { cancelled.get() },
+                    onStarted = { peer ->
+                        onPeerProfile(
+                            device.copy(
+                                deviceId = peer.deviceId,
+                                name = peer.name,
+                                avatarId = peer.avatarId,
+                                avatarColorId = peer.avatarColorId
+                            )
+                        )
+                        onCode(peer.code, peer.name, peer.deviceId)
+                    }
                 )
-                val start = requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body.toString())
-                val remote = LobbyProtocolJson.parsePeerIdentity(start.getJSONObject("identity"), device.name)
-                val remoteId = remote.deviceId
-                val remoteKey = remote.publicKey
-                if (LobbyIdentityCrypto.deviceId(remoteKey) != remoteId) throw IOException("Remote identity fingerprint is invalid")
-                val expectedCode = LobbyIdentityCrypto.pairingCode(local.publicKey, remoteKey, nonce)
-                if (start.getString("code") != expectedCode) throw IOException("Pairing verification code mismatch")
-                val remoteName = remote.name
-                val resolved = device.copy(
-                    deviceId = remoteId,
-                    name = remoteName,
-                    avatarId = remote.avatarId,
-                    avatarColorId = remote.avatarColorId
-                )
-                onPeerProfile(resolved)
-                onCode(expectedCode, remoteName, remoteId)
-                var status = "pending"
-                for (attempt in 0 until 180) {
-                    if (cancelled.get()) throw InterruptedException("Pairing cancelled")
-                    val result = requestJson(device.baseUrl + LobbyApi.pairStatus(nonce), "GET")
-                    status = result.optString("status", "pending")
-                    if (status != "pending") break
-                    Thread.sleep(1000)
-                }
-                if (status != "accepted") throw IOException(if (status == "declined") "Pairing was declined" else "Pairing timed out")
                 LobbyIdentity.trustPeer(
                     context,
                     TrustedPeerInfo(
-                        deviceId = remoteId,
-                        name = remoteName,
-                        publicKey = remoteKey,
+                        deviceId = paired.deviceId,
+                        name = paired.name,
+                        publicKey = paired.publicKey,
                         addedAt = System.currentTimeMillis(),
-                        avatarId = resolved.avatarId,
-                        avatarColorId = resolved.avatarColorId
+                        avatarId = paired.avatarId,
+                        avatarColorId = paired.avatarColorId
                     )
                 )
-                onFinished(true, "Paired with ${remoteName.removePrefix("LoBBY-")}")
+                onFinished(true, "Paired with ${paired.name.removePrefix("LoBBY-")}")
             } catch (error: Exception) {
                 onFinished(false, error.message ?: "Pairing failed")
             }

@@ -2,6 +2,7 @@ package app.localbridge.desktop.core
 
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.core.LobbyWebdav
+import app.localbridge.shared.core.LobbyWebdavAuth
 import com.sun.net.httpserver.HttpExchange
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,7 +14,6 @@ import java.net.URLDecoder
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.KeyStore
-import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.KeyManagerFactory
@@ -131,23 +131,11 @@ class DesktopWebdavHandler(
     private fun authorized(exchange: HttpExchange): Boolean {
         val required = auth ?: return true
         if (required.user.isBlank() || required.password.isBlank()) return true
-        val header = exchange.requestHeaders.getFirst("Authorization") ?: return false
-        if (!header.startsWith("Basic ", ignoreCase = true)) return false
-        val decoded = runCatching {
-            Base64.getDecoder().decode(header.substringAfter(' ').trim()).toString(Charsets.UTF_8)
-        }.getOrNull() ?: return false
-        val user = decoded.substringBefore(':', "")
-        val password = decoded.substringAfter(':', "")
-        return constantTimeEquals(user, required.user) && constantTimeEquals(password, required.password)
-    }
-
-    private fun constantTimeEquals(a: String, b: String): Boolean {
-        val left = a.toByteArray(Charsets.UTF_8)
-        val right = b.toByteArray(Charsets.UTF_8)
-        if (left.size != right.size) return false
-        var result = 0
-        for (index in left.indices) result = result or (left[index].toInt() xor right[index].toInt())
-        return result == 0
+        return LobbyWebdavAuth.allowsBasic(
+            exchange.requestHeaders.getFirst("Authorization"),
+            required.user,
+            required.password
+        )
     }
 
     private fun decodeRelative(raw: String): String =

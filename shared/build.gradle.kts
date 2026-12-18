@@ -37,6 +37,14 @@ kotlin {
         }
         getByName("androidMain").dependsOn(jvmSharedMain)
         getByName("desktopMain").dependsOn(jvmSharedMain)
+
+        // Wire the shared iOS source set explicitly because the default
+        // hierarchy template is skipped when custom dependsOn edges are used.
+        val iosMain = maybeCreate("iosMain")
+        iosMain.dependsOn(getByName("commonMain"))
+        getByName("iosArm64Main").dependsOn(iosMain)
+        getByName("iosSimulatorArm64Main").dependsOn(iosMain)
+        getByName("iosX64Main").dependsOn(iosMain)
         jvmSharedMain.dependencies {
             // Provided by android.jar on Android and by desktopApp's runtime dependency.
             compileOnly("org.json:json:20240303")

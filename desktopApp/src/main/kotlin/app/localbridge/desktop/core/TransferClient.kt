@@ -14,7 +14,7 @@ import app.localbridge.shared.core.LobbyBenchmarkTransport
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyHttp
 import app.localbridge.shared.core.LobbyIdentityCrypto
-import app.localbridge.shared.core.LobbyProtocolJson
+import app.localbridge.shared.core.LobbyPairingFlow
 import app.localbridge.shared.core.LobbyTransferFlow
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONObject
@@ -76,49 +76,29 @@ class TransferClient(
     ): TrustedPeerInfo {
         val local = identityStore.identity()
         val nonce = UUID.randomUUID().toString().replace("-", "")
-        val body = LobbyProtocolJson.pairRequestJson(
-            identity = local,
-            name = deviceName.take(80),
+        val paired = LobbyPairingFlow.requestPairing(
+            fallbackPeerName = device.name,
+            localIdentity = local,
+            senderName = deviceName.take(80),
             avatarId = ProfileAvatarPreset.fromId(avatarId).id,
             avatarColorId = ProfileAvatarColorPreset.fromId(avatarColorId).id,
             nonce = nonce,
-            signature = identityStore.sign(LobbyWire.pairingPayload(local.deviceId, nonce, local.publicKey).toByteArray(Charsets.UTF_8))
+            sign = identityStore::sign,
+            sendRequest = { body -> requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body) },
+            fetchStatus = { requestJson(device.baseUrl + LobbyApi.pairStatus(nonce), "GET") },
+            isCancelled = cancelled,
+            onStarted = { onCode(PairCodeUi(it.name, it.code)) }
         )
-        val started = requestJson(device.baseUrl + LobbyApi.PAIR_REQUEST, "POST", body.toString())
-        val remote = LobbyProtocolJson.parsePeerIdentity(started.getJSONObject("identity"), device.name)
-        val remoteId = remote.deviceId
-        val remoteKey = remote.publicKey
-        val remoteName = remote.name
-        if (LobbyIdentityCrypto.deviceId(remoteKey) != remoteId) {
-            throw IOException("Remote identity fingerprint is invalid")
-        }
-        val expectedCode = LobbyIdentityCrypto.pairingCode(local.publicKey, remoteKey, nonce)
-        if (started.optString("code") != expectedCode) {
-            throw IOException("Pairing verification code mismatch")
-        }
-        onCode(PairCodeUi(remoteName, expectedCode))
-
-        var status = started.optString("status", "pending")
-        for (attempt in 0 until 180) {
-            if (cancelled()) throw InterruptedException("Pairing cancelled")
-            if (status == "accepted") {
-                val peer = TrustedPeerInfo(
-                    deviceId = remoteId,
-                    name = remoteName,
-                    publicKey = remoteKey,
-                    addedAt = System.currentTimeMillis(),
-                    avatarId = remote.avatarId,
-                    avatarColorId = remote.avatarColorId
-                )
-                identityStore.trust(peer)
-                return peer
-            }
-            if (status == "declined") throw IOException("Pairing was declined")
-            Thread.sleep(1_000L)
-            val result = requestJson(device.baseUrl + LobbyApi.pairStatus(nonce), "GET")
-            status = result.optString("status", "pending")
-        }
-        throw IOException("Pairing timed out")
+        val peer = TrustedPeerInfo(
+            deviceId = paired.deviceId,
+            name = paired.name,
+            publicKey = paired.publicKey,
+            addedAt = System.currentTimeMillis(),
+            avatarId = paired.avatarId,
+            avatarColorId = paired.avatarColorId
+        )
+        identityStore.trust(peer)
+        return peer
     }
 
     fun send(

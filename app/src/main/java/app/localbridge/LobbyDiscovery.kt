@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import app.localbridge.shared.DevicePlatform
+import app.localbridge.shared.core.LobbyDiscoveryCodec
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -37,17 +39,22 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
         stopAdvertising()
         val isTablet = appContext.resources.configuration.smallestScreenWidthDp >= 600
         val displayName = deviceName.removePrefix("LoBBY-").take(48)
+        val attributes = LobbyDiscoveryCodec.attributes(
+            LobbyDiscoveryCodec.Advertisement(
+                deviceName = deviceName,
+                sharePath = sharePath,
+                deviceId = deviceId,
+                platform = if (isTablet) DevicePlatform.TABLET else DevicePlatform.ANDROID,
+                avatarId = avatarId,
+                avatarColorId = avatarColorId,
+                wifiCapability = WifiCapabilityProbe.probeLocal(appContext)
+            )
+        )
         val service = NsdServiceInfo().apply {
             serviceName = "LoBBY-$displayName"
             serviceType = SERVICE_TYPE
             setPort(port)
-            setAttribute("path", sharePath)
-            setAttribute("name", displayName)
-            setAttribute("plat", if (isTablet) "tablet" else "android")
-            setAttribute("wcap", WifiCapabilityProbe.probeLocal(appContext).toTxt())
-            setAttribute("av", app.localbridge.shared.ProfileAvatarPreset.fromId(avatarId).id)
-            setAttribute("ac", app.localbridge.shared.ProfileAvatarColorPreset.fromId(avatarColorId).id)
-            deviceId?.let { setAttribute("id", it.take(64)) }
+            attributes.forEach { (key, value) -> setAttribute(key, value) }
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) = Unit
@@ -122,41 +129,13 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
             @Suppress("DEPRECATION")
             info.host?.hostAddress
         } ?: return
-        if (info.port !in 1..65535) return
-        val advertisedPath = info.attributes["path"]?.toString(Charsets.UTF_8)
-            ?.takeIf { it.matches(Regex("/[A-Za-z0-9_/-]+")) && !it.contains("//") }
-            ?: "/files"
-        val advertisedId = info.attributes["id"]?.toString(Charsets.UTF_8)?.takeIf { it.matches(Regex("[a-fA-F0-9]{16,64}")) }
-        val advertisedPlatform = app.localbridge.shared.DevicePlatform.fromTxt(
-            info.attributes["plat"]?.toString(Charsets.UTF_8)
-        )
-        val advertisedWifi = app.localbridge.shared.WifiCapabilityInfo.fromTxt(
-            info.attributes["wcap"]?.toString(Charsets.UTF_8)
-        )
-        val advertisedName = info.attributes["name"]?.toString(Charsets.UTF_8)
-            ?.removePrefix("LoBBY-")
-            ?.trim()
-            ?.take(48)
-            ?.takeIf { it.isNotBlank() }
-            ?.let { "LoBBY-$it" }
-            ?: info.serviceName
-        val advertisedAvatar = app.localbridge.shared.ProfileAvatarPreset.fromId(
-            info.attributes["av"]?.toString(Charsets.UTF_8)
-        ).id
-        val advertisedAvatarColor = app.localbridge.shared.ProfileAvatarColorPreset.fromId(
-            info.attributes["ac"]?.toString(Charsets.UTF_8)
-        ).id
-        found[info.serviceName] = app.localbridge.shared.DiscoveredDevice(
-            name = advertisedName,
+        val attributes = info.attributes.mapValues { (_, value) -> value.toString(Charsets.UTF_8) }
+        found[info.serviceName] = LobbyDiscoveryCodec.parse(
+            serviceName = info.serviceName,
             host = host,
             port = info.port,
-            sharePath = advertisedPath,
-            deviceId = advertisedId,
-            platform = advertisedPlatform,
-            wifiCapability = advertisedWifi,
-            avatarId = advertisedAvatar,
-            avatarColorId = advertisedAvatarColor
-        )
+            attributes = attributes
+        ) ?: return
         publish()
     }
 

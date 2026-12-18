@@ -37,6 +37,10 @@ kotlin {
         }
         getByName("androidMain").dependsOn(jvmSharedMain)
         getByName("desktopMain").dependsOn(jvmSharedMain)
+        jvmSharedMain.dependencies {
+            // Provided by android.jar on Android and by desktopApp's runtime dependency.
+            compileOnly("org.json:json:20240303")
+        }
 
         androidMain.dependencies {
             implementation("androidx.core:core-ktx:1.15.0")

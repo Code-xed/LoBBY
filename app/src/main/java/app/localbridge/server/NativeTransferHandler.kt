@@ -10,6 +10,8 @@ import app.localbridge.LobbyPreferencesStore
 import app.localbridge.TransferFileInfo
 import app.localbridge.TransferHistoryEntry
 import app.localbridge.TransferHistoryStore
+import app.localbridge.shared.DeviceIdentity
+import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyWire
@@ -156,9 +158,9 @@ internal class NativeTransferHandler(
         showServerNotification(context, suppressNotifications, id, title, text, transferId, openInbox, previewCandidates)
     }
 
-    private fun ownIdentity(): LobbyIdentity.Identity = LobbyIdentity.get(context)
+    private fun ownIdentity(): DeviceIdentity = LobbyIdentity.get(context)
 
-    private fun identityJson(identity: LobbyIdentity.Identity): JSONObject {
+    private fun identityJson(identity: DeviceIdentity): JSONObject {
         val profile = LobbyPreferencesStore(context).loadLocalProfile(android.os.Build.MODEL ?: "LoBBY Device")
         return JSONObject()
             .put("deviceId", identity.deviceId)
@@ -392,7 +394,7 @@ internal class NativeTransferHandler(
         if (accept) {
             LobbyIdentity.trustPeer(
                 context,
-                LobbyIdentity.TrustedPeer(
+                TrustedPeerInfo(
                     deviceId = request.peerId,
                     name = request.peerName,
                     publicKey = request.publicKey,

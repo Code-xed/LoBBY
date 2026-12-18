@@ -12,7 +12,6 @@ import app.localbridge.desktop.core.DesktopWebdavHandler
 import app.localbridge.desktop.core.HistoryStore
 import app.localbridge.desktop.core.IdentityStore
 import app.localbridge.desktop.core.IncomingOfferUi
-import app.localbridge.desktop.core.LocalIdentity
 import app.localbridge.desktop.core.PairCodeUi
 import app.localbridge.desktop.core.PairingRequestUi
 import app.localbridge.desktop.core.SendFileUi
@@ -20,13 +19,14 @@ import app.localbridge.desktop.core.SendUiState
 import app.localbridge.desktop.core.SettingsStore
 import app.localbridge.desktop.core.TransferClient
 import app.localbridge.desktop.core.TransferServer
-import app.localbridge.desktop.core.TrustedPeer
 import app.localbridge.desktop.core.formatBytes
 import app.localbridge.desktop.core.mimeTypeOf
 import app.localbridge.desktop.core.webdavSslContext
+import app.localbridge.shared.DeviceIdentity
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.PairBenchmark
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyPorts
 import java.io.File
 import java.net.Inet4Address
@@ -105,7 +105,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
     )
         private set
 
-    private val identity: LocalIdentity get() = identityStore.identity()
+    private val identity: DeviceIdentity get() = identityStore.identity()
     private var server: TransferServer? = null
     @Volatile private var sendStateCache: SendUiState? = null
     var sendState by mutableStateOf<SendUiState?>(null)
@@ -133,7 +133,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
         autoOffScheduler.scheduleWithFixedDelay({ checkAutoOff() }, 15L, 15L, TimeUnit.SECONDS)
     }
 
-    fun identity(): LocalIdentity = identity
+    fun identity(): DeviceIdentity = identity
 
     fun isTrusted(device: DiscoveredDevice): Boolean =
         device.deviceId?.let { id -> trustedPeers.any { it.deviceId == id } } == true
@@ -642,13 +642,13 @@ class DesktopController(root: File = AppPaths.dataDir) {
         return true
     }
 
-    fun forgetPeer(peer: TrustedPeer) {
+    fun forgetPeer(peer: TrustedPeerInfo) {
         identityStore.forget(peer.deviceId)
         trustedPeers = identityStore.peers()
         notice = "Forgot ${peer.name.removePrefix("LoBBY-")}"
     }
 
-    fun renamePeer(peer: TrustedPeer, name: String): Boolean {
+    fun renamePeer(peer: TrustedPeerInfo, name: String): Boolean {
         val clean = name.trim().ifBlank { "LoBBY device" }.take(80)
         identityStore.rename(peer.deviceId, clean)
         trustedPeers = identityStore.peers()

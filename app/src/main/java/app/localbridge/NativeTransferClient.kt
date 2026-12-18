@@ -6,7 +6,9 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Base64
+import app.localbridge.shared.DeviceIdentity
 import app.localbridge.shared.LocalProfile
+import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyPorts
@@ -124,7 +126,7 @@ internal class NativeTransferClient(context: Context) {
                 if (status != "accepted") throw IOException(if (status == "declined") "Pairing was declined" else "Pairing timed out")
                 LobbyIdentity.trustPeer(
                     context,
-                    LobbyIdentity.TrustedPeer(
+                    TrustedPeerInfo(
                         deviceId = remoteId,
                         name = remoteName,
                         publicKey = remoteKey,
@@ -704,7 +706,7 @@ internal class NativeTransferClient(context: Context) {
                     if (!wasAlreadyTrusted) {
                         LobbyIdentity.trustPeer(
                             context,
-                            LobbyIdentity.TrustedPeer(localIdentity.deviceId, "LoBBY-Loopback", localIdentity.publicKey, System.currentTimeMillis())
+                            TrustedPeerInfo(localIdentity.deviceId, "LoBBY-Loopback", localIdentity.publicKey, System.currentTimeMillis())
                         )
                     }
                     app.localbridge.shared.DiscoveredDevice("LoBBY-Loopback", "127.0.0.1", server.listeningPort, "/files", localIdentity.deviceId)
@@ -829,7 +831,7 @@ internal class NativeTransferClient(context: Context) {
         fileIndex: Int,
         chunkIndex: Int,
         payloadSize: Int,
-        identity: LobbyIdentity.Identity,
+        identity: DeviceIdentity,
         cancelled: AtomicBoolean,
         activeConnections: MutableSet<HttpURLConnection>,
         customBytes: ByteArray? = null
@@ -889,7 +891,7 @@ internal class NativeTransferClient(context: Context) {
         }
     }
 
-    private fun cleanupBenchmark(device: app.localbridge.shared.DiscoveredDevice, testId: String, identity: LobbyIdentity.Identity) {
+    private fun cleanupBenchmark(device: app.localbridge.shared.DiscoveredDevice, testId: String, identity: DeviceIdentity) {
         val timestamp = System.currentTimeMillis()
         val nonce = UUID.randomUUID().toString().replace("-", "")
         val canonical = "BENCH-CLEAN|${identity.deviceId}|$timestamp|$nonce|$testId"

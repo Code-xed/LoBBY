@@ -1,5 +1,6 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.DeviceIdentity
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.PairBenchmark
 import app.localbridge.shared.ProfileAvatarColorPreset
@@ -7,6 +8,7 @@ import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
+import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyWire
@@ -66,7 +68,7 @@ class TransferClient(
         device: DiscoveredDevice,
         onCode: (PairCodeUi) -> Unit,
         cancelled: () -> Boolean
-    ): TrustedPeer {
+    ): TrustedPeerInfo {
         val local = identityStore.identity()
         val nonce = UUID.randomUUID().toString().replace("-", "")
         val body = JSONObject()
@@ -98,7 +100,7 @@ class TransferClient(
         for (attempt in 0 until 180) {
             if (cancelled()) throw InterruptedException("Pairing cancelled")
             if (status == "accepted") {
-                val peer = TrustedPeer(
+                val peer = TrustedPeerInfo(
                     deviceId = remoteId,
                     name = remoteName,
                     publicKey = remoteKey,
@@ -464,7 +466,7 @@ class TransferClient(
         val worker = Thread({
             var loopbackServer: TransferServer? = null
             var loopbackDir: File? = null
-            var loopbackIdentity: LocalIdentity? = null
+            var loopbackIdentity: DeviceIdentity? = null
             var forgetLoopbackTrust = false
             var result: PairBenchmark? = null
             var message = "Benchmark failed"
@@ -493,7 +495,7 @@ class TransferClient(
                     if (!wasAlreadyTrusted) {
                         forgetLoopbackTrust = true
                         identityStore.trust(
-                            TrustedPeer(
+                            TrustedPeerInfo(
                                 deviceId = localIdentity.deviceId,
                                 name = "LOBBY-Loopback",
                                 publicKey = localIdentity.publicKey,
@@ -698,7 +700,7 @@ class TransferClient(
         fileIndex: Int,
         chunkIndex: Int,
         payloadSize: Int,
-        identity: LocalIdentity,
+        identity: DeviceIdentity,
         cancelled: AtomicBoolean,
         activeConnections: MutableSet<HttpURLConnection>,
         customBytes: ByteArray? = null
@@ -757,7 +759,7 @@ class TransferClient(
     private fun cleanupBenchmark(
         device: DiscoveredDevice,
         testId: String,
-        identity: LocalIdentity
+        identity: DeviceIdentity
     ) {
         val timestamp = System.currentTimeMillis()
         val nonce = UUID.randomUUID().toString().replace("-", "")
@@ -851,7 +853,7 @@ class TransferClient(
         throw lastError ?: IOException("Chunk upload failed")
     }
 
-    private fun cancelRemote(device: DiscoveredDevice, transferId: String, local: LocalIdentity) {
+    private fun cancelRemote(device: DiscoveredDevice, transferId: String, local: DeviceIdentity) {
         val timestamp = System.currentTimeMillis()
         val canonical = LobbyWire.cancellationCanonical(transferId, local.deviceId, timestamp)
         val body = JSONObject()

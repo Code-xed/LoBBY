@@ -76,7 +76,6 @@ import app.localbridge.desktop.core.IncomingOfferUi
 import app.localbridge.desktop.core.PairCodeUi
 import app.localbridge.desktop.core.PairingRequestUi
 import app.localbridge.desktop.core.SendUiState
-import app.localbridge.desktop.core.TrustedPeer
 import app.localbridge.desktop.core.decodeTransferPreview
 import app.localbridge.desktop.core.formatBytes
 import app.localbridge.shared.DevicePlatform
@@ -89,6 +88,7 @@ import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.StatusPill
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TransferProfile
+import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyThemePack
@@ -701,7 +701,7 @@ private fun DeviceCard(controller: DesktopController, device: DiscoveredDevice) 
 }
 
 @Composable
-private fun TrustedPeerRow(peer: TrustedPeer) {
+private fun TrustedPeerRow(peer: TrustedPeerInfo) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = CardShape,
@@ -1221,7 +1221,7 @@ private fun SettingsScreen(controller: DesktopController) {
     var keystorePassword by remember(controller.settings.webdavKeystorePassword) { mutableStateOf(controller.settings.webdavKeystorePassword) }
     var themeMode by remember(controller.settings.themeMode) { mutableStateOf(controller.settings.themeMode) }
     var themePack by remember(controller.settings.themePack) { mutableStateOf(controller.settings.themePack) }
-    var renamingPeer by remember { mutableStateOf<TrustedPeer?>(null) }
+    var renamingPeer by remember { mutableStateOf<TrustedPeerInfo?>(null) }
     var renameValue by remember { mutableStateOf("") }
 
     Column(

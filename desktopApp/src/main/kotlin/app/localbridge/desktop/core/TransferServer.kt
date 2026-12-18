@@ -4,6 +4,7 @@ import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyPorts
@@ -282,7 +283,7 @@ class TransferServer(
         request.state = if (accept) "accepted" else "declined"
         if (accept) {
             identityStore.trust(
-                TrustedPeer(
+                TrustedPeerInfo(
                     deviceId = request.peerId,
                     name = request.peerName,
                     publicKey = request.publicKey,
@@ -382,7 +383,7 @@ class TransferServer(
         if (autoAcceptPairs) {
             request.state = "accepted"
             identityStore.trust(
-                TrustedPeer(
+                TrustedPeerInfo(
                     deviceId = peerId,
                     name = peerName,
                     publicKey = publicKey,

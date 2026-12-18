@@ -31,6 +31,7 @@ import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
+import app.localbridge.shared.TrustedPeerInfo
 import org.json.JSONObject
 
 /**
@@ -83,7 +84,7 @@ internal class TransferSessionController(
     var benchmarkPayloadMiB by mutableIntStateOf(4)
     var benchmarkFile by mutableStateOf<SharedItem?>(null)
 
-    var renamePeer by mutableStateOf<LobbyIdentity.TrustedPeer?>(null)
+    var renamePeer by mutableStateOf<TrustedPeerInfo?>(null)
     var renameDeviceName by mutableStateOf("")
 
     var activeTransferRef: TransferOperation? = null

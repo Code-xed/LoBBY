@@ -1,5 +1,6 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.DeviceIdentity
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TransferFileInfo
@@ -66,7 +67,7 @@ data class PairCodeUi(
 )
 
 internal fun identityJson(
-    identity: LocalIdentity,
+    identity: DeviceIdentity,
     name: String,
     avatarId: String = ProfileAvatarPreset.SIGIL.id,
     avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id

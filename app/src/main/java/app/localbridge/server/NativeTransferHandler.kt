@@ -585,11 +585,7 @@ internal class NativeTransferHandler(
             if (!transfer.finalizing.compareAndSet(false, true)) return errorResponse(Response.Status.CONFLICT, "Transfer is already being finalized")
         }
         return try {
-            val deadline = System.currentTimeMillis() + 10_000L
-            while (transfer.files.any { it.inFlightChunks.isNotEmpty() } && System.currentTimeMillis() < deadline) {
-                Thread.sleep(40L)
-            }
-            if (transfer.files.any { it.inFlightChunks.isNotEmpty() }) {
+            if (!LobbyChunkProtocol.awaitInFlightChunks { transfer.files.any { it.inFlightChunks.isNotEmpty() } }) {
                 return errorResponse(Response.Status.CONFLICT, "Transfer chunks are still being written; retry completion")
             }
             val allChunksPresent = transfer.files.all { file -> file.completedChunks.size >= LobbyWire.chunkCount(file.size, transfer.chunkSize) }

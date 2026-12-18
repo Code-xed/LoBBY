@@ -65,4 +65,18 @@ object LobbyChunkProtocol {
             )
         )
     }
+
+    fun awaitInFlightChunks(
+        timeoutMs: Long = 10_000L,
+        pollIntervalMs: Long = 40L,
+        nowMs: () -> Long = { System.currentTimeMillis() },
+        sleep: (Long) -> Unit = { Thread.sleep(it) },
+        hasInFlight: () -> Boolean
+    ): Boolean {
+        val deadline = nowMs() + timeoutMs
+        while (hasInFlight() && nowMs() < deadline) {
+            sleep(pollIntervalMs)
+        }
+        return !hasInFlight()
+    }
 }

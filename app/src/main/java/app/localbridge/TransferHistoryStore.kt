@@ -10,8 +10,7 @@ object TransferHistoryStore {
 
     @Synchronized
     internal fun add(context: Context, entry: TransferHistoryEntry) {
-        val current = load(context).filterNot { it.id == entry.id && it.name == entry.name }
-        val updated = (listOf(entry) + current).take(200)
+        val updated = LobbyHistoryCodec.addEntry(load(context), entry)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY, LobbyHistoryCodec.encodeEntries(updated))
@@ -25,7 +24,7 @@ object TransferHistoryStore {
 
     @Synchronized
     internal fun remove(context: Context, id: String, name: String) {
-        val updated = load(context).filterNot { it.id == id && it.name == name }
+        val updated = LobbyHistoryCodec.removeEntry(load(context), id, name)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY, LobbyHistoryCodec.encodeEntries(updated))
@@ -48,7 +47,7 @@ object TransferHistoryStore {
 
     internal fun hasUnseen(context: Context, entries: List<TransferHistoryEntry> = load(context)): Boolean {
         val lastSeen = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(LAST_SEEN_KEY, 0L)
-        return entries.any { it.status == "completed" && it.timestamp > lastSeen }
+        return LobbyHistoryCodec.hasUnseen(entries, lastSeen, completedOnly = true)
     }
 }
 

@@ -654,11 +654,7 @@ class TransferServer(
             }
         }
         try {
-            val deadline = System.currentTimeMillis() + 10_000L
-            while (incoming.fileStates.any { it.inFlightChunks.isNotEmpty() } && System.currentTimeMillis() < deadline) {
-                Thread.sleep(40L)
-            }
-            if (incoming.fileStates.any { it.inFlightChunks.isNotEmpty() }) {
+            if (!LobbyChunkProtocol.awaitInFlightChunks { incoming.fileStates.any { it.inFlightChunks.isNotEmpty() } }) {
                 return respondError(exchange, 409, "Transfer chunks are still being written; retry completion")
             }
             val allPresent = incoming.fileStates.all {

@@ -56,7 +56,7 @@ object LobbyIdentity {
 
     @Synchronized
     fun trustPeer(context: Context, peer: TrustedPeerInfo) {
-        writePeers(context, trustedPeers(context).filterNot { it.deviceId == peer.deviceId } + peer)
+        writePeers(context, LobbyTrustedPeersCodec.upsert(trustedPeers(context), peer))
     }
 
     fun findTrustedPeer(context: Context, deviceId: String): TrustedPeerInfo? =
@@ -64,12 +64,9 @@ object LobbyIdentity {
 
     @Synchronized
     fun renameTrustedPeer(context: Context, deviceId: String, name: String) {
-        val cleanName = name.trim().take(48).ifBlank { "LoBBY device" }
         writePeers(
             context,
-            trustedPeers(context).map { peer ->
-                if (peer.deviceId == deviceId) peer.copy(name = cleanName) else peer
-            }
+            LobbyTrustedPeersCodec.rename(trustedPeers(context), deviceId, name, maxLength = 48)
         )
     }
 
@@ -80,6 +77,6 @@ object LobbyIdentity {
 
     @Synchronized
     fun removeTrustedPeer(context: Context, deviceId: String) {
-        writePeers(context, trustedPeers(context).filterNot { it.deviceId == deviceId })
+        writePeers(context, LobbyTrustedPeersCodec.remove(trustedPeers(context), deviceId))
     }
 }

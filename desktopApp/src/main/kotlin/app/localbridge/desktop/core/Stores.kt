@@ -206,13 +206,12 @@ class HistoryStore(private val dataDir: File) {
     }
 
     fun add(entry: TransferHistoryEntry) = synchronized(lock) {
-        val current = load().filterNot { it.id == entry.id && it.name == entry.name }
-        val updated = (listOf(entry) + current).take(200)
+        val updated = LobbyHistoryCodec.addEntry(load(), entry)
         file.writeText(LobbyHistoryCodec.encodeSnapshot(updated, lastSeenAt), Charsets.UTF_8)
     }
 
     fun remove(id: String, name: String) = synchronized(lock) {
-        val updated = load().filterNot { it.id == id && it.name == name }
+        val updated = LobbyHistoryCodec.removeEntry(load(), id, name)
         write(updated)
     }
 
@@ -228,7 +227,7 @@ class HistoryStore(private val dataDir: File) {
     }
 
     fun hasUnseen(entries: List<TransferHistoryEntry> = load()): Boolean =
-        entries.any { it.timestamp > lastSeenAt }
+        LobbyHistoryCodec.hasUnseen(entries, lastSeenAt, completedOnly = false)
 
     private fun write(entries: List<TransferHistoryEntry>) {
         file.writeText(LobbyHistoryCodec.encodeSnapshot(entries, lastSeenAt), Charsets.UTF_8)

@@ -45,4 +45,23 @@ object LobbyTrustedPeersCodec {
         }
         return array.toString()
     }
+
+    fun cleanPeerName(name: String, maxLength: Int): String =
+        name.trim().take(maxLength).ifBlank { "LoBBY device" }
+
+    fun upsert(peers: List<TrustedPeerInfo>, peer: TrustedPeerInfo): List<TrustedPeerInfo> =
+        peers.filterNot { it.deviceId == peer.deviceId } + peer
+
+    fun remove(peers: List<TrustedPeerInfo>, deviceId: String): List<TrustedPeerInfo> =
+        peers.filterNot { it.deviceId == deviceId }
+
+    fun rename(
+        peers: List<TrustedPeerInfo>,
+        deviceId: String,
+        name: String,
+        maxLength: Int
+    ): List<TrustedPeerInfo> {
+        val clean = cleanPeerName(name, maxLength)
+        return peers.map { peer -> if (peer.deviceId == deviceId) peer.copy(name = clean) else peer }
+    }
 }

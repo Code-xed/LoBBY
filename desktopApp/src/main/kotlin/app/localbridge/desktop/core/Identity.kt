@@ -53,18 +53,17 @@ class IdentityStore(root: File) {
     fun findPeer(deviceId: String): TrustedPeerInfo? = peers().firstOrNull { it.deviceId == deviceId }
 
     fun trust(peer: TrustedPeerInfo) = synchronized(lock) {
-        val updated = peers().filterNot { it.deviceId == peer.deviceId } + peer
+        val updated = LobbyTrustedPeersCodec.upsert(peers(), peer)
         peersFile.writeText(LobbyTrustedPeersCodec.encode(updated), Charsets.UTF_8)
     }
 
     fun forget(deviceId: String) = synchronized(lock) {
-        val updated = peers().filterNot { it.deviceId == deviceId }
+        val updated = LobbyTrustedPeersCodec.remove(peers(), deviceId)
         peersFile.writeText(LobbyTrustedPeersCodec.encode(updated), Charsets.UTF_8)
     }
 
     fun rename(deviceId: String, name: String) = synchronized(lock) {
-        val clean = name.trim().ifBlank { "LoBBY device" }.take(80)
-        val updated = peers().map { if (it.deviceId == deviceId) it.copy(name = clean) else it }
+        val updated = LobbyTrustedPeersCodec.rename(peers(), deviceId, name, maxLength = 80)
         peersFile.writeText(LobbyTrustedPeersCodec.encode(updated), Charsets.UTF_8)
     }
 }

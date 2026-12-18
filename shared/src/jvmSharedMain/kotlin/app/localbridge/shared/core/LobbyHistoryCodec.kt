@@ -73,4 +73,25 @@ object LobbyHistoryCodec {
     } catch (_: Exception) {
         HistorySnapshot(emptyList(), 0L)
     }
+
+    fun addEntry(
+        entries: List<TransferHistoryEntry>,
+        entry: TransferHistoryEntry,
+        limit: Int = 200
+    ): List<TransferHistoryEntry> =
+        (listOf(entry) + entries.filterNot { it.id == entry.id && it.name == entry.name }).take(limit)
+
+    fun removeEntry(
+        entries: List<TransferHistoryEntry>,
+        id: String,
+        name: String
+    ): List<TransferHistoryEntry> =
+        entries.filterNot { it.id == id && it.name == name }
+
+    fun hasUnseen(
+        entries: List<TransferHistoryEntry>,
+        lastSeenAt: Long,
+        completedOnly: Boolean = false
+    ): Boolean =
+        entries.any { (!completedOnly || it.status == "completed") && it.timestamp > lastSeenAt }
 }

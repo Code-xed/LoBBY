@@ -200,4 +200,29 @@ class ReceiverProtocolTest {
         assertEquals("Identity signature failed", badSignature.message)
         assertFalse(remote.peers().any { it.deviceId == localIdentity.deviceId })
     }
+
+    @Test
+    fun `awaits in-flight chunks until cleared or deadline expires`() {
+        var now = 1_000L
+        var remainingPolls = 2
+        val cleared = LobbyChunkProtocol.awaitInFlightChunks(
+            timeoutMs = 500L,
+            pollIntervalMs = 40L,
+            nowMs = { now },
+            sleep = { dt -> now += dt; remainingPolls-- },
+            hasInFlight = { remainingPolls > 0 }
+        )
+        assertTrue(cleared)
+        assertEquals(1_080L, now)
+
+        var stuckNow = 1_000L
+        val timedOut = LobbyChunkProtocol.awaitInFlightChunks(
+            timeoutMs = 100L,
+            pollIntervalMs = 40L,
+            nowMs = { stuckNow },
+            sleep = { dt -> stuckNow += dt },
+            hasInFlight = { true }
+        )
+        assertFalse(timedOut)
+    }
 }

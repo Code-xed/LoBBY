@@ -1,0 +1,58 @@
+name: LoBBY Shared iOS CI
+
+on:
+  push:
+    branches-ignore:
+      - main
+    paths:
+      - 'shared/src/commonMain/**'
+      - 'shared/src/iosMain/**'
+      - 'shared/build.gradle.kts'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - '.github/workflows/shared-ios.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'shared/src/commonMain/**'
+      - 'shared/src/iosMain/**'
+      - 'shared/build.gradle.kts'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - '.github/workflows/shared-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile-ios:
+    name: Compile shared iOS targets
+    runs-on: macos-14
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compile shared commonMain for iOS targets
+        run: >-
+          gradle --no-daemon
+          :shared:compileKotlinIosSimulatorArm64
+          :shared:compileKotlinIosArm64
+          :shared:compileTestKotlinIosSimulatorArm64

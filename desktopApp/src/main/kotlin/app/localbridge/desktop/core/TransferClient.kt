@@ -10,10 +10,12 @@ import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyBenchmarkTransport
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyHttp
 import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyProtocolJson
+import app.localbridge.shared.core.LobbyTransferFlow
 import app.localbridge.shared.core.LobbyWire
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -410,24 +412,15 @@ class TransferClient(
         files: List<SendFileUi>,
         onProgress: (SendUiState) -> Unit,
         isCancelled: () -> Boolean
-    ): JSONObject {
-        var state = initialState
-        repeat(300) {
-            if (isCancelled()) throw InterruptedException("Transfer cancelled")
-            if (state == "declined") throw IOException("The receiving device declined the transfer")
-            if (state == "failed" || state == "cancelled") {
-                throw IOException("Receiver could not prepare the transfer")
-            }
-            if (state == "accepted" || state == "receiving") {
-                val response = requestJson(device.baseUrl + LobbyApi.transfer(transferId), "GET")
-                return LobbyProtocolJson.requireAcceptedReceiver(
-                    response = response,
-                    transferId = transferId,
-                    expectedReceiverId = expectedReceiverId,
-                    senderId = senderId,
-                    trustedReceiverKey = trustedReceiverKey
-                )
-            }
+    ): JSONObject = LobbyTransferFlow.awaitAcceptance(
+        transferId = transferId,
+        initialState = initialState,
+        expectedReceiverId = expectedReceiverId,
+        senderId = senderId,
+        trustedReceiverKey = trustedReceiverKey,
+        fetchTransferStatus = { requestJson(device.baseUrl + LobbyApi.transfer(transferId), "GET") },
+        isCancelled = isCancelled,
+        onWaiting = {
             onProgress(
                 SendUiState(
                     deviceName = device.name,
@@ -436,12 +429,8 @@ class TransferClient(
                     files = files
                 )
             )
-            Thread.sleep(1_000L)
-            val response = requestJson(device.baseUrl + LobbyApi.transfer(transferId), "GET")
-            state = response.optString("status", "pending")
         }
-        throw IOException("Receiver did not respond to the transfer request")
-    }
+    )
 
     fun runBenchmark(
         device: DiscoveredDevice?,
@@ -697,67 +686,23 @@ class TransferClient(
         activeConnections: MutableSet<HttpURLConnection>,
         customBytes: ByteArray? = null
     ) {
-        if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
-        val timestamp = System.currentTimeMillis()
-        val nonce = UUID.randomUUID().toString().replace("-", "")
-        val canonical = LobbyWire.benchmarkCanonical(
+        LobbyBenchmarkTransport.sendChunk(
+            baseUrl = device.baseUrl,
             deviceId = identity.deviceId,
-            timestamp = timestamp,
-            nonce = nonce,
             testId = testId,
             fileCount = fileCount,
             chunksPerFile = chunksPerFile,
             fileIndex = fileIndex,
             chunkIndex = chunkIndex,
-            payloadSize = payloadSize
+            payloadSize = payloadSize,
+            sign = identityStore::sign,
+            cancelled = { cancelled.get() },
+            activeConnections = activeConnections,
+            customBytes = customBytes,
+            cacheResponse = false,
+            closeConnection = true,
+            errorDetailLimit = 300
         )
-        val signature = identityStore.sign(canonical.toByteArray(Charsets.UTF_8))
-        val path = LobbyApi.benchmarkChunk(testId, fileCount, chunksPerFile, fileIndex, chunkIndex)
-        val connection = (URL(device.baseUrl + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = "PUT"
-            doOutput = true
-            useCaches = false
-            connectTimeout = 15_000
-            readTimeout = 60_000
-            setFixedLengthStreamingMode(payloadSize)
-            setRequestProperty("Content-Type", "application/octet-stream")
-            setRequestProperty("Connection", "close")
-            setRequestProperty(
-                LobbyWire.BENCHMARK_HEADER,
-                LobbyWire.benchmarkHeaderValue(identity.deviceId, timestamp, nonce, signature)
-            )
-        }
-        val data = customBytes ?: LobbyWire.benchmarkPatternBuffer(fileIndex, chunkIndex)
-        activeConnections.add(connection)
-        try {
-            connection.outputStream.use { output ->
-                if (customBytes != null) {
-                    output.write(customBytes, 0, payloadSize)
-                } else {
-                    var remaining = payloadSize.toLong()
-                    while (remaining > 0L) {
-                        if (cancelled.get()) throw InterruptedException("Benchmark cancelled")
-                        val count = minOf(data.size.toLong(), remaining).toInt()
-                        output.write(data, 0, count)
-                        remaining -= count
-                    }
-                }
-            }
-            val code = connection.responseCode
-            if (code !in 200..299) {
-                val detail = runCatching {
-                    connection.errorStream?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
-                throw IOException(
-                    "Benchmark request failed: HTTP $code" +
-                        (detail?.takeIf { it.isNotBlank() }?.let { ": ${it.take(300)}" } ?: "")
-                )
-            }
-            connection.inputStream.close()
-        } finally {
-            activeConnections.remove(connection)
-            connection.disconnect()
-        }
     }
 
     private fun cleanupBenchmark(
@@ -765,28 +710,14 @@ class TransferClient(
         testId: String,
         identity: DeviceIdentity
     ) {
-        val timestamp = System.currentTimeMillis()
-        val nonce = UUID.randomUUID().toString().replace("-", "")
-        val canonical = LobbyWire.benchmarkCleanupCanonical(identity.deviceId, timestamp, nonce, testId)
-        val signature = identityStore.sign(canonical.toByteArray(Charsets.UTF_8))
-        val connection = (URL(device.baseUrl + LobbyApi.benchmark(testId)).openConnection() as HttpURLConnection).apply {
-            requestMethod = "DELETE"
-            useCaches = false
-            connectTimeout = 5_000
-            readTimeout = 5_000
-            setRequestProperty("Connection", "close")
-            setRequestProperty(
-                LobbyWire.BENCHMARK_HEADER,
-                LobbyWire.benchmarkHeaderValue(identity.deviceId, timestamp, nonce, signature)
-            )
-        }
-        try {
-            val code = connection.responseCode
-            if (code in 200..299) connection.inputStream.close() else connection.errorStream?.close()
-        } catch (_: Exception) {
-        } finally {
-            connection.disconnect()
-        }
+        LobbyBenchmarkTransport.cleanup(
+            baseUrl = device.baseUrl,
+            deviceId = identity.deviceId,
+            testId = testId,
+            sign = identityStore::sign,
+            cacheResponse = false,
+            closeConnection = true
+        )
     }
 
     private fun uploadChunk(

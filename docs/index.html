@@ -26,7 +26,7 @@
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"LoBBY","applicationCategory":"UtilitiesApplication","applicationSubCategory":"File Sharing","operatingSystem":"Android 8.0+; Windows 10 and 11 (64-bit); 64-bit Linux (DEB/RPM)","softwareRequirements":"Android 8.0+, Windows 10/11 (64-bit), or 64-bit Linux; both devices on the same local network","description":"Local-first encrypted file sharing between Android, Windows, and Linux over local Wi-Fi, built with Compose Multiplatform.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://www.apache.org/licenses/LICENSE-2.0","codeRepository":"https://github.com/Code-xed/LoBBY","downloadUrl":"https://github.com/Code-xed/LoBBY/releases","sameAs":["https://github.com/Code-xed/LoBBY"]}
 </script>
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does LoBBY work between Android, Windows, and Linux?","acceptedAnswer":{"@type":"Answer","text":"Yes. All clients discover each other over local mDNS and can send files in either direction."}},{"@type":"Question","name":"Does LoBBY need an internet connection?","acceptedAnswer":{"@type":"Answer","text":"No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency."}},{"@type":"Question","name":"What are the system requirements?","acceptedAnswer":{"@type":"Answer","text":"Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Both devices need to be on the same local network."}},{"@type":"Question","name":"Which Linux packages are available?","acceptedAnswer":{"@type":"Answer","text":"LoBBY ships a 64-bit DEB for Debian/Ubuntu and a 64-bit RPM for Fedora/RHEL-family distributions. Both are attached to every GitHub release."}},{"@type":"Question","name":"Is LoBBY free?","acceptedAnswer":{"@type":"Answer","text":"Yes. LoBBY is open source under the Apache-2.0 license."}}]}
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is LoBBY Android-only?","acceptedAnswer":{"@type":"Answer","text":"No. LoBBY has native apps for Android, Windows, and Linux, plus browser and WebDAV access. Any mix of Android, Windows, and Linux devices can send and receive files."}},{"@type":"Question","name":"Does LoBBY work between Android, Windows, and Linux?","acceptedAnswer":{"@type":"Answer","text":"Yes. All clients discover each other over local mDNS and can send files in either direction."}},{"@type":"Question","name":"Does LoBBY need an internet connection?","acceptedAnswer":{"@type":"Answer","text":"No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency."}},{"@type":"Question","name":"What are the system requirements?","acceptedAnswer":{"@type":"Answer","text":"Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Both devices need to be on the same local network."}},{"@type":"Question","name":"Which Linux packages are available?","acceptedAnswer":{"@type":"Answer","text":"LoBBY ships a 64-bit DEB for Debian/Ubuntu and a 64-bit RPM for Fedora/RHEL-family distributions. Both are attached to every GitHub release."}},{"@type":"Question","name":"Is LoBBY free?","acceptedAnswer":{"@type":"Answer","text":"Yes. LoBBY is open source under the Apache-2.0 license."}}]}
 </script>
 <style>
 :root{
@@ -201,7 +201,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
         <li class="card"><span class="tag">Security</span><h3>Pairing and encryption</h3><p>A P-256 device identity, 6-digit verification on first contact, and AES-GCM encrypted chunks.</p></li>
         <li class="card"><span class="tag">Transfers</span><h3>Parallel and controllable</h3><p>Multi-file workers with pause, resume, cancel and retry, plus live progress and a transfer history.</p></li>
         <li class="card"><span class="tag">Android</span><h3>Wi-Fi link advisor</h3><p>Compares supported bands and Wi-Fi standards, and suggests a faster link when both devices support 5&nbsp;GHz.</p></li>
-        <li class="card"><span class="tag">Android</span><h3>Browser mode</h3><p>Turn on WebDAV &amp; Browser access and connect from any browser on your network via a local URL or QR code.</p></li>
+        <li class="card"><span class="tag">Android &amp; desktop</span><h3>Browser mode</h3><p>Turn on WebDAV &amp; Browser access on Android or desktop and connect from any browser on your network via a local URL or QR code.</p></li>
         <li class="card"><span class="tag">Interface</span><h3>Shared design language</h3><p>Material 3, Apple Liquid Glass and Fluent UI presets, with sounds, haptics and Share Sheet support on Android.</p></li>
       </ul>
     </div>
@@ -246,7 +246,7 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
   <section aria-labelledby="sec-h">
     <div class="wrap">
       <h2 id="sec-h">Good to know</h2>
-      <p class="note"><strong>Encrypted native transfers, Android-only browser mode.</strong> LoBBY-to-LoBBY transfers are authenticated and encrypted on Android, Windows, and Linux. The WebDAV/browser interface is Android-only and unencrypted, so use it only on trusted private networks and turn it off when finished. The Windows build installs per-user and does not require administrator rights. Linux DEB/RPM packages install system-wide and use your package manager.</p>
+      <p class="note"><strong>Encrypted native transfers, optional browser mode.</strong> LoBBY-to-LoBBY transfers are authenticated and encrypted on Android, Windows, and Linux. The optional WebDAV/browser interface is available on Android and desktop, is unencrypted by default, and supports optional Basic authentication and HTTPS/TLS; use it only on trusted private networks and turn it off when finished. The Windows build installs per-user and does not require administrator rights. Linux DEB/RPM packages install system-wide and use your package manager.</p>
     </div>
   </section>
 
@@ -254,6 +254,10 @@ footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
     <div class="wrap">
       <h2 id="faq-h">Common questions</h2>
       <div class="faq">
+        <details>
+          <summary>Is LoBBY Android-only?</summary>
+          <p>No. LoBBY has native apps for Android, Windows, and Linux, plus browser and WebDAV access. Any mix of Android, Windows, and Linux devices can send and receive files.</p>
+        </details>
         <details>
           <summary>Does LoBBY work between Android, Windows, and Linux?</summary>
           <p>Yes. All clients discover each other over local mDNS and can send files in either direction.</p>

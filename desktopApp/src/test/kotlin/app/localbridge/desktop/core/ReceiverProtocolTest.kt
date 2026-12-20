@@ -229,4 +229,41 @@ class ReceiverProtocolTest {
         LobbyChunkProtocol.drainStream(remainingStream, 3L)
         assertEquals(2, remainingStream.available())
     }
+
+    @Test
+    fun `checks pairing TTL expiry and active status boundaries`() {
+        val created = 10_000L
+        assertFalse(LobbyPairingProtocol.isExpired(created, nowMs = created + LobbyPairingProtocol.PAIR_TTL_MS))
+        assertTrue(LobbyPairingProtocol.isExpired(created, nowMs = created + LobbyPairingProtocol.PAIR_TTL_MS + 1L))
+
+        assertTrue(LobbyPairingProtocol.isActive("pending", created, nowMs = created + LobbyPairingProtocol.PAIR_TTL_MS - 1L))
+        assertFalse(LobbyPairingProtocol.isActive("pending", created, nowMs = created + LobbyPairingProtocol.PAIR_TTL_MS))
+        assertFalse(LobbyPairingProtocol.isActive("accepted", created, nowMs = created + 1_000L))
+    }
+
+    @Test
+    fun `validates completion states and chunk completeness`() {
+        assertEquals(LobbyChunkProtocol.CompletionCheck.AlreadyCompleted, LobbyChunkProtocol.checkCompletionStart("completed"))
+        assertEquals(LobbyChunkProtocol.CompletionCheck.Ready, LobbyChunkProtocol.checkCompletionStart("accepted"))
+        assertEquals(LobbyChunkProtocol.CompletionCheck.Ready, LobbyChunkProtocol.checkCompletionStart("receiving"))
+
+        listOf("pending", "declined", "cancelled", "failed").forEach { state ->
+            val rejected = LobbyChunkProtocol.checkCompletionStart(state) as LobbyChunkProtocol.CompletionCheck.Rejected
+            assertEquals(409, rejected.statusCode)
+            assertEquals("Transfer is not active", rejected.message)
+        }
+
+        val chunkSize = 400L
+        val complete = listOf(
+            LobbyChunkProtocol.FileChunkState(fileSize = 1_000L, completedChunks = 3),
+            LobbyChunkProtocol.FileChunkState(fileSize = 0L, completedChunks = 0)
+        )
+        assertTrue(LobbyChunkProtocol.hasAllChunks(complete, chunkSize))
+
+        val missing = listOf(
+            LobbyChunkProtocol.FileChunkState(fileSize = 1_000L, completedChunks = 2),
+            LobbyChunkProtocol.FileChunkState(fileSize = 0L, completedChunks = 0)
+        )
+        assertFalse(LobbyChunkProtocol.hasAllChunks(missing, chunkSize))
+    }
 }

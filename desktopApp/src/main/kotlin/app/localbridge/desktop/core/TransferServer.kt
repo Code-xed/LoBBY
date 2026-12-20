@@ -243,7 +243,7 @@ class TransferServer(
     fun pendingPairRequests(): List<PairingRequestUi> {
         val now = System.currentTimeMillis()
         return pendingPairs.values
-            .filter { it.state == "pending" && now - it.createdAt < 180_000L }
+            .filter { LobbyPairingProtocol.isActive(it.state, it.createdAt, now) }
             .sortedBy { it.createdAt }
             .map {
                 PairingRequestUi(
@@ -430,7 +430,7 @@ class TransferServer(
         val nonce = queryParameter(exchange.requestURI.rawQuery, "nonce").orEmpty()
         val request = pendingPairs[nonce]
             ?: return respondError(exchange, 404, "Pairing request not found")
-        if (System.currentTimeMillis() - request.createdAt > 180_000L) {
+        if (LobbyPairingProtocol.isExpired(request.createdAt)) {
             pendingPairs.remove(nonce)
             return respondJson(exchange, JSONObject().put("status", "expired"))
         }
@@ -641,11 +641,12 @@ class TransferServer(
             return respondError(exchange, 403, "Transfer session authentication failed")
         }
         synchronized(incoming) {
-            if (incoming.state == "completed") {
-                return respondJson(exchange, JSONObject().put("status", "completed"))
-            }
-            if (incoming.state !in setOf("accepted", "receiving")) {
-                return respondError(exchange, 409, "Transfer is not active")
+            when (val check = LobbyChunkProtocol.checkCompletionStart(incoming.state)) {
+                LobbyChunkProtocol.CompletionCheck.AlreadyCompleted ->
+                    return respondJson(exchange, JSONObject().put("status", "completed"))
+                is LobbyChunkProtocol.CompletionCheck.Rejected ->
+                    return respondError(exchange, check.statusCode, check.message)
+                LobbyChunkProtocol.CompletionCheck.Ready -> Unit
             }
             if (!incoming.finalizing.compareAndSet(false, true)) {
                 return respondError(exchange, 409, "Transfer is already being finalized")
@@ -655,9 +656,10 @@ class TransferServer(
             if (!LobbyChunkProtocol.awaitInFlightChunks { incoming.fileStates.any { it.inFlightChunks.isNotEmpty() } }) {
                 return respondError(exchange, 409, "Transfer chunks are still being written; retry completion")
             }
-            val allPresent = incoming.fileStates.all {
-                it.completedChunks.size >= LobbyWire.chunkCount(it.meta.size, incoming.chunkSize)
-            }
+            val allPresent = LobbyChunkProtocol.hasAllChunks(
+                incoming.fileStates.map { LobbyChunkProtocol.FileChunkState(it.meta.size, it.completedChunks.size) },
+                incoming.chunkSize
+            )
             if (!allPresent) {
                 return respondError(exchange, 409, "Some chunks are still missing")
             }

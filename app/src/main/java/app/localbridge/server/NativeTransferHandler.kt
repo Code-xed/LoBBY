@@ -174,7 +174,7 @@ internal class NativeTransferHandler(
 
     private fun createPairRequest(session: IHTTPSession): Response {
         val now = System.currentTimeMillis()
-        pendingPairs.entries.removeIf { now - it.value.createdAt > 180_000L }
+        pendingPairs.entries.removeIf { LobbyPairingProtocol.isExpired(it.value.createdAt, now) }
         val body = readJsonBody(session)
         val verified = when (val check = LobbyPairingProtocol.verifyRequest(
             peerId = body.getString("deviceId"),
@@ -217,9 +217,12 @@ internal class NativeTransferHandler(
         }
     }
 
-    private fun activePendingPairs(): List<PendingPair> = pendingPairs.values
-        .filter { it.state == "pending" && System.currentTimeMillis() - it.createdAt < 180_000L }
-        .sortedBy { it.createdAt }
+    private fun activePendingPairs(): List<PendingPair> {
+        val now = System.currentTimeMillis()
+        return pendingPairs.values
+            .filter { LobbyPairingProtocol.isActive(it.state, it.createdAt, now) }
+            .sortedBy { it.createdAt }
+    }
 
     private fun pendingPairJson(): List<JSONObject> = activePendingPairs().map {
         LobbyProtocolJson.pendingPairJson(
@@ -246,7 +249,7 @@ internal class NativeTransferHandler(
 
     private fun pairStatus(nonce: String): Response {
         val request = pendingPairs[nonce] ?: return errorResponse(Response.Status.NOT_FOUND, "Pairing request not found")
-        if (System.currentTimeMillis() - request.createdAt > 180_000L) {
+        if (LobbyPairingProtocol.isExpired(request.createdAt)) {
             pendingPairs.remove(nonce)
             return jsonResponse(JSONObject().put("status", "expired"))
         }
@@ -572,15 +575,23 @@ internal class NativeTransferHandler(
         } catch (_: Exception) {
         }
         synchronized(transfer) {
-            if (transfer.state == "completed") return jsonResponse(JSONObject().put("status", "completed")).apply { addHeader("Connection", "close") }
-            if (transfer.state !in setOf("accepted", "receiving")) return errorResponse(Response.Status.CONFLICT, "Transfer is not active")
+            when (val check = LobbyChunkProtocol.checkCompletionStart(transfer.state)) {
+                LobbyChunkProtocol.CompletionCheck.AlreadyCompleted ->
+                    return jsonResponse(JSONObject().put("status", "completed")).apply { addHeader("Connection", "close") }
+                is LobbyChunkProtocol.CompletionCheck.Rejected ->
+                    return errorResponse(responseStatus(check.statusCode), check.message)
+                LobbyChunkProtocol.CompletionCheck.Ready -> Unit
+            }
             if (!transfer.finalizing.compareAndSet(false, true)) return errorResponse(Response.Status.CONFLICT, "Transfer is already being finalized")
         }
         return try {
             if (!LobbyChunkProtocol.awaitInFlightChunks { transfer.files.any { it.inFlightChunks.isNotEmpty() } }) {
                 return errorResponse(Response.Status.CONFLICT, "Transfer chunks are still being written; retry completion")
             }
-            val allChunksPresent = transfer.files.all { file -> file.completedChunks.size >= LobbyWire.chunkCount(file.size, transfer.chunkSize) }
+            val allChunksPresent = LobbyChunkProtocol.hasAllChunks(
+                transfer.files.map { LobbyChunkProtocol.FileChunkState(it.size, it.completedChunks.size) },
+                transfer.chunkSize
+            )
             if (!allChunksPresent) return errorResponse(Response.Status.CONFLICT, "Some chunks are still missing")
             val destinations = finalizeTransfer(transfer)
             transfer.state = "completed"

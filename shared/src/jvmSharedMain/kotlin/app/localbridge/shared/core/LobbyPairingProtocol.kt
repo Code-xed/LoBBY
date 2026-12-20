@@ -10,6 +10,8 @@ import app.localbridge.shared.ProfileAvatarPreset
  * persistence and notification behavior.
  */
 object LobbyPairingProtocol {
+    const val PAIR_TTL_MS = 180_000L
+
     data class PairRequest(
         val nonce: String,
         val peerId: String,
@@ -73,4 +75,10 @@ object LobbyPairingProtocol {
             localIdentity = local
         )
     }
+
+    fun isExpired(createdAtMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
+        nowMs - createdAtMs > PAIR_TTL_MS
+
+    fun isActive(state: String, createdAtMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
+        state == "pending" && nowMs - createdAtMs < PAIR_TTL_MS
 }

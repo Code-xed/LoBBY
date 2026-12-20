@@ -90,4 +90,24 @@ object LobbyChunkProtocol {
             remaining -= read
         }
     }
+
+    sealed class CompletionCheck {
+        data object Ready : CompletionCheck()
+        data object AlreadyCompleted : CompletionCheck()
+        data class Rejected(val statusCode: Int, val message: String) : CompletionCheck()
+    }
+
+    data class FileChunkState(
+        val fileSize: Long,
+        val completedChunks: Int
+    )
+
+    fun checkCompletionStart(state: String): CompletionCheck = when (state) {
+        "completed" -> CompletionCheck.AlreadyCompleted
+        "accepted", "receiving" -> CompletionCheck.Ready
+        else -> CompletionCheck.Rejected(409, "Transfer is not active")
+    }
+
+    fun hasAllChunks(files: List<FileChunkState>, chunkSize: Long): Boolean =
+        files.all { it.completedChunks >= LobbyWire.chunkCount(it.fileSize, chunkSize) }
 }

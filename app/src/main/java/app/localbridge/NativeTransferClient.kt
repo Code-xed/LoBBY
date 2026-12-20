@@ -529,6 +529,16 @@ internal class NativeTransferClient(context: Context) {
             bufferSize = tuning.bufferKiB * 1024,
             maxAttempts = 8,
             connectionHeader = "keep-alive",
+            retryDelayMs = { attempt ->
+                when (attempt) {
+                    1 -> 300L
+                    2 -> 600L
+                    3 -> 1_000L
+                    4 -> 2_000L
+                    else -> 4_000L
+                }
+            },
+            errorDetailMaxChars = null,
             isCancelled = { cancelled.get() },
             openInputStream = { block ->
                 if (file.staged != null) {

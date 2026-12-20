@@ -68,6 +68,7 @@ object LobbyTransferFlow {
         retryDelayMs: (Int) -> Long = { attempt ->
             minOf(4_000L, 300L * (1L shl (attempt - 1).coerceAtMost(10)))
         },
+        errorDetailMaxChars: Int? = 300,
         sleep: (Long) -> Unit = { Thread.sleep(it) }
     ) {
         val path = LobbyApi.transferChunk(transferId, fileIndex, chunkIndex)
@@ -122,7 +123,9 @@ object LobbyTransferFlow {
                     } catch (_: Exception) {
                         null
                     }
-                    val trimmed = detail?.takeIf { it.isNotBlank() }?.take(300)
+                    val trimmed = detail?.takeIf { it.isNotBlank() }?.let { text ->
+                        errorDetailMaxChars?.let { limit -> text.take(limit) } ?: text
+                    }
                     throw IOException("Chunk upload HTTP $code${trimmed?.let { ": $it" } ?: ""}")
                 }
                 return

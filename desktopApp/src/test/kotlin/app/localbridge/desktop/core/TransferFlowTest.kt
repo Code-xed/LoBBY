@@ -217,7 +217,9 @@ class TransferFlowTest {
             assertEquals(2, attempts)
             assertEquals(length, deltaSum)
 
-            val decryptedOut = File(temp.toFile(), "chunk-out.bin")
+            val decryptedOut = File(temp.toFile(), "chunk-out.bin").apply {
+                writeText("abcdef", Charsets.UTF_8)
+            }
             LobbyCrypto.decryptStreamToFile(
                 input = ByteArrayInputStream(uploadedBytes),
                 targetFile = decryptedOut,
@@ -228,7 +230,54 @@ class TransferFlowTest {
                 chunkIndex = 0,
                 offset = offset
             )
-            assertEquals("HelloWorld", decryptedOut.readText(Charsets.UTF_8))
+            assertEquals("abcdefHelloWorld", decryptedOut.readText(Charsets.UTF_8))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `uploadChunk honors custom retry delay and untruncated error detail`() {
+        val transferId = "0123456789abcdef0123456789abcdef"
+        val sourceFile = temp.resolve("retry-src.bin").toFile().apply {
+            writeBytes("payload".toByteArray(Charsets.UTF_8))
+        }
+        val key = SecretKeySpec(ByteArray(32) { (it + 5).toByte() }, "AES")
+        val detail = "x".repeat(500)
+        var attempts = 0
+        val delays = mutableListOf<Long>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            attempts++
+            exchange.requestBody.readBytes()
+            val bytes = detail.toByteArray(Charsets.UTF_8)
+            exchange.sendResponseHeaders(500, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val error = assertThrows(IOException::class.java) {
+                LobbyTransferFlow.uploadChunk(
+                    baseUrl = "http://127.0.0.1:${server.address.port}",
+                    transferId = transferId,
+                    fileIndex = 0,
+                    chunkIndex = 0,
+                    offset = 0,
+                    length = 7,
+                    sessionKey = key,
+                    bufferSize = 64 * 1024,
+                    maxAttempts = 3,
+                    connectionHeader = "close",
+                    isCancelled = { false },
+                    openInputStream = { block -> FileInputStream(sourceFile).use(block) },
+                    retryDelayMs = { attempt -> attempt * 10L },
+                    errorDetailMaxChars = null,
+                    sleep = { delays += it }
+                )
+            }
+            assertEquals(3, attempts)
+            assertEquals(listOf(10L, 20L), delays)
+            assertEquals("Chunk upload HTTP 500: $detail", error.message)
         } finally {
             server.stop(0)
         }

@@ -4,9 +4,9 @@ package app.localbridge.shared.core
 object LobbyFileNames {
     fun uniqueName(
         original: String,
-        exists: (String) -> Boolean,
         maxAttempts: Int = 10_000,
-        onExhausted: () -> String = { throw IllegalStateException("Too many files with the same name") }
+        onExhausted: () -> String = { throw IllegalStateException("Too many files with the same name") },
+        exists: (String) -> Boolean
     ): String {
         if (!exists(original)) return original
         val dot = original.lastIndexOf('.')

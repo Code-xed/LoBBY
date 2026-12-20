@@ -89,6 +89,7 @@ import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyDialog
+import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyThemePack
@@ -964,16 +965,11 @@ private fun TransfersScreen(controller: DesktopController) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("all" to "All", "in" to "Received", "out" to "Sent").forEach { (key, label) ->
-                        val selected = historyFilter == key
-                        if (selected) {
-                            Button(onClick = { historyFilter = key }, shape = CircleShape) {
-                                Text(label, fontSize = 11.sp)
-                            }
-                        } else {
-                            OutlinedButton(onClick = { historyFilter = key }, shape = CircleShape) {
-                                Text(label, fontSize = 11.sp)
-                            }
-                        }
+                        LobbyFilterChip(
+                            selected = historyFilter == key,
+                            onClick = { historyFilter = key },
+                            label = label
+                        )
                     }
                 }
             }
@@ -1313,26 +1309,12 @@ private fun SettingsScreen(controller: DesktopController) {
             ProfileAvatarColorPreset.values().toList().chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { preset ->
-                        val selected = avatarColorId == preset.id
-                        if (selected) {
-                            Button(
-                                onClick = { avatarColorId = preset.id },
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(preset.label, fontSize = 10.sp, maxLines = 1)
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = { avatarColorId = preset.id },
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(preset.label, fontSize = 10.sp, maxLines = 1)
-                            }
-                        }
+                        LobbyFilterChip(
+                            selected = avatarColorId == preset.id,
+                            onClick = { avatarColorId = preset.id },
+                            label = preset.label,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -1387,23 +1369,12 @@ private fun SettingsScreen(controller: DesktopController) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(0, 5, 15, 30, 60).forEach { minutes ->
-                    val label = if (minutes == 0) "Off" else "${minutes}m"
-                    val selected = autoOff == minutes
-                    if (selected) {
-                        Button(
-                            onClick = { autoOff = minutes },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.weight(1f)
-                        ) { Text(label, fontSize = 11.sp, maxLines = 1) }
-                    } else {
-                        OutlinedButton(
-                            onClick = { autoOff = minutes },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.weight(1f)
-                        ) { Text(label, fontSize = 11.sp, maxLines = 1) }
-                    }
+                    LobbyFilterChip(
+                        selected = autoOff == minutes,
+                        onClick = { autoOff = minutes },
+                        label = if (minutes == 0) "Off" else "${minutes}m",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
             Text(
@@ -1749,24 +1720,14 @@ private fun SettingsScreen(controller: DesktopController) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(1, 4, 8, 16).forEach { sizeMiB ->
-                    val selected = controller.benchmarkFile == null &&
-                        controller.benchmarkPayloadMiB == sizeMiB
-                    val label: @Composable () -> Unit = { Text("$sizeMiB MiB", fontSize = 11.sp) }
-                    if (selected) {
-                        Button(
-                            onClick = { controller.selectBenchmarkSizeMiB(sizeMiB) },
-                            enabled = !controller.benchmarkRunning,
-                            shape = CircleShape,
-                            modifier = Modifier.weight(1f)
-                        ) { label() }
-                    } else {
-                        OutlinedButton(
-                            onClick = { controller.selectBenchmarkSizeMiB(sizeMiB) },
-                            enabled = !controller.benchmarkRunning,
-                            shape = CircleShape,
-                            modifier = Modifier.weight(1f)
-                        ) { label() }
-                    }
+                    LobbyFilterChip(
+                        selected = controller.benchmarkFile == null &&
+                            controller.benchmarkPayloadMiB == sizeMiB,
+                        onClick = { controller.selectBenchmarkSizeMiB(sizeMiB) },
+                        label = "$sizeMiB MiB",
+                        modifier = Modifier.weight(1f),
+                        enabled = !controller.benchmarkRunning
+                    )
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -1890,16 +1851,11 @@ private fun SettingsScreen(controller: DesktopController) {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.values().forEach { mode ->
-                    val selected = themeMode == mode
-                    if (selected) {
-                        Button(onClick = { themeMode = mode }, shape = CircleShape) {
-                            Text(mode.title, fontSize = 11.sp)
-                        }
-                    } else {
-                        OutlinedButton(onClick = { themeMode = mode }, shape = CircleShape) {
-                            Text(mode.title, fontSize = 11.sp)
-                        }
-                    }
+                    LobbyFilterChip(
+                        selected = themeMode == mode,
+                        onClick = { themeMode = mode },
+                        label = mode.title
+                    )
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -1907,16 +1863,11 @@ private fun SettingsScreen(controller: DesktopController) {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LobbyThemePack.values().forEach { pack ->
-                    val selected = themePack == pack
-                    if (selected) {
-                        Button(onClick = { themePack = pack }, shape = CircleShape) {
-                            Text(pack.title, fontSize = 11.sp)
-                        }
-                    } else {
-                        OutlinedButton(onClick = { themePack = pack }, shape = CircleShape) {
-                            Text(pack.title, fontSize = 11.sp)
-                        }
-                    }
+                    LobbyFilterChip(
+                        selected = themePack == pack,
+                        onClick = { themePack = pack },
+                        label = pack.title
+                    )
                 }
             }
         }

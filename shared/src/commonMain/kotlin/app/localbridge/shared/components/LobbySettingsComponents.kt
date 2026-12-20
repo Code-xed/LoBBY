@@ -316,10 +316,12 @@ fun LobbyFilterChip(
     selected: Boolean,
     onClick: () -> Unit,
     label: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     val spec = LocalLobbyThemeSpec.current
     val shape = RoundedCornerShape(spec.shapes.chipRadiusDp.dp)
+    val disabledAlpha = if (enabled) 1f else 0.45f
     when (spec.components.chipStyle) {
         LobbyChipStyle.TONAL_PILL, LobbyChipStyle.FROSTED_GLASS -> {
             val isTonal = spec.components.chipStyle == LobbyChipStyle.TONAL_PILL
@@ -333,6 +335,7 @@ fun LobbyFilterChip(
                 FilterChip(
                     selected = selected,
                     onClick = onClick,
+                    enabled = enabled,
                     shape = shape,
                     label = { Text(label, maxLines = 1) },
                     modifier = modifier
@@ -340,17 +343,17 @@ fun LobbyFilterChip(
             } else {
                 Surface(
                     modifier = modifier
-                        .lobbyPressable(shape = shape, onClick = onClick)
+                        .lobbyPressable(shape = shape, enabled = enabled, onClick = onClick)
                         .lobbyGlassSurface(
                             shape = shape,
                             spec = spec,
-                            baseColor = baseBg,
+                            baseColor = baseBg.copy(alpha = baseBg.alpha * disabledAlpha),
                             fillAlpha = if (selected) spec.elevatedFillAlpha else spec.cardFillAlpha,
                             strokeWidthDp = 0.85f
                         ),
                     shape = shape,
                     color = Color.Transparent,
-                    contentColor = textColor
+                    contentColor = textColor.copy(alpha = textColor.alpha * disabledAlpha)
                 ) {
                     Box(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -360,7 +363,7 @@ fun LobbyFilterChip(
                             text = label,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = textColor,
+                            color = textColor.copy(alpha = textColor.alpha * disabledAlpha),
                             maxLines = 1
                         )
                     }
@@ -370,12 +373,13 @@ fun LobbyFilterChip(
         LobbyChipStyle.FLUENT_OUTLINE -> {
             val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow
             val stroke = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+            val contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
             Surface(
-                modifier = modifier.lobbyPressable(shape = shape, onClick = onClick),
+                modifier = modifier.lobbyPressable(shape = shape, enabled = enabled, onClick = onClick),
                 shape = shape,
-                color = bg,
-                border = BorderStroke(if (selected) 1.5.dp else 1.dp, stroke),
-                contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                color = bg.copy(alpha = bg.alpha * disabledAlpha),
+                border = BorderStroke(if (selected) 1.5.dp else 1.dp, stroke.copy(alpha = stroke.alpha * disabledAlpha)),
+                contentColor = contentColor.copy(alpha = contentColor.alpha * disabledAlpha)
             ) {
                 Box(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -385,7 +389,7 @@ fun LobbyFilterChip(
                         text = label,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        color = contentColor.copy(alpha = contentColor.alpha * disabledAlpha),
                         maxLines = 1
                     )
                 }

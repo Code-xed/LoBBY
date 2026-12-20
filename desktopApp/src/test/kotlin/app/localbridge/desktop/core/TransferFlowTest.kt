@@ -192,6 +192,7 @@ class TransferFlowTest {
             val body = if (attempts == 1) "{\"error\":\"retry me\"}" else "{\"ok\":true}"
             val status = if (attempts == 1) 500 else 200
             val bytes = body.toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.set("Connection", "close")
             exchange.sendResponseHeaders(status, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
         }
@@ -251,6 +252,7 @@ class TransferFlowTest {
             attempts++
             exchange.requestBody.readBytes()
             val bytes = detail.toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.set("Connection", "close")
             exchange.sendResponseHeaders(500, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
         }

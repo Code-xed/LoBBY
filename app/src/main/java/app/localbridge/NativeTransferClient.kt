@@ -207,10 +207,11 @@ internal class NativeTransferClient(context: Context) {
                 val maxWorkers = schedule.maxWorkers
                 val effectiveParallelFiles = schedule.parallelFiles
                 val effectiveConnectionsPerFile = schedule.connectionsPerFile
+                val benchmarkConnections = schedule.benchmarkConnections
                 var targetWorkers = when {
-                    !tuning.adaptive -> schedule.maxWorkers
-                    schedule.benchmarkConnections != null -> schedule.benchmarkConnections
-                    else -> minOf(4, schedule.maxWorkers)
+                    !tuning.adaptive -> maxWorkers
+                    benchmarkConnections != null -> benchmarkConnections
+                    else -> minOf(4, maxWorkers)
                 }
                 val executor = Executors.newFixedThreadPool(maxWorkers)
                 val completion = ExecutorCompletionService<Pair<Chunk, Exception?>>(executor)

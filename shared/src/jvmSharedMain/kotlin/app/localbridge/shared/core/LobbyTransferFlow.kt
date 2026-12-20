@@ -1,5 +1,7 @@
 package app.localbridge.shared.core
 
+import app.localbridge.shared.PairBenchmark
+import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
 import org.json.JSONObject
 import java.io.FileInputStream
@@ -7,6 +9,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import javax.crypto.spec.SecretKeySpec
+import kotlin.math.ceil
 
 /**
  * Sender-side transfer approval polling and encrypted chunk upload retries
@@ -15,6 +18,49 @@ import javax.crypto.spec.SecretKeySpec
  */
 object LobbyTransferFlow {
     data class VerifiedPeer(val deviceId: String, val publicKey: String)
+
+    data class SendSchedule(
+        val maxWorkers: Int,
+        val parallelFiles: Int,
+        val connectionsPerFile: Int,
+        val benchmarkConnections: Int?
+    )
+
+    /**
+     * Resolves parallel files, per-file connections and adaptive worker target
+     * from a tuning profile and the saved send benchmark. Both senders use the
+     * same caps so adaptive scheduling cannot drift between platforms.
+     */
+    fun sendSchedule(tuning: TransferTuning, savedBenchmark: PairBenchmark?): SendSchedule {
+        val normalized = tuning.normalized()
+        val maxWorkers = normalized.maxConnections.coerceIn(1, 24)
+        val parallelFiles = minOf(
+            normalized.maxParallelFiles,
+            savedBenchmark?.optimalParallelFiles ?: normalized.maxParallelFiles
+        ).coerceAtLeast(1)
+        val connectionsPerFile = if (savedBenchmark != null && normalized.adaptive) {
+            minOf(
+                normalized.connectionsPerFile,
+                ceil(
+                    savedBenchmark.optimalConnections.toDouble() /
+                        savedBenchmark.optimalParallelFiles.coerceAtLeast(1)
+                ).toInt()
+            ).coerceAtLeast(1)
+        } else {
+            normalized.connectionsPerFile.coerceAtMost(maxWorkers).coerceAtLeast(1)
+        }
+        val benchmarkConnections = if (normalized.adaptive) {
+            savedBenchmark?.optimalConnections?.coerceIn(1, maxWorkers)
+        } else {
+            null
+        }
+        return SendSchedule(
+            maxWorkers = maxWorkers,
+            parallelFiles = parallelFiles,
+            connectionsPerFile = connectionsPerFile,
+            benchmarkConnections = benchmarkConnections
+        )
+    }
 
     /**
      * Verifies the discovered peer's identity response for a normal send and

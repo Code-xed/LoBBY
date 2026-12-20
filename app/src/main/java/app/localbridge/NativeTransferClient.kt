@@ -39,7 +39,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicLongArray
 import javax.crypto.spec.SecretKeySpec
-import kotlin.math.ceil
 import kotlin.math.max
 
 internal data class TransferPayload(val uri: Uri, val name: String, val mimeType: String, val size: Long)
@@ -204,15 +203,14 @@ internal class NativeTransferClient(context: Context) {
                 var previousWindowSpeed = 0.0
                 val savedBenchmark = if (tuning.automaticBenchmark) TransferPerformance.loadBenchmarks(context)
                     .firstOrNull { it.peerId == remoteId && it.direction == "send" } else null
-                val maxWorkers = tuning.maxConnections.coerceIn(1, 24)
-                val effectiveParallelFiles = minOf(tuning.maxParallelFiles, savedBenchmark?.optimalParallelFiles ?: tuning.maxParallelFiles).coerceAtLeast(1)
-                val effectiveConnectionsPerFile = if (savedBenchmark != null && tuning.adaptive) {
-                    minOf(tuning.connectionsPerFile, ceil(savedBenchmark.optimalConnections.toDouble() / savedBenchmark.optimalParallelFiles.coerceAtLeast(1)).toInt()).coerceAtLeast(1)
-                } else tuning.connectionsPerFile.coerceAtMost(maxWorkers).coerceAtLeast(1)
+                val schedule = LobbyTransferFlow.sendSchedule(tuning, savedBenchmark)
+                val maxWorkers = schedule.maxWorkers
+                val effectiveParallelFiles = schedule.parallelFiles
+                val effectiveConnectionsPerFile = schedule.connectionsPerFile
                 var targetWorkers = when {
-                    !tuning.adaptive -> maxWorkers
-                    savedBenchmark != null -> savedBenchmark.optimalConnections.coerceIn(1, maxWorkers)
-                    else -> minOf(4, maxWorkers)
+                    !tuning.adaptive -> schedule.maxWorkers
+                    schedule.benchmarkConnections != null -> schedule.benchmarkConnections
+                    else -> minOf(4, schedule.maxWorkers)
                 }
                 val executor = Executors.newFixedThreadPool(maxWorkers)
                 val completion = ExecutorCompletionService<Pair<Chunk, Exception?>>(executor)

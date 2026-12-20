@@ -1,11 +1,14 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.PairBenchmark
+import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyTransferFlow
 import app.localbridge.shared.core.LobbyWire
 import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -170,6 +173,46 @@ class TransferFlowTest {
             )
         }
         assertEquals("Receiver session authentication failed", error.message)
+    }
+
+    @Test
+    fun `send schedule shares tuning and benchmark caps across clients`() {
+        val tuning = TransferTuning(
+            maxParallelFiles = 4,
+            connectionsPerFile = 4,
+            maxConnections = 8,
+            adaptive = true
+        )
+        val plain = LobbyTransferFlow.sendSchedule(tuning, null)
+        assertEquals(8, plain.maxWorkers)
+        assertEquals(4, plain.parallelFiles)
+        assertEquals(4, plain.connectionsPerFile)
+        assertNull(plain.benchmarkConnections)
+
+        val benchmark = PairBenchmark(
+            peerId = "peer",
+            direction = "send",
+            bestMedianMBps = 120.0,
+            optimalConnections = 5,
+            optimalParallelFiles = 2,
+            chunkSizeMiB = 8,
+            testedAt = 123L
+        )
+        val adapted = LobbyTransferFlow.sendSchedule(tuning, benchmark)
+        assertEquals(2, adapted.parallelFiles)
+        assertEquals(3, adapted.connectionsPerFile)
+        assertEquals(5, adapted.benchmarkConnections)
+
+        val fixed = LobbyTransferFlow.sendSchedule(tuning.copy(adaptive = false), benchmark)
+        assertEquals(2, fixed.parallelFiles)
+        assertEquals(4, fixed.connectionsPerFile)
+        assertNull(fixed.benchmarkConnections)
+
+        val clamped = LobbyTransferFlow.sendSchedule(
+            tuning.copy(maxConnections = 24),
+            benchmark.copy(optimalConnections = 100)
+        )
+        assertEquals(24, clamped.benchmarkConnections)
     }
 
     @Test

@@ -123,27 +123,10 @@ class TransferClient(
             val remoteId = verified.deviceId
             val remoteKey = verified.publicKey
             val savedBenchmark = if (tuning.automaticBenchmark) benchmarkStore?.find(remoteId, "send") else null
-            val maxWorkers = tuning.maxConnections.coerceIn(1, 24)
-            val effectiveParallelFiles = minOf(
-                tuning.maxParallelFiles,
-                savedBenchmark?.optimalParallelFiles ?: tuning.maxParallelFiles
-            ).coerceAtLeast(1)
-            val effectiveConnectionsPerFile = if (savedBenchmark != null && tuning.adaptive) {
-                minOf(
-                    tuning.connectionsPerFile,
-                    kotlin.math.ceil(
-                        savedBenchmark.optimalConnections.toDouble() /
-                            savedBenchmark.optimalParallelFiles.coerceAtLeast(1)
-                    ).toInt()
-                ).coerceAtLeast(1)
-            } else {
-                tuning.connectionsPerFile.coerceAtMost(maxWorkers).coerceAtLeast(1)
-            }
-            val effectiveMaxConnections = if (savedBenchmark != null && tuning.adaptive) {
-                savedBenchmark.optimalConnections.coerceIn(1, maxWorkers)
-            } else {
-                maxWorkers
-            }
+            val schedule = LobbyTransferFlow.sendSchedule(tuning, savedBenchmark)
+            val effectiveParallelFiles = schedule.parallelFiles
+            val effectiveConnectionsPerFile = schedule.connectionsPerFile
+            val effectiveMaxConnections = schedule.benchmarkConnections ?: schedule.maxWorkers
 
             val prepared = files.map {
                 TransferFileInfo(

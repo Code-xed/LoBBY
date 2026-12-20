@@ -14,10 +14,14 @@ import app.localbridge.shared.core.LobbyBenchmarkFlow
 import app.localbridge.shared.core.LobbyBenchmarkTransport
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyHttp
+import app.localbridge.shared.core.LobbyOutgoingStore
 import app.localbridge.shared.core.LobbyPairingFlow
+import app.localbridge.shared.core.LobbySessionCheckpoint
 import app.localbridge.shared.core.LobbyTransferFlow
 import app.localbridge.shared.core.LobbyTransferProtocol
 import app.localbridge.shared.core.LobbyWire
+import app.localbridge.shared.core.OutgoingCheckpoint
+import app.localbridge.shared.core.OutgoingFileCheckpoint
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -59,7 +63,8 @@ class TransferClient(
     private val avatarId: String = ProfileAvatarPreset.SIGIL.id,
     private val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id,
     private val transferTuning: TransferTuning = TransferTuning.preset(TransferProfile.BALANCED),
-    private val benchmarkStore: BenchmarkStore? = null
+    private val benchmarkStore: BenchmarkStore? = null,
+    private val outgoingStore: LobbyOutgoingStore? = null
 ) {
     data class SendOutcome(
         val transferId: String,
@@ -190,93 +195,306 @@ class TransferClient(
                 local.deviceId,
                 remoteId
             )
-            val fileBytes = Array(prepared.size) { AtomicLong(0L) }
-            val transferred = AtomicLong(0L)
-            val abort = AtomicBoolean(false)
-            val startedAt = System.nanoTime()
-            val progressLock = Any()
-            var lastPublishAt = 0L
-
-            fun publish(statusText: String, paused: Boolean = false, force: Boolean = false) {
-                synchronized(progressLock) {
-                    val now = System.nanoTime()
-                    if (!force && now - lastPublishAt < 90_000_000L) return
-                    lastPublishAt = now
-                    val doneBytes = transferred.get()
-                    val elapsed = ((now - startedAt) / 1_000_000_000.0).coerceAtLeast(0.001)
-                    val speed = if (paused) 0.0 else doneBytes / elapsed
-                    val progressList = prepared.mapIndexed { index, info ->
-                        SendFileUi(
+            outgoingStore?.save(
+                OutgoingCheckpoint(
+                    transferId = newTransferId,
+                    baseUrl = device.baseUrl,
+                    receiverDeviceId = remoteId,
+                    receiverName = device.name,
+                    receiverPublicKey = remoteKey,
+                    chunkSize = chunkSize,
+                    sessionKeyBase64 = LobbyCrypto.encodeKey(sessionKey),
+                    totalBytes = totalBytes,
+                    files = prepared.mapIndexed { index, info ->
+                        OutgoingFileCheckpoint(
                             name = info.name,
                             size = info.size,
-                            transferredBytes = fileBytes[index].get()
+                            mimeType = info.mimeType,
+                            sourceRef = files[index].absolutePath
                         )
-                    }
-                    progressFiles = progressList
-                    onProgress(
-                        SendUiState(
-                            deviceName = device.name,
-                            status = statusText,
-                            totalBytes = totalBytes,
-                            transferredBytes = doneBytes,
-                            speedBytesPerSecond = speed,
-                            etaSeconds = LobbyWire.transferEtaSeconds(totalBytes, doneBytes, speed),
-                            currentFile = progressList.firstOrNull { !it.done }?.name
-                                ?: progressList.lastOrNull()?.name.orEmpty(),
-                            files = progressList,
-                            paused = paused
-                        )
+                    },
+                    createdAt = timestamp,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            val outcome = uploadChunksAndComplete(
+                baseUrl = device.baseUrl,
+                deviceName = device.name,
+                transferId = newTransferId,
+                files = files,
+                prepared = prepared,
+                totalBytes = totalBytes,
+                chunkSize = chunkSize,
+                sessionKey = sessionKey,
+                bufferSize = tuning.bufferKiB * 1024,
+                effectiveParallelFiles = effectiveParallelFiles,
+                effectiveConnectionsPerFile = effectiveConnectionsPerFile,
+                effectiveMaxConnections = effectiveMaxConnections,
+                initialCompleted = emptyMap(),
+                onProgress = { state ->
+                    progressFiles = state.files
+                    onProgress(state)
+                },
+                isPaused = isPaused,
+                isCancelled = isCancelled
+            )
+            completed = true
+            outgoingStore?.remove(newTransferId)
+            return outcome
+        } catch (error: Exception) {
+            if (!completed && transferId != null) {
+                val explicitCancel = error is InterruptedException || isCancelled()
+                if (explicitCancel || outgoingStore == null) {
+                    runCatching { cancelRemote(device, transferId!!, local) }
+                    outgoingStore?.remove(transferId!!)
+                }
+            }
+            val message = if (error is InterruptedException || isCancelled()) "Transfer cancelled"
+            else error.message ?: "Transfer failed"
+            onProgress(
+                SendUiState(
+                    deviceName = device.name,
+                    status = message,
+                    files = progressFiles,
+                    finished = true,
+                    error = message
+                )
+            )
+            throw error
+        }
+    }
+
+    /**
+     * Resumes a previously accepted outgoing transfer from a persisted
+     * [OutgoingCheckpoint], skipping any chunks the receiver already holds.
+     */
+    fun resume(
+        checkpoint: OutgoingCheckpoint,
+        onProgress: (SendUiState) -> Unit,
+        isPaused: () -> Boolean,
+        isCancelled: () -> Boolean
+    ): SendOutcome {
+        val local = identityStore.identity()
+        val tuning = transferTuning.normalized()
+        val files = checkpoint.files.map { File(it.sourceRef) }
+        files.forEachIndexed { index, file ->
+            val expected = checkpoint.files[index].size
+            if (!file.isFile || file.length() != expected) {
+                outgoingStore?.remove(checkpoint.transferId)
+                throw IOException("Source file changed or missing: ${file.name}")
+            }
+        }
+        val prepared = checkpoint.files.map {
+            TransferFileInfo(name = it.name, size = it.size, mimeType = it.mimeType)
+        }
+        var progressFiles = prepared.map { SendFileUi(it.name, it.size) }
+        var completed = false
+        try {
+            onProgress(SendUiState(checkpoint.receiverName, "Checking remote progress…", totalBytes = checkpoint.totalBytes))
+            val statusJson = requestJson(checkpoint.baseUrl + LobbyApi.transfer(checkpoint.transferId), "GET")
+            val remoteStatus = statusJson.optString("status", "")
+            if (remoteStatus == "completed") {
+                outgoingStore?.remove(checkpoint.transferId)
+                onProgress(
+                    SendUiState(
+                        deviceName = checkpoint.receiverName,
+                        status = "Transfer complete",
+                        totalBytes = checkpoint.totalBytes,
+                        transferredBytes = checkpoint.totalBytes,
+                        currentFile = prepared.lastOrNull()?.name.orEmpty(),
+                        finished = true
+                    )
+                )
+                return SendOutcome(checkpoint.transferId, files, checkpoint.totalBytes)
+            }
+            if (!LobbySessionCheckpoint.isActiveOrPausedState(remoteStatus)) {
+                outgoingStore?.remove(checkpoint.transferId)
+                throw IOException("Receiver transfer is no longer resumable ($remoteStatus)")
+            }
+            val remoteCompleted = LobbySessionCheckpoint.parseCompletedChunks(statusJson)
+            val savedBenchmark = if (tuning.automaticBenchmark) benchmarkStore?.find(checkpoint.receiverDeviceId, "send") else null
+            val schedule = LobbyTransferFlow.sendSchedule(tuning, savedBenchmark)
+            val sessionKey = LobbyCrypto.decodeKey(checkpoint.sessionKeyBase64)
+            val outcome = uploadChunksAndComplete(
+                baseUrl = checkpoint.baseUrl,
+                deviceName = checkpoint.receiverName,
+                transferId = checkpoint.transferId,
+                files = files,
+                prepared = prepared,
+                totalBytes = checkpoint.totalBytes,
+                chunkSize = checkpoint.chunkSize,
+                sessionKey = sessionKey,
+                bufferSize = tuning.bufferKiB * 1024,
+                effectiveParallelFiles = schedule.parallelFiles,
+                effectiveConnectionsPerFile = schedule.connectionsPerFile,
+                effectiveMaxConnections = schedule.benchmarkConnections ?: schedule.maxWorkers,
+                initialCompleted = remoteCompleted,
+                onProgress = { state ->
+                    progressFiles = state.files
+                    onProgress(state)
+                },
+                isPaused = isPaused,
+                isCancelled = isCancelled
+            )
+            completed = true
+            outgoingStore?.remove(checkpoint.transferId)
+            return outcome
+        } catch (error: Exception) {
+            if (!completed && (error is InterruptedException || isCancelled())) {
+                runCatching {
+                    cancelRemote(
+                        DiscoveredDevice(
+                            name = checkpoint.receiverName,
+                            host = java.net.URI(checkpoint.baseUrl).host ?: "127.0.0.1",
+                            port = java.net.URI(checkpoint.baseUrl).port.takeIf { it > 0 } ?: 0,
+                            sharePath = "/files",
+                            deviceId = checkpoint.receiverDeviceId
+                        ),
+                        checkpoint.transferId,
+                        local
                     )
                 }
+                outgoingStore?.remove(checkpoint.transferId)
             }
+            val message = if (error is InterruptedException || isCancelled()) "Transfer cancelled"
+            else error.message ?: "Resume failed"
+            onProgress(
+                SendUiState(
+                    deviceName = checkpoint.receiverName,
+                    status = message,
+                    files = progressFiles,
+                    finished = true,
+                    error = message
+                )
+            )
+            throw error
+        }
+    }
 
-            fun awaitResume() {
-                while (isPaused()) {
-                    if (abort.get() || isCancelled()) throw InterruptedException("Transfer cancelled")
-                    publish("Paused", paused = true, force = true)
-                    Thread.sleep(150L)
+    private fun uploadChunksAndComplete(
+        baseUrl: String,
+        deviceName: String,
+        transferId: String,
+        files: List<File>,
+        prepared: List<TransferFileInfo>,
+        totalBytes: Long,
+        chunkSize: Long,
+        sessionKey: SecretKeySpec,
+        bufferSize: Int,
+        effectiveParallelFiles: Int,
+        effectiveConnectionsPerFile: Int,
+        effectiveMaxConnections: Int,
+        initialCompleted: Map<Int, Set<Int>>,
+        onProgress: (SendUiState) -> Unit,
+        isPaused: () -> Boolean,
+        isCancelled: () -> Boolean
+    ): SendOutcome {
+        val fileBytes = Array(prepared.size) { index ->
+            val done = LobbyWire.receivedBytesForChunks(
+                initialCompleted[index].orEmpty(),
+                chunkSize,
+                prepared[index].size
+            )
+            AtomicLong(done)
+        }
+        val initialTotalDone = fileBytes.sumOf { it.get() }
+        val transferred = AtomicLong(initialTotalDone)
+        val abort = AtomicBoolean(false)
+        val startedAt = System.nanoTime()
+        val progressLock = Any()
+        var lastPublishAt = 0L
+
+        fun publish(statusText: String, paused: Boolean = false, force: Boolean = false) {
+            synchronized(progressLock) {
+                val now = System.nanoTime()
+                if (!force && now - lastPublishAt < 90_000_000L) return
+                lastPublishAt = now
+                val doneBytes = transferred.get()
+                val elapsed = ((now - startedAt) / 1_000_000_000.0).coerceAtLeast(0.001)
+                val speed = if (paused) 0.0 else (doneBytes - initialTotalDone).coerceAtLeast(0L) / elapsed
+                val progressList = prepared.mapIndexed { index, info ->
+                    SendFileUi(
+                        name = info.name,
+                        size = info.size,
+                        transferredBytes = fileBytes[index].get()
+                    )
                 }
+                onProgress(
+                    SendUiState(
+                        deviceName = deviceName,
+                        status = statusText,
+                        totalBytes = totalBytes,
+                        transferredBytes = doneBytes,
+                        speedBytesPerSecond = speed,
+                        etaSeconds = LobbyWire.transferEtaSeconds(totalBytes, doneBytes, speed),
+                        currentFile = progressList.firstOrNull { !it.done }?.name
+                            ?: progressList.lastOrNull()?.name.orEmpty(),
+                        files = progressList,
+                        paused = paused
+                    )
+                )
             }
+        }
 
-            publish("Sending…", force = true)
-            val pendingFiles = prepared.count { it.size > 0L }
+        fun awaitResume() {
+            while (isPaused()) {
+                if (abort.get() || isCancelled()) throw InterruptedException("Transfer cancelled")
+                publish("Paused", paused = true, force = true)
+                Thread.sleep(150L)
+            }
+        }
+
+        publish("Sending…", force = true)
+        val missingByFile = prepared.mapIndexed { index, meta ->
+            LobbySessionCheckpoint.missingChunkIndices(
+                fileSize = meta.size,
+                chunkSize = chunkSize,
+                completedChunks = initialCompleted[index].orEmpty()
+            )
+        }
+        val pendingFiles = missingByFile.count { it.isNotEmpty() }
+        if (pendingFiles > 0) {
             val filePool = Executors.newFixedThreadPool(
-                minOf(effectiveParallelFiles, pendingFiles.coerceAtLeast(1)).coerceAtLeast(1)
+                minOf(effectiveParallelFiles, pendingFiles).coerceAtLeast(1)
             ) { runnable -> Thread(runnable, "LoBBY-send-file").apply { isDaemon = true } }
             val chunkPool = Executors.newFixedThreadPool(effectiveMaxConnections.coerceAtLeast(1)) { runnable ->
                 Thread(runnable, "LoBBY-send-chunk").apply { isDaemon = true }
             }
             try {
                 val futures = prepared.mapIndexedNotNull { fileIndex, meta ->
-                    if (meta.size <= 0L) return@mapIndexedNotNull null
+                    val missing = missingByFile[fileIndex]
+                    if (missing.isEmpty()) return@mapIndexedNotNull null
                     val task = Runnable {
                         if (abort.get()) return@Runnable
-                        val chunkCount = LobbyWire.chunkCount(meta.size, chunkSize)
-                        val nextChunk = AtomicInteger(0)
-                        val workers = minOf(effectiveConnectionsPerFile, chunkCount).coerceAtLeast(1)
+                        val nextPosition = AtomicInteger(0)
+                        val workers = minOf(effectiveConnectionsPerFile, missing.size).coerceAtLeast(1)
                         val latch = CountDownLatch(workers)
                         val errors = ConcurrentLinkedQueue<Throwable>()
                         repeat(workers) {
                             chunkPool.execute {
                                 try {
                                     while (!abort.get()) {
-                                        val chunkIndex = nextChunk.getAndIncrement()
-                                        if (chunkIndex >= chunkCount) break
+                                        val pos = nextPosition.getAndIncrement()
+                                        if (pos >= missing.size) break
+                                        val chunkIndex = missing[pos]
                                         awaitResume()
                                         val range = LobbyWire.chunkRange(meta.size, chunkSize, chunkIndex) ?: break
                                         val offset = range.offset
                                         val length = range.length
-                                        uploadChunk(
-                                            device = device,
-                                            transferId = newTransferId,
-                                            file = files[fileIndex],
+                                        LobbyTransferFlow.uploadChunk(
+                                            baseUrl = baseUrl,
+                                            transferId = transferId,
                                             fileIndex = fileIndex,
                                             chunkIndex = chunkIndex,
                                             offset = offset,
                                             length = length,
                                             sessionKey = sessionKey,
-                                            bufferSize = tuning.bufferKiB * 1024,
-                                            isCancelled = { abort.get() || isCancelled() }
+                                            bufferSize = bufferSize,
+                                            maxAttempts = 6,
+                                            connectionHeader = "close",
+                                            isCancelled = { abort.get() || isCancelled() },
+                                            openInputStream = { block -> FileInputStream(files[fileIndex]).use(block) },
+                                            onReceiverPaused = { publish("Paused by receiver…", paused = true) }
                                         )
                                         fileBytes[fileIndex].addAndGet(length)
                                         transferred.addAndGet(length)
@@ -306,43 +524,26 @@ class TransferClient(
                 filePool.shutdownNow()
                 chunkPool.shutdownNow()
             }
-            publish("Finalizing…", force = true)
-            requestJson(
-                device.baseUrl + LobbyApi.transferComplete(newTransferId),
-                "POST",
-                "{}",
-                sessionKey,
-                readTimeoutMs = 300_000
-            )
-            completed = true
-            onProgress(
-                SendUiState(
-                    deviceName = device.name,
-                    status = "Transfer complete",
-                    totalBytes = totalBytes,
-                    transferredBytes = totalBytes,
-                    currentFile = prepared.lastOrNull()?.name.orEmpty(),
-                    finished = true
-                )
-            )
-            return SendOutcome(newTransferId, files, totalBytes)
-        } catch (error: Exception) {
-            if (!completed && transferId != null) {
-                runCatching { cancelRemote(device, transferId!!, local) }
-            }
-            val message = if (error is InterruptedException || isCancelled()) "Transfer cancelled"
-            else error.message ?: "Transfer failed"
-            onProgress(
-                SendUiState(
-                    deviceName = device.name,
-                    status = message,
-                    files = progressFiles,
-                    finished = true,
-                    error = message
-                )
-            )
-            throw error
         }
+        publish("Finalizing…", force = true)
+        requestJson(
+            baseUrl + LobbyApi.transferComplete(transferId),
+            "POST",
+            "{}",
+            sessionKey,
+            readTimeoutMs = 300_000
+        )
+        onProgress(
+            SendUiState(
+                deviceName = deviceName,
+                status = "Transfer complete",
+                totalBytes = totalBytes,
+                transferredBytes = totalBytes,
+                currentFile = prepared.lastOrNull()?.name.orEmpty(),
+                finished = true
+            )
+        )
+        return SendOutcome(transferId, files, totalBytes)
     }
 
     private fun awaitAcceptance(
@@ -560,34 +761,6 @@ class TransferClient(
             sign = identityStore::sign,
             cacheResponse = false,
             closeConnection = true
-        )
-    }
-
-    private fun uploadChunk(
-        device: DiscoveredDevice,
-        transferId: String,
-        file: File,
-        fileIndex: Int,
-        chunkIndex: Int,
-        offset: Long,
-        length: Long,
-        sessionKey: SecretKeySpec,
-        bufferSize: Int,
-        isCancelled: () -> Boolean
-    ) {
-        LobbyTransferFlow.uploadChunk(
-            baseUrl = device.baseUrl,
-            transferId = transferId,
-            fileIndex = fileIndex,
-            chunkIndex = chunkIndex,
-            offset = offset,
-            length = length,
-            sessionKey = sessionKey,
-            bufferSize = bufferSize,
-            maxAttempts = 6,
-            connectionHeader = "close",
-            isCancelled = isCancelled,
-            openInputStream = { block -> FileInputStream(file).use(block) }
         )
     }
 

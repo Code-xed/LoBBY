@@ -154,6 +154,9 @@ class LocalBridgeServer(
     fun decideTransferLocally(id: String, accept: Boolean): String =
         transferHandler.decideTransferLocally(id, accept)
 
+    fun setTransferPaused(id: String, paused: Boolean): String =
+        transferHandler.setTransferPaused(id, paused)
+
     fun decidePairingLocally(nonce: String, accept: Boolean): String =
         transferHandler.decidePairingLocally(nonce, accept)
 

@@ -36,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,6 +89,7 @@ import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyDialog
 import app.localbridge.shared.components.LobbyFilterChip
+import app.localbridge.shared.components.LobbyTextField
 import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyThemePack
@@ -1254,11 +1254,10 @@ private fun SettingsScreen(controller: DesktopController) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            LobbyTextField(
                 value = name,
                 onValueChange = { name = it.take(80) },
                 label = { Text("Device name") },
-                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(14.dp))
@@ -1467,19 +1466,17 @@ private fun SettingsScreen(controller: DesktopController) {
                 )
                 if (webdavAuth) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    LobbyTextField(
                         value = webdavUser,
                         onValueChange = { webdavUser = it.take(64) },
                         label = { Text("Username") },
-                        singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    LobbyTextField(
                         value = webdavPassword,
                         onValueChange = { webdavPassword = it.take(128) },
                         label = { Text("Password") },
-                        singleLine = true,
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1525,11 +1522,10 @@ private fun SettingsScreen(controller: DesktopController) {
                         Text("Choose keystore", fontSize = 12.sp)
                     }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    LobbyTextField(
                         value = keystorePassword,
                         onValueChange = { keystorePassword = it.take(128) },
                         label = { Text("Keystore password") },
-                        singleLine = true,
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -2011,11 +2007,10 @@ private fun SettingsScreen(controller: DesktopController) {
             onDismissRequest = { renamingPeer = null },
             title = { Text("Rename ${editing.name.removePrefix("LoBBY-")}") },
             text = {
-                OutlinedTextField(
+                LobbyTextField(
                     value = renameValue,
                     onValueChange = { renameValue = it.take(80) },
                     label = { Text("Display name on this desktop") },
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -2319,11 +2314,10 @@ private fun TransferNumberField(
     modifier: Modifier = Modifier,
     onValueChange: (String) -> Unit
 ) {
-    OutlinedTextField(
+    LobbyTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label, fontSize = 10.sp) },
-        singleLine = true,
         modifier = modifier
     )
 }

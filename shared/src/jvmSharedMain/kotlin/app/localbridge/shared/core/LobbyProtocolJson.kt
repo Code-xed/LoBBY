@@ -87,7 +87,8 @@ object LobbyProtocolJson {
         fileCount: Int,
         receiverDeviceId: String,
         receiverEphemeralPublicKey: String,
-        receiverEphemeralSignature: String
+        receiverEphemeralSignature: String,
+        completedChunks: List<Collection<Int>>? = null
     ): JSONObject = JSONObject()
         .put("status", status)
         .put("receivedBytes", receivedBytes)
@@ -96,6 +97,11 @@ object LobbyProtocolJson {
         .put("receiverDeviceId", receiverDeviceId)
         .put("receiverEphemeralPublicKey", receiverEphemeralPublicKey)
         .put("receiverEphemeralSignature", receiverEphemeralSignature)
+        .apply {
+            if (completedChunks != null) {
+                put("completedChunks", LobbySessionCheckpoint.encodeCompletedChunks(completedChunks))
+            }
+        }
 
     fun chunkProgressJson(receivedBytes: Long, totalBytes: Long): JSONObject = JSONObject()
         .put("status", "receiving")

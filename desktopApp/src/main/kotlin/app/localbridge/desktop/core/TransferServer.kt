@@ -100,10 +100,8 @@ class TransferServer(
         val completedChunks: MutableSet<Int> = ConcurrentHashMap.newKeySet(),
         val inFlightChunks: MutableSet<Int> = ConcurrentHashMap.newKeySet()
     ) {
-        fun receivedBytes(chunkSize: Long): Long = completedChunks.sumOf { index ->
-            val offset = index.toLong() * chunkSize
-            if (offset >= meta.size) 0L else minOf(chunkSize, meta.size - offset)
-        }
+        fun receivedBytes(chunkSize: Long): Long =
+            LobbyWire.receivedBytesForChunks(completedChunks, chunkSize, meta.size)
     }
 
     private class Incoming(

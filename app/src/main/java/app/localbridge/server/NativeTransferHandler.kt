@@ -17,6 +17,7 @@ import app.localbridge.shared.core.LobbyBenchmarkProtocol
 import app.localbridge.shared.core.LobbyBenchmarkStore
 import app.localbridge.shared.core.LobbyChunkProtocol
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyFileNames
 import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyPairingProtocol
 import app.localbridge.shared.core.LobbyProtocolJson
@@ -428,10 +429,7 @@ internal class NativeTransferHandler(
             .map { transfer ->
                 val perFile = transfer.info.files.mapIndexed { index, fileInfo ->
                     val incomingFile = transfer.files.getOrNull(index) ?: return@mapIndexed 0L
-                    incomingFile.completedChunks.sumOf { chunkIndex ->
-                        val offset = chunkIndex.toLong() * transfer.chunkSize
-                        if (offset < fileInfo.size) minOf(transfer.chunkSize, fileInfo.size - offset) else 0L
-                    }
+                    LobbyWire.receivedBytesForChunks(incomingFile.completedChunks, transfer.chunkSize, fileInfo.size)
                 }
                 transfer.info.copy(
                     status = transfer.state,
@@ -692,18 +690,9 @@ internal class NativeTransferHandler(
 
     private fun uniqueDestinationName(original: String, reserved: Set<String> = emptySet()): String {
         val root = sharedFileRoot?.let { DocumentFile.fromFile(it) } ?: sharedRoot ?: return original
-        fun available(name: String): Boolean = name !in reserved && root.findFile(name) == null
-        if (available(original)) return original
-        val dot = original.lastIndexOf('.')
-        val base = if (dot > 0) original.substring(0, dot) else original
-        val extension = if (dot > 0) original.substring(dot) else ""
-        var index = 1
-        while (index < 10000) {
-            val candidate = "$base ($index)$extension"
-            if (available(candidate)) return candidate
-            index++
+        return LobbyFileNames.uniqueName(original) { name ->
+            name in reserved || root.findFile(name) != null
         }
-        throw IllegalStateException("Too many files with the same name")
     }
 
     private fun cancelTransfer(session: IHTTPSession, path: String): Response {
@@ -734,11 +723,7 @@ internal class NativeTransferHandler(
             if (!transfer.finalizing.compareAndSet(false, true)) return errorResponse(Response.Status.CONFLICT, "Transfer is being finalized")
         }
         try {
-            val deadline = System.currentTimeMillis() + 10_000L
-            while (transfer.files.any { it.inFlightChunks.isNotEmpty() } && System.currentTimeMillis() < deadline) {
-                Thread.sleep(40L)
-            }
-            if (transfer.files.any { it.inFlightChunks.isNotEmpty() }) {
+            if (!LobbyChunkProtocol.awaitInFlightChunks { transfer.files.any { it.inFlightChunks.isNotEmpty() } }) {
                 return errorResponse(Response.Status.CONFLICT, "Transfer chunks are still closing; retry cancellation")
             }
             transfer.state = "cancelled"

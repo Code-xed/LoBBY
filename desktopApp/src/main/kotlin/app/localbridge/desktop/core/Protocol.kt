@@ -1,5 +1,6 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.core.LobbyFileNames
 import java.io.File
 import java.net.URLDecoder
 import java.nio.file.Files
@@ -63,18 +64,17 @@ internal fun sanitizeFileName(raw: String): String {
 internal fun uniqueFile(directory: File, original: String): File {
     directory.mkdirs()
     val safe = sanitizeFileName(original)
-    var candidate = File(directory, safe)
-    if (!candidate.exists()) return candidate
-    val dot = safe.lastIndexOf('.')
-    val base = if (dot > 0) safe.substring(0, dot) else safe
-    val extension = if (dot > 0) safe.substring(dot) else ""
-    var index = 1
-    while (index < 10_000) {
-        candidate = File(directory, "$base ($index)$extension")
-        if (!candidate.exists()) return candidate
-        index++
-    }
-    return File(directory, "$base-${System.currentTimeMillis()}$extension")
+    val name = LobbyFileNames.uniqueName(
+        original = safe,
+        exists = { candidate -> File(directory, candidate).exists() },
+        onExhausted = {
+            val dot = safe.lastIndexOf('.')
+            val base = if (dot > 0) safe.substring(0, dot) else safe
+            val extension = if (dot > 0) safe.substring(dot) else ""
+            "$base-${System.currentTimeMillis()}$extension"
+        }
+    )
+    return File(directory, name)
 }
 
 internal fun mimeTypeOf(file: File): String =

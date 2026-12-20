@@ -214,6 +214,16 @@ object LobbyWire {
             ((totalBytes - receivedBytes).coerceAtLeast(0L) / bytesPerSecond).toLong()
         } else null
 
+    /** Total bytes represented by completed chunk indices for one file. */
+    fun receivedBytesForChunks(completedChunks: Collection<Int>, chunkSize: Long, fileSize: Long): Long {
+        if (fileSize <= 0L || chunkSize <= 0L) return 0L
+        return completedChunks.sumOf { chunkIndex ->
+            if (chunkIndex < 0) return@sumOf 0L
+            val offset = chunkIndex.toLong() * chunkSize
+            if (offset >= fileSize) 0L else minOf(chunkSize, fileSize - offset)
+        }
+    }
+
     /** Exponentially smoothed transfer speed used by both native receivers. */
     fun nextSpeedSample(
         previousSpeed: Double,

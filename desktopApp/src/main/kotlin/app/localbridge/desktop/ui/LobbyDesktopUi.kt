@@ -28,7 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -39,7 +38,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,6 +88,8 @@ import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.components.DeviceAvatarV2
+import app.localbridge.shared.components.LobbyDialog
+import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.ThemeMode
@@ -1451,9 +1451,9 @@ private fun SettingsScreen(controller: DesktopController) {
             }
         }
         SettingsCard("Browser & WebDAV") {
-            SwitchRow(
-                label = "Enable browser access",
-                description = "Browse, download, upload and delete files from any browser or WebDAV client on this network.",
+            SettingsToggle(
+                title = "Enable browser access",
+                subtitle = "Browse, download, upload and delete files from any browser or WebDAV client on this network.",
                 checked = webdavEnabled,
                 onCheckedChange = { webdavEnabled = it }
             )
@@ -1488,9 +1488,9 @@ private fun SettingsScreen(controller: DesktopController) {
                 }
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                SwitchRow(
-                    label = "Require a username and password",
-                    description = "Basic authentication for browser and WebDAV clients.",
+                SettingsToggle(
+                    title = "Require a username and password",
+                    subtitle = "Basic authentication for browser and WebDAV clients.",
                     checked = webdavAuth,
                     onCheckedChange = { webdavAuth = it }
                 )
@@ -1521,9 +1521,9 @@ private fun SettingsScreen(controller: DesktopController) {
                 }
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                SwitchRow(
-                    label = "Use HTTPS",
-                    description = "Serve the browser and WebDAV endpoints over TLS using a PKCS#12 keystore.",
+                SettingsToggle(
+                    title = "Use HTTPS",
+                    subtitle = "Serve the browser and WebDAV endpoints over TLS using a PKCS#12 keystore.",
                     checked = webdavHttps,
                     onCheckedChange = { webdavHttps = it }
                 )
@@ -1703,9 +1703,9 @@ private fun SettingsScreen(controller: DesktopController) {
                 Modifier.padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
             )
-            SwitchRow(
-                label = "Use saved benchmark profiles",
-                description = "Reuse measured settings per paired device when sending.",
+            SettingsToggle(
+                title = "Use saved benchmark profiles",
+                subtitle = "Reuse measured settings per paired device when sending.",
                 checked = automaticBenchmark,
                 onCheckedChange = { automaticBenchmark = it }
             )
@@ -1921,16 +1921,16 @@ private fun SettingsScreen(controller: DesktopController) {
             }
         }
         SettingsCard("Approval") {
-            SwitchRow(
-                label = "Auto-accept paired devices",
-                description = "Skip the confirmation prompt for devices you explicitly paired.",
+            SettingsToggle(
+                title = "Auto-accept paired devices",
+                subtitle = "Skip the confirmation prompt for devices you explicitly paired.",
                 checked = trusted,
                 onCheckedChange = { trusted = it }
             )
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            SwitchRow(
-                label = "Auto-accept everyone",
-                description = "Receive any signed transfer without asking. Useful for a trusted home network only.",
+            SettingsToggle(
+                title = "Auto-accept everyone",
+                subtitle = "Receive any signed transfer without asking. Useful for a trusted home network only.",
                 checked = acceptAll,
                 onCheckedChange = { acceptAll = it }
             )
@@ -2056,7 +2056,7 @@ private fun SettingsScreen(controller: DesktopController) {
     }
     val editing = renamingPeer
     if (editing != null) {
-        AlertDialog(
+        LobbyDialog(
             onDismissRequest = { renamingPeer = null },
             title = { Text("Rename ${editing.name.removePrefix("LoBBY-")}") },
             text = {
@@ -2101,28 +2101,6 @@ private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> U
             Spacer(Modifier.height(10.dp))
             content()
         }
-    }
-}
-
-@Composable
-private fun SwitchRow(
-    label: String,
-    description: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text(
-                text = description,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 15.sp
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -2184,7 +2162,7 @@ private fun SelectableRow(
 @Composable
 private fun OutgoingPairDialog(controller: DesktopController) {
     val code = controller.pairCode ?: return
-    AlertDialog(
+    LobbyDialog(
         onDismissRequest = controller::cancelPairing,
         title = { Text("Pair with ${code.peerName}") },
         text = {
@@ -2228,7 +2206,7 @@ private fun OutgoingPairDialog(controller: DesktopController) {
 private fun IncomingPairDialog(controller: DesktopController) {
     if (controller.pairCode != null) return
     val request = controller.pairingRequests.firstOrNull() ?: return
-    AlertDialog(
+    LobbyDialog(
         onDismissRequest = { controller.decidePairing(request.nonce, false) },
         title = { Text("Pairing request") },
         text = {
@@ -2273,7 +2251,7 @@ private fun IncomingPairDialog(controller: DesktopController) {
 private fun IncomingTransferDialog(controller: DesktopController) {
     if (controller.pairCode != null || controller.pairingRequests.isNotEmpty()) return
     val offer = controller.incomingOffers.firstOrNull { it.status == "pending" } ?: return
-    AlertDialog(
+    LobbyDialog(
         onDismissRequest = { controller.decideTransfer(offer.id, false) },
         title = { Text("Incoming files") },
         text = {

@@ -1,5 +1,6 @@
 package app.localbridge.desktop.core
 
+import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -126,7 +127,7 @@ class BenchmarkReceiverTest {
             assertFalse(File(benchmarkRoot, "lobby-bench-$testId").exists())
 
             receiverStore.trust(
-                TrustedPeer(
+                TrustedPeerInfo(
                     deviceId = senderId,
                     name = "LOBBY-Sender",
                     publicKey = senderStore.identity().publicKey,
@@ -165,7 +166,7 @@ class BenchmarkReceiverTest {
         val testId = UUID.randomUUID().toString().replace("-", "")
         val senderId = senderStore.identity().deviceId
         receiverStore.trust(
-            TrustedPeer(
+            TrustedPeerInfo(
                 deviceId = senderId,
                 name = "LOBBY-Sender",
                 publicKey = senderStore.identity().publicKey,

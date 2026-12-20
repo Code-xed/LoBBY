@@ -12,18 +12,18 @@ import app.localbridge.TransferFileInfo
 import app.localbridge.TransferHistoryEntry
 import app.localbridge.TransferHistoryStore
 import app.localbridge.WebdavInterfaces
+import app.localbridge.shared.core.LobbyWebdav
+import app.localbridge.shared.core.LobbyWire
+import app.localbridge.shared.formatFileSize
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.URLDecoder
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -45,8 +45,6 @@ internal class WebdavRequestHandler(
     private var selectedWebdavInterface: String = WebdavInterfaces.selectedInterfaceId(context)
 
     private val activeBrowserUploads = ConcurrentHashMap<String, IncomingTransferInfo>()
-
-    private data class ByteRange(val start: Long, val end: Long)
 
     fun activeUploads(): Collection<IncomingTransferInfo> = activeBrowserUploads.values
 
@@ -75,25 +73,15 @@ internal class WebdavRequestHandler(
             textResponse(Response.Status.NOT_FOUND, "Not found")
     }
 
-    private fun decodedSegments(path: String): List<String> = path.split('/')
-        .filter { it.isNotBlank() }
-        .map { URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }
-        .also { parts ->
-            require(parts.all { it != "." && it != ".." && !it.contains('/') && !it.contains('\\') }) { "Invalid path" }
-        }
-
     private fun resolveDocument(path: String): DocumentFile? {
         var current = webdavRoot?.takeIf { it.exists() && it.isDirectory } ?: return null
-        decodedSegments(path).forEach { segment -> current = current.findFile(segment) ?: return null }
+        LobbyWebdav.decodeSegments(path).forEach { segment -> current = current.findFile(segment) ?: return null }
         return current
     }
 
     private fun resolveFile(path: String): File? {
         val root = webdavFileRoot ?: return null
-        val candidate = decodedSegments(path).fold(root) { parent, child -> File(parent, child) }
-        val canonicalRoot = root.canonicalFile
-        val canonical = candidate.canonicalFile
-        return canonical.takeIf { it.path == canonicalRoot.path || it.path.startsWith(canonicalRoot.path + File.separator) }
+        return LobbyWebdav.resolveUnderRoot(root, LobbyWebdav.decodeSegments(path))
     }
 
     /** Uses DocumentsContract's children query for one directory only. */
@@ -101,25 +89,19 @@ internal class WebdavRequestHandler(
         if (webdavFileRoot != null) {
             val directory = resolveFile(relativePath) ?: return textResponse(Response.Status.NOT_FOUND, "Folder not found")
             if (!directory.exists() || !directory.isDirectory) return textResponse(Response.Status.NOT_FOUND, "Folder not found")
-            val array = JSONArray()
-            directory.listFiles()?.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })?.forEach { item ->
-                array.put(
-                    JSONObject()
-                        .put("name", item.name)
-                        .put("size", if (item.isFile) item.length() else -1L)
-                        .put("directory", item.isDirectory)
-                        .put("modified", item.lastModified())
-                        .put("type", if (item.isDirectory) "vnd.android.document/directory" else mimeType(item.name))
-                )
-            }
-            return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", array.toString())
+            val entries = LobbyWebdav.listDirectoryEntries(directory, ::mimeType)
+            return NanoHTTPD.newFixedLengthResponse(
+                Response.Status.OK,
+                "application/json; charset=utf-8",
+                LobbyWebdav.listingJson(entries)
+            )
         }
         val directory = if (relativePath.isBlank()) webdavRoot else resolveDocument(relativePath)
             ?: return textResponse(Response.Status.NOT_FOUND, "Folder not found")
         if (directory == null || !directory.exists() || !directory.isDirectory) {
             return textResponse(Response.Status.NOT_FOUND, "Folder not found")
         }
-        val rows = JSONArray()
+        val entries = mutableListOf<LobbyWebdav.ListingEntry>()
         val childrenUri = try {
             DocumentsContract.buildChildDocumentsUriUsingTree(directory.uri, DocumentsContract.getDocumentId(directory.uri))
         } catch (_: Exception) {
@@ -143,13 +125,12 @@ internal class WebdavRequestHandler(
                     while (cursor.moveToNext()) {
                         val name = if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else ""
                         val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
-                        rows.put(
-                            JSONObject()
-                                .put("name", name)
-                                .put("size", if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else -1L)
-                                .put("directory", mime == DocumentsContract.Document.MIME_TYPE_DIR)
-                                .put("modified", if (modifiedCol >= 0 && !cursor.isNull(modifiedCol)) cursor.getLong(modifiedCol) else 0L)
-                                .put("type", mime ?: "application/octet-stream")
+                        entries += LobbyWebdav.ListingEntry(
+                            name = name,
+                            size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else -1L,
+                            directory = mime == DocumentsContract.Document.MIME_TYPE_DIR,
+                            modified = if (modifiedCol >= 0 && !cursor.isNull(modifiedCol)) cursor.getLong(modifiedCol) else 0L,
+                            type = mime ?: "application/octet-stream"
                         )
                     }
                     queried = true
@@ -160,43 +141,21 @@ internal class WebdavRequestHandler(
         }
         if (!queried) {
             directory.listFiles().forEach { item ->
-                rows.put(
-                    JSONObject()
-                        .put("name", item.name ?: "")
-                        .put("size", item.length())
-                        .put("directory", item.isDirectory)
-                        .put("modified", item.lastModified())
-                        .put("type", item.type ?: "application/octet-stream")
+                entries += LobbyWebdav.ListingEntry(
+                    name = item.name ?: "",
+                    size = item.length(),
+                    directory = item.isDirectory,
+                    modified = item.lastModified(),
+                    type = item.type ?: "application/octet-stream"
                 )
             }
         }
         // Sort only the immediate children; no recursive scan or database dependency.
-        val items = (0 until rows.length()).map { rows.getJSONObject(it) }
-            .sortedWith(compareByDescending<JSONObject> { it.optBoolean("directory") }.thenBy { it.optString("name").lowercase() })
-        val result = JSONArray()
-        items.forEach { result.put(it) }
-        return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", result.toString())
-    }
-
-    private fun parseRange(header: String?, length: Long): ByteRange? {
-        if (header.isNullOrBlank()) return null
-        if (!header.startsWith("bytes=") || header.contains(',')) throw IllegalArgumentException("Only one byte range is supported")
-        val spec = header.removePrefix("bytes=").trim()
-        val parts = spec.split('-', limit = 2)
-        if (parts.size != 2 || length <= 0) throw IllegalArgumentException("Invalid byte range")
-        val start: Long
-        val end: Long
-        if (parts[0].isBlank()) {
-            val suffix = parts[1].toLongOrNull() ?: throw IllegalArgumentException("Invalid byte range")
-            if (suffix <= 0) throw IllegalArgumentException("Invalid byte range")
-            start = (length - suffix).coerceAtLeast(0)
-            end = length - 1
-        } else {
-            start = parts[0].toLongOrNull() ?: throw IllegalArgumentException("Invalid byte range")
-            end = if (parts[1].isBlank()) length - 1 else (parts[1].toLongOrNull() ?: throw IllegalArgumentException("Invalid byte range"))
-        }
-        if (start >= length || end < start) throw IllegalArgumentException("Range not satisfiable")
-        return ByteRange(start, end.coerceAtMost(length - 1))
+        return NanoHTTPD.newFixedLengthResponse(
+            Response.Status.OK,
+            "application/json; charset=utf-8",
+            LobbyWebdav.listingJson(entries)
+        )
     }
 
     private fun boundedStream(input: InputStream, count: Long): InputStream = object : FilterInputStream(input) {
@@ -221,7 +180,7 @@ internal class WebdavRequestHandler(
         stream: InputStream,
         length: Long,
         lastModified: Long,
-        range: ByteRange?
+        range: LobbyWebdav.ByteRange?
     ): Response {
         val count = range?.let { it.end - it.start + 1 } ?: length
         val status = if (range == null) Response.Status.OK else Response.Status.PARTIAL_CONTENT
@@ -229,7 +188,7 @@ internal class WebdavRequestHandler(
             addHeader("Accept-Ranges", "bytes")
             addHeader("Content-Length", count.toString())
             if (range != null) addHeader("Content-Range", "bytes ${range.start}-${range.end}/$length")
-            addHeader("ETag", "W/\"${length}-${lastModified}\"")
+            addHeader("ETag", LobbyWebdav.weakEtag(length, lastModified))
             addHeader("Cache-Control", "no-cache")
         }
     }
@@ -241,7 +200,7 @@ internal class WebdavRequestHandler(
             if (!file.isFile) return textResponse(Response.Status.NOT_FOUND, "Not found")
             val length = file.length()
             val range = try {
-                parseRange(rangeHeader, length)
+                LobbyWebdav.parseRange(rangeHeader, length)
             } catch (_: IllegalArgumentException) {
                 return rangeNotSatisfiable(length)
             }
@@ -260,7 +219,7 @@ internal class WebdavRequestHandler(
                 .apply { addHeader("Accept-Ranges", "none") }
         }
         val range = try {
-            parseRange(rangeHeader, length)
+            LobbyWebdav.parseRange(rangeHeader, length)
         } catch (_: IllegalArgumentException) {
             return rangeNotSatisfiable(length)
         }
@@ -368,7 +327,7 @@ internal class WebdavRequestHandler(
             return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, mimeType(file.name), "").apply {
                 addHeader("Content-Length", file.length().toString())
                 addHeader("Accept-Ranges", "bytes")
-                addHeader("ETag", "W/\"${file.length()}-${file.lastModified()}\"")
+                addHeader("ETag", LobbyWebdav.weakEtag(file.length(), file.lastModified()))
             }
         }
         val doc = resolveDocument(relativePath) ?: return textResponse(Response.Status.NOT_FOUND, "Not found")
@@ -377,7 +336,7 @@ internal class WebdavRequestHandler(
         return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, doc.type ?: mimeType(doc.name ?: "file"), "").apply {
             if (length >= 0) addHeader("Content-Length", length.toString())
             addHeader("Accept-Ranges", if (length >= 0) "bytes" else "none")
-            addHeader("ETag", "W/\"${length}-${doc.lastModified()}\"")
+            addHeader("ETag", LobbyWebdav.weakEtag(length, doc.lastModified()))
         }
     }
 
@@ -401,7 +360,7 @@ internal class WebdavRequestHandler(
             suppressNotifications = suppressNotifications,
             id = id.hashCode(),
             title = "LoBBY file received",
-            text = "$name · ${formatTransferBytes(size)}",
+            text = "$name · ${formatFileSize(size)}",
             transferId = id,
             previewCandidates = listOf(LobbyNotifications.PreviewCandidate(uri.toString(), name, mime, size))
         )
@@ -422,14 +381,18 @@ internal class WebdavRequestHandler(
         var lastTick = System.nanoTime()
         fun publish(force: Boolean = false) {
             val now = System.nanoTime()
-            val elapsed = now - lastTick
-            if (!force && elapsed < 200_000_000L) return
-            if (elapsed >= 200_000_000L) {
-                val delta = (received - lastSpeedBytes).coerceAtLeast(0L)
-                val sample = delta * 1_000_000_000.0 / elapsed.toDouble()
-                speed = if (speed <= 0.0) sample else speed * 0.65 + sample * 0.35
-                lastSpeedBytes = received
-                lastTick = now
+            if (!force && now - lastTick < 200_000_000L) return
+            LobbyWire.nextSpeedSample(
+                previousSpeed = speed,
+                lastSpeedBytes = lastSpeedBytes,
+                lastSpeedAtNanos = lastTick,
+                completedBytes = received,
+                nowNanos = now,
+                minIntervalNanos = 200_000_000L
+            )?.let { sample ->
+                speed = sample.bytesPerSecond
+                lastSpeedBytes = sample.lastSpeedBytes
+                lastTick = sample.lastSpeedAtNanos
             }
             val safeTotal = if (totalBytes > 0L) totalBytes else received
             val eta = if (speed > 0.0 && safeTotal > received) ((safeTotal - received) / speed).toLong() else null
@@ -526,7 +489,7 @@ internal class WebdavRequestHandler(
             }
         }
 
-        val segments = decodedSegments(relativePath)
+        val segments = LobbyWebdav.decodeSegments(relativePath)
         if (segments.isEmpty()) return textResponse(Response.Status.BAD_REQUEST, "Missing filename")
         var parent = webdavRoot?.takeIf { it.exists() && it.isDirectory }
             ?: return textResponse(Response.Status.INTERNAL_ERROR, "Choose a shared folder in LoBBY")
@@ -607,9 +570,7 @@ internal class WebdavRequestHandler(
     private fun serveWebsite(rawPath: String): Response {
         val root = websiteRoot?.takeIf { it.exists() && it.isDirectory }
         if (root == null) {
-            val relative = rawPath.removePrefix("/").ifBlank { "index.html" }
-            val segments = decodedSegments(relative)
-            val cleanRelative = if (segments.isEmpty()) "index.html" else segments.joinToString("/")
+            val cleanRelative = LobbyWebdav.cleanWebsitePath(rawPath)
             val activeInterface = selectedWebdavInterface
             val stream = openAssetStream(activeInterface, cleanRelative)
                 ?: (if (activeInterface != "default") openAssetStream("default", cleanRelative) else null)
@@ -622,14 +583,14 @@ internal class WebdavRequestHandler(
             }
             val mime = mimeType(resolvedName)
             return if (resolvedName.endsWith(".html", ignoreCase = true)) {
-                val html = stream.bufferedReader().use { it.readText() }.replace("__SHARE_PATH__", sharePath)
+                val html = LobbyWebdav.renderHtmlTemplate(stream.bufferedReader().use { it.readText() }, sharePath)
                 NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", html)
             } else {
                 NanoHTTPD.newChunkedResponse(Response.Status.OK, mime, stream)
             }
         }
         val relative = rawPath.removePrefix("/").ifBlank { "index.html" }
-        val segments = decodedSegments(relative)
+        val segments = LobbyWebdav.decodeSegments(relative)
         var current: DocumentFile? = root
         for (segment in segments) {
             current = current?.findFile(segment) ?: return textResponse(Response.Status.NOT_FOUND, "Not found")
@@ -650,18 +611,8 @@ internal class WebdavRequestHandler(
     }
 
     private fun mimeType(name: String): String {
+        LobbyWebdav.commonMimeType(name)?.let { return it }
         val ext = name.substringAfterLast('.', "").lowercase()
-        return when (ext) {
-            "html", "htm" -> "text/html; charset=utf-8"
-            "js", "mjs" -> "application/javascript; charset=utf-8"
-            "css" -> "text/css; charset=utf-8"
-            "json" -> "application/json; charset=utf-8"
-            "svg" -> "image/svg+xml"
-            "png" -> "image/png"
-            "jpg", "jpeg" -> "image/jpeg"
-            "webp" -> "image/webp"
-            "woff2" -> "font/woff2"
-            else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
-        }
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
     }
 }

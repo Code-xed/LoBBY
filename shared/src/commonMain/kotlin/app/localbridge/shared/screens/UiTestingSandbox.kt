@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.ExpressiveProgressBar
+import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.LoopbackSelfTestSection
 import app.localbridge.shared.ProfileAvatarPreset
@@ -199,7 +200,7 @@ fun UiTestingSandboxPage(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     IncomingTransferCard(
-                        request = IncomingTransferUi(
+                        request = IncomingTransferInfo(
                             id = "debug-sim-card",
                             senderName = "LoBBY-Pixel-9",
                             files = simIncomingFiles,
@@ -625,7 +626,7 @@ fun UiTestingSandboxPage(
 
     if (showIncomingSheet) {
         IncomingSheet(
-            request = IncomingTransferUi(
+            request = IncomingTransferInfo(
                 id = "debug-sim-rx",
                 senderName = "LoBBY-Pixel-9",
                 files = simIncomingFiles,

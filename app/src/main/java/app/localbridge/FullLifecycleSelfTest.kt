@@ -115,9 +115,9 @@ internal object FullLifecycleSelfTest {
                     onCode = { code, name, remoteId ->
                         pairingCode.set(code)
                         log("  -> Pairing code=$code from $name (${remoteId.take(12)}…)")
-                        val pending = localServer.pendingPairRequests().firstOrNull { it.optString("code") == code }
+                        val pending = localServer.pendingPairRequests().firstOrNull { it.code == code }
                         if (pending != null) {
-                            log("  -> Receiver decision: ${localServer.decidePairingLocally(pending.getString("nonce"), true)}")
+                            log("  -> Receiver decision: ${localServer.decidePairingLocally(pending.nonce, true)}")
                         } else {
                             throw IOException("No pending pair request matched code=$code")
                         }

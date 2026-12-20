@@ -1,6 +1,7 @@
 package app.localbridge.desktop.core
 
 import app.localbridge.shared.TransferFileInfo
+import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.core.LobbyWire
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -11,13 +12,13 @@ class WireFormatTest {
         // JVM org.json is not an oracle here: it only escapes '/' after '<',
         // while Android's JSONStringer always escapes '/'. Signatures depend on
         // the Android behavior, so these expectations are the source of truth.
-        assertEquals("\"plain.txt\"", androidJsonQuote("plain.txt"))
-        assertEquals("\"a\\/b\"", androidJsonQuote("a/b"))
-        assertEquals("\"a\\\\b\"", androidJsonQuote("a\\b"))
-        assertEquals("\"say \\\"hi\\\"\"", androidJsonQuote("say \"hi\""))
-        assertEquals("\"line\\nfeed\"", androidJsonQuote("line\nfeed"))
-        assertEquals("\"\\u0001\"", androidJsonQuote("\u0001"))
-        assertEquals("\"caf\u00e9\"", androidJsonQuote("caf\u00e9"))
+        assertEquals("\"plain.txt\"", LobbyWire.jsonQuote("plain.txt"))
+        assertEquals("\"a\\/b\"", LobbyWire.jsonQuote("a/b"))
+        assertEquals("\"a\\\\b\"", LobbyWire.jsonQuote("a\\b"))
+        assertEquals("\"say \\\"hi\\\"\"", LobbyWire.jsonQuote("say \"hi\""))
+        assertEquals("\"line\\nfeed\"", LobbyWire.jsonQuote("line\nfeed"))
+        assertEquals("\"\\u0001\"", LobbyWire.jsonQuote("\u0001"))
+        assertEquals("\"caf\u00e9\"", LobbyWire.jsonQuote("caf\u00e9"))
     }
 
     @Test
@@ -27,7 +28,7 @@ class WireFormatTest {
             TransferFileInfo("photo.jpg", 4_096L, "image/jpeg")
         )
 
-        val text = filesArrayJson(files)
+        val text = LobbyWire.filesArray(files)
 
         assertEquals(
             "[{\"name\":\"a\\/b\\\\c\\\"d\\n.txt\",\"size\":123,\"mime\":\"text\\/plain\"}," +
@@ -47,8 +48,8 @@ class WireFormatTest {
 
     @Test
     fun `byte formatting stays readable`() {
-        assertEquals("512 B", formatBytes(512))
-        assertEquals("1.5 KB", formatBytes(1_536))
-        assertEquals("2.0 MB", formatBytes(2L * 1024L * 1024L))
+        assertEquals("512 B", formatFileSize(512))
+        assertEquals("1.5 KB", formatFileSize(1_536))
+        assertEquals("2.0 MB", formatFileSize(2L * 1024L * 1024L))
     }
 }

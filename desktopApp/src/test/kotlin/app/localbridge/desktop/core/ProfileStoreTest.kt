@@ -2,6 +2,7 @@ package app.localbridge.desktop.core
 
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
+import app.localbridge.shared.TrustedPeerInfo
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,7 +31,7 @@ class ProfileStoreTest {
         val dir = Files.createTempDirectory("lobby-peers").toFile()
         val store = IdentityStore(dir)
         store.trust(
-            TrustedPeer(
+            TrustedPeerInfo(
                 deviceId = "abc123",
                 name = "LoBBY-Phone",
                 publicKey = "unused",

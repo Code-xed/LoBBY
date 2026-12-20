@@ -1,7 +1,7 @@
 package app.localbridge
 
 import android.content.Context
-import org.json.JSONArray
+import app.localbridge.shared.core.LobbyBenchmarkCodec
 import org.json.JSONObject
 
 typealias TransferProfile = app.localbridge.shared.TransferProfile
@@ -58,31 +58,11 @@ object TransferPerformance {
 
     fun saveBenchmark(context: Context, result: PairBenchmark) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val all = try { JSONArray(prefs.getString("benchmarks", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
-        val filtered = JSONArray()
-        for (i in 0 until all.length()) {
-            val item = all.optJSONObject(i) ?: continue
-            if (item.optString("peer") != result.peerId || item.optString("direction") != result.direction) filtered.put(item)
-        }
-        filtered.put(JSONObject()
-            .put("peer", result.peerId)
-            .put("direction", result.direction)
-            .put("MBps", result.bestMedianMBps)
-            .put("connections", result.optimalConnections)
-            .put("files", result.optimalParallelFiles)
-            .put("chunk", result.chunkSizeMiB)
-            .put("tested", result.testedAt))
-        prefs.edit().putString("benchmarks", filtered.toString()).apply()
+        val updated = LobbyBenchmarkCodec.decode(prefs.getString("benchmarks", "[]"))
+            .filterNot { it.peerId == result.peerId && it.direction == result.direction } + result
+        prefs.edit().putString("benchmarks", LobbyBenchmarkCodec.encode(updated)).apply()
     }
 
-    fun loadBenchmarks(context: Context): List<PairBenchmark> {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("benchmarks", "[]") ?: "[]"
-        return try {
-            val array = JSONArray(raw)
-            (0 until array.length()).mapNotNull { i ->
-                val item = array.optJSONObject(i) ?: return@mapNotNull null
-                PairBenchmark(item.getString("peer"), item.optString("direction", "send"), item.optDouble("MBps", 0.0), item.optInt("connections", 1), item.optInt("files", 1), item.optInt("chunk", 8), item.optLong("tested", 0L))
-            }
-        } catch (_: Exception) { emptyList() }
-    }
+    fun loadBenchmarks(context: Context): List<PairBenchmark> =
+        LobbyBenchmarkCodec.decode(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("benchmarks", "[]"))
 }

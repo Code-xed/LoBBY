@@ -1,36 +1,9 @@
 package app.localbridge.desktop.core
 
-import app.localbridge.shared.ProfileAvatarColorPreset
-import app.localbridge.shared.ProfileAvatarPreset
-import app.localbridge.shared.TransferFileInfo
-import app.localbridge.shared.core.LobbyWire
-import org.json.JSONObject
+import app.localbridge.shared.core.LobbyFileNames
 import java.io.File
 import java.net.URLDecoder
 import java.nio.file.Files
-import java.util.Locale
-
-data class PairingRequestUi(
-    val nonce: String,
-    val peerId: String,
-    val peerName: String,
-    val code: String,
-    val avatarId: String = ProfileAvatarPreset.SIGIL.id,
-    val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
-)
-
-data class IncomingOfferUi(
-    val id: String,
-    val senderName: String,
-    val files: List<TransferFileInfo>,
-    val totalBytes: Long,
-    val receivedBytes: Long,
-    val status: String,
-    val fileReceivedBytes: List<Long> = emptyList()
-) {
-    val progress: Float
-        get() = if (totalBytes <= 0L) 0f else (receivedBytes.toFloat() / totalBytes).coerceIn(0f, 1f)
-}
 
 /** Progress for one file in an active outgoing transfer. */
 data class SendFileUi(
@@ -65,40 +38,6 @@ data class PairCodeUi(
     val code: String
 )
 
-internal fun identityJson(
-    identity: LocalIdentity,
-    name: String,
-    avatarId: String = ProfileAvatarPreset.SIGIL.id,
-    avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
-): JSONObject = JSONObject()
-    .put("deviceId", identity.deviceId)
-    .put("publicKey", identity.publicKey)
-    .put("name", name)
-    .put("avatarId", ProfileAvatarPreset.fromId(avatarId).id)
-    .put("avatarColorId", ProfileAvatarColorPreset.fromId(avatarColorId).id)
-    .put("protocol", 1)
-
-/**
- * Serializes the transfer file list exactly as the Android sender does when signing.
- */
-internal fun filesArrayJson(files: List<TransferFileInfo>): String = LobbyWire.filesArray(files)
-
-/** Backwards-compatible alias; quoting now lives in :shared. */
-internal fun androidJsonQuote(value: String): String = LobbyWire.jsonQuote(value)
-
-internal fun TransferFileInfo.toJson(): JSONObject = JSONObject()
-    .put("name", name)
-    .put("size", size)
-    .put("mime", mimeType)
-    .apply { preview?.takeIf { it.isNotBlank() }?.let { put("preview", it) } }
-
-internal fun parseFileInfo(item: JSONObject): TransferFileInfo = TransferFileInfo(
-    name = sanitizeFileName(item.getString("name")),
-    size = item.getLong("size"),
-    mimeType = item.optString("mime", "application/octet-stream"),
-    preview = item.optString("preview", "").takeIf { it.isNotBlank() }
-)
-
 internal fun queryParameter(rawQuery: String?, key: String): String? {
     if (rawQuery.isNullOrBlank()) return null
     return rawQuery.split('&').firstOrNull { it.substringBefore('=') == key }
@@ -125,18 +64,17 @@ internal fun sanitizeFileName(raw: String): String {
 internal fun uniqueFile(directory: File, original: String): File {
     directory.mkdirs()
     val safe = sanitizeFileName(original)
-    var candidate = File(directory, safe)
-    if (!candidate.exists()) return candidate
-    val dot = safe.lastIndexOf('.')
-    val base = if (dot > 0) safe.substring(0, dot) else safe
-    val extension = if (dot > 0) safe.substring(dot) else ""
-    var index = 1
-    while (index < 10_000) {
-        candidate = File(directory, "$base ($index)$extension")
-        if (!candidate.exists()) return candidate
-        index++
-    }
-    return File(directory, "$base-${System.currentTimeMillis()}$extension")
+    val name = LobbyFileNames.uniqueName(
+        original = safe,
+        exists = { candidate -> File(directory, candidate).exists() },
+        onExhausted = {
+            val dot = safe.lastIndexOf('.')
+            val base = if (dot > 0) safe.substring(0, dot) else safe
+            val extension = if (dot > 0) safe.substring(dot) else ""
+            "$base-${System.currentTimeMillis()}$extension"
+        }
+    )
+    return File(directory, name)
 }
 
 internal fun mimeTypeOf(file: File): String =
@@ -155,10 +93,3 @@ internal fun mimeTypeOf(file: File): String =
             "txt" -> "text/plain"
             else -> "application/octet-stream"
         }
-
-internal fun formatBytes(bytes: Long): String = when {
-    bytes < 1024 -> "$bytes B"
-    bytes < 1024L * 1024L -> String.format(Locale.ROOT, "%.1f KB", bytes / 1024.0)
-    bytes < 1024L * 1024L * 1024L -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
-    else -> String.format(Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
-}

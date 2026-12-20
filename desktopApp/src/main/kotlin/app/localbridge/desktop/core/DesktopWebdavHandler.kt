@@ -1,6 +1,8 @@
 package app.localbridge.desktop.core
 
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.core.LobbyWebdav
+import app.localbridge.shared.core.LobbyWebdavAuth
 import com.sun.net.httpserver.HttpExchange
 import org.json.JSONArray
 import org.json.JSONObject
@@ -8,11 +10,9 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.RandomAccessFile
-import java.net.URLDecoder
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.KeyStore
-import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.KeyManagerFactory
@@ -130,39 +130,17 @@ class DesktopWebdavHandler(
     private fun authorized(exchange: HttpExchange): Boolean {
         val required = auth ?: return true
         if (required.user.isBlank() || required.password.isBlank()) return true
-        val header = exchange.requestHeaders.getFirst("Authorization") ?: return false
-        if (!header.startsWith("Basic ", ignoreCase = true)) return false
-        val decoded = runCatching {
-            Base64.getDecoder().decode(header.substringAfter(' ').trim()).toString(Charsets.UTF_8)
-        }.getOrNull() ?: return false
-        val user = decoded.substringBefore(':', "")
-        val password = decoded.substringAfter(':', "")
-        return constantTimeEquals(user, required.user) && constantTimeEquals(password, required.password)
+        return LobbyWebdavAuth.allowsBasic(
+            exchange.requestHeaders.getFirst("Authorization"),
+            required.user,
+            required.password
+        )
     }
 
-    private fun constantTimeEquals(a: String, b: String): Boolean {
-        val left = a.toByteArray(Charsets.UTF_8)
-        val right = b.toByteArray(Charsets.UTF_8)
-        if (left.size != right.size) return false
-        var result = 0
-        for (index in left.indices) result = result or (left[index].toInt() xor right[index].toInt())
-        return result == 0
-    }
+    private fun decodeRelative(raw: String): String = LobbyWebdav.decodeRelative(raw)
 
-    private fun decodeRelative(raw: String): String =
-        raw.split('/').filter { it.isNotBlank() }.joinToString("/") { segment ->
-            URLDecoder.decode(segment.replace("+", "%2B"), Charsets.UTF_8.name())
-        }
-
-    private fun resolve(relative: String): File? {
-        val root = rootProvider().canonicalFile
-        val segments = relative.split('/').filter { it.isNotBlank() }
-        if (segments.any { it == "." || it == ".." || it.contains('\\') || it.contains('/') }) return null
-        val candidate = segments.fold(root) { parent, child -> File(parent, child) }.canonicalFile
-        return candidate.takeIf {
-            it.path == root.path || it.path.startsWith(root.path + File.separator)
-        }
-    }
+    private fun resolve(relative: String): File? =
+        LobbyWebdav.resolveUnderRoot(rootProvider(), relative.split('/'))
 
     private fun listing(exchange: HttpExchange, relative: String) {
         val directory = resolve(relative)
@@ -170,45 +148,8 @@ class DesktopWebdavHandler(
         if (!directory.exists() || !directory.isDirectory) {
             return respondText(exchange, 404, "Folder not found")
         }
-        val entries = JSONArray()
-        directory.listFiles()
-            ?.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
-            ?.forEach { item ->
-                entries.put(
-                    JSONObject()
-                        .put("name", item.name)
-                        .put("size", if (item.isFile) item.length() else -1L)
-                        .put("directory", item.isDirectory)
-                        .put("modified", item.lastModified())
-                        .put("type", if (item.isDirectory) "vnd.android.document/directory" else mimeType(item.name))
-                )
-            }
-        respondJson(exchange, entries)
-    }
-
-    private data class ByteRange(val start: Long, val end: Long)
-
-    private fun parseRange(header: String?, length: Long): ByteRange? {
-        if (header.isNullOrBlank()) return null
-        if (!header.startsWith("bytes=") || header.contains(',')) {
-            throw IllegalArgumentException("Only one byte range is supported")
-        }
-        val parts = header.removePrefix("bytes=").trim().split('-', limit = 2)
-        if (parts.size != 2 || length <= 0L) throw IllegalArgumentException("Invalid byte range")
-        val start: Long
-        val end: Long
-        if (parts[0].isBlank()) {
-            val suffix = parts[1].toLongOrNull() ?: throw IllegalArgumentException("Invalid byte range")
-            if (suffix <= 0L) throw IllegalArgumentException("Invalid byte range")
-            start = (length - suffix).coerceAtLeast(0L)
-            end = length - 1L
-        } else {
-            start = parts[0].toLongOrNull() ?: throw IllegalArgumentException("Invalid byte range")
-            end = if (parts[1].isBlank()) length - 1L
-            else (parts[1].toLongOrNull() ?: throw IllegalArgumentException("Invalid byte range"))
-        }
-        if (start >= length || end < start) throw IllegalArgumentException("Range not satisfiable")
-        return ByteRange(start, end.coerceAtMost(length - 1L))
+        val entries = LobbyWebdav.listDirectoryEntries(directory, ::mimeType)
+        respondJson(exchange, LobbyWebdav.listingJsonArray(entries))
     }
 
     private fun download(exchange: HttpExchange, relative: String) {
@@ -218,7 +159,7 @@ class DesktopWebdavHandler(
         if (!file.isFile) return respondText(exchange, 404, "Not found")
         val length = file.length()
         val range = try {
-            parseRange(exchange.requestHeaders.getFirst("Range"), length)
+            LobbyWebdav.parseRange(exchange.requestHeaders.getFirst("Range"), length)
         } catch (_: IllegalArgumentException) {
             exchange.responseHeaders.set("Content-Range", "bytes */$length")
             return respondText(exchange, 416, "Range not satisfiable")
@@ -227,7 +168,7 @@ class DesktopWebdavHandler(
         exchange.responseHeaders.set("Content-Type", mimeType(file.name))
         exchange.responseHeaders.set("Accept-Ranges", "bytes")
         exchange.responseHeaders.set("Content-Length", count.toString())
-        exchange.responseHeaders.set("ETag", "W/\"$length-${file.lastModified()}\"")
+        exchange.responseHeaders.set("ETag", LobbyWebdav.weakEtag(length, file.lastModified()))
         exchange.responseHeaders.set("Cache-Control", "no-cache")
         exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
         if (range != null) {
@@ -246,7 +187,7 @@ class DesktopWebdavHandler(
         exchange.responseHeaders.set("Content-Type", mimeType(file.name))
         exchange.responseHeaders.set("Content-Length", file.length().toString())
         exchange.responseHeaders.set("Accept-Ranges", "bytes")
-        exchange.responseHeaders.set("ETag", "W/\"${file.length()}-${file.lastModified()}\"")
+        exchange.responseHeaders.set("ETag", LobbyWebdav.weakEtag(file.length(), file.lastModified()))
         exchange.sendResponseHeaders(200, -1)
     }
 
@@ -357,22 +298,10 @@ class DesktopWebdavHandler(
         else respondText(exchange, 500, "Could not create folder")
     }
 
-    private fun decodedSegments(path: String): List<String> =
-        path.split('/')
-            .filter { it.isNotBlank() }
-            .map { URLDecoder.decode(it.replace("+", "%2B"), Charsets.UTF_8.name()) }
-            .also { parts ->
-                require(parts.all { it != "." && it != ".." && !it.contains('/') && !it.contains('\\') }) {
-                    "Invalid path"
-                }
-            }
-
     private fun serveWebsite(exchange: HttpExchange) {
         if (exchange.requestURI.path == "/favicon.ico") return respondEmpty(exchange, 204)
-        val rawRelative = exchange.requestURI.path.removePrefix("/").ifBlank { "index.html" }
-        val segments = runCatching { decodedSegments(rawRelative) }.getOrNull()
+        val cleanRelative = runCatching { LobbyWebdav.cleanWebsitePath(exchange.requestURI.path) }.getOrNull()
             ?: return respondText(exchange, 404, "Not found")
-        val cleanRelative = if (segments.isEmpty()) "index.html" else segments.joinToString("/")
 
         var resolved = cleanRelative
         var stream = bundledWebdav.open(resolved)
@@ -383,8 +312,7 @@ class DesktopWebdavHandler(
         if (stream != null) {
             stream.use { input ->
                 if (resolved.endsWith(".html", ignoreCase = true)) {
-                    val html = input.bufferedReader().use { it.readText() }
-                        .replace("__SHARE_PATH__", sharePath)
+                    val html = LobbyWebdav.renderHtmlTemplate(input.bufferedReader().use { it.readText() }, sharePath)
                     val bytes = html.toByteArray(Charsets.UTF_8)
                     exchange.responseHeaders.set("Content-Type", "text/html; charset=utf-8")
                     exchange.responseHeaders.set("Cache-Control", "no-cache")
@@ -403,7 +331,7 @@ class DesktopWebdavHandler(
             return
         }
         if (cleanRelative == "index.html" || !cleanRelative.contains('.')) {
-            val html = builtInBrowser().replace("__SHARE_PATH__", sharePath)
+            val html = LobbyWebdav.renderHtmlTemplate(builtInBrowser(), sharePath)
             val bytes = html.toByteArray(Charsets.UTF_8)
             exchange.responseHeaders.set("Content-Type", "text/html; charset=utf-8")
             exchange.responseHeaders.set("Cache-Control", "no-cache")
@@ -416,23 +344,15 @@ class DesktopWebdavHandler(
     }
 
     private fun mimeType(name: String): String {
+        LobbyWebdav.commonMimeType(name)?.let { return it }
         val extension = name.substringAfterLast('.', "").lowercase()
         return when (extension) {
-            "html", "htm" -> "text/html; charset=utf-8"
-            "js", "mjs" -> "application/javascript; charset=utf-8"
-            "css" -> "text/css; charset=utf-8"
-            "json" -> "application/json; charset=utf-8"
-            "svg" -> "image/svg+xml"
-            "png" -> "image/png"
-            "jpg", "jpeg" -> "image/jpeg"
-            "webp" -> "image/webp"
             "gif" -> "image/gif"
             "txt", "md" -> "text/plain; charset=utf-8"
             "pdf" -> "application/pdf"
             "zip" -> "application/zip"
             "mp4" -> "video/mp4"
             "mp3" -> "audio/mpeg"
-            "woff2" -> "font/woff2"
             else -> runCatching { Files.probeContentType(File(name).toPath()) }.getOrNull()
                 ?: "application/octet-stream"
         }

@@ -33,7 +33,7 @@ import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.formatFileSize
-import app.localbridge.shared.screens.IncomingTransferUi
+import app.localbridge.shared.IncomingTransferInfo
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.File
@@ -47,7 +47,7 @@ import com.adamglin.phosphoricons.bold.VideoCamera
  */
 @Composable
 fun IncomingSheet(
-    request: IncomingTransferUi,
+    request: IncomingTransferInfo,
     senderTrusted: Boolean,
     onAccept: () -> Unit,
     onDecline: () -> Unit,

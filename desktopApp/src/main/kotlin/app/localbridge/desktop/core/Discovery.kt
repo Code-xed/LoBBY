@@ -1,10 +1,8 @@
 package app.localbridge.desktop.core
 
-import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.LobbyDiscoveryPort
-import app.localbridge.shared.ProfileAvatarColorPreset
-import app.localbridge.shared.ProfileAvatarPreset
+import app.localbridge.shared.core.LobbyDiscoveryCodec
 import java.util.concurrent.ConcurrentHashMap
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceEvent
@@ -44,14 +42,16 @@ class DesktopDiscoveryPort : LobbyDiscoveryPort {
         advertisedDeviceId = deviceId
         runCatching {
             val dns = ensureDns()
-            val properties = mutableMapOf<String, String>(
-                "path" to sharePath,
-                "name" to deviceName.removePrefix("LoBBY-").take(48),
-                "plat" to DesktopPlatform.current.txtKey,
-                "av" to avatarId.take(32),
-                "ac" to avatarColorId.take(32)
-            )
-            deviceId?.takeIf { it.isNotBlank() }?.let { properties["id"] = it.take(64) }
+            val properties = LobbyDiscoveryCodec.attributes(
+                LobbyDiscoveryCodec.Advertisement(
+                    deviceName = deviceName,
+                    sharePath = sharePath,
+                    deviceId = deviceId,
+                    platform = DesktopPlatform.current,
+                    avatarId = avatarId,
+                    avatarColorId = avatarColorId
+                )
+            ).toMutableMap()
             val info = ServiceInfo.create(
                 SERVICE_TYPE,
                 deviceName.take(50),
@@ -87,30 +87,18 @@ class DesktopDiscoveryPort : LobbyDiscoveryPort {
                     val host = info.inet4Addresses.firstOrNull()?.hostAddress
                         ?: info.inetAddresses.firstOrNull()?.hostAddress
                         ?: return
-                    if (info.port !in 1..65535) return
-                    val advertisedPath = info.getPropertyString("path")
-                        ?.takeIf { it.matches(Regex("/[A-Za-z0-9_/-]+")) && !it.contains("//") }
-                        ?: "/files"
-                    val advertisedId = info.getPropertyString("id")
-                        ?.takeIf { it.matches(Regex("[a-fA-F0-9]{16,64}")) }
-                    if (!advertisedId.isNullOrBlank() && advertisedId == advertisedDeviceId) return
-                    val advertisedName = info.getPropertyString("name")
-                        ?.removePrefix("LoBBY-")
-                        ?.trim()
-                        ?.take(48)
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { "LoBBY-$it" }
-                        ?: info.name
-                    found[info.name] = DiscoveredDevice(
-                        name = advertisedName,
+                    val attributes = buildMap<String, String> {
+                        LobbyDiscoveryCodec.TXT_KEYS.forEach { key ->
+                            info.getPropertyString(key)?.let { put(key, it) }
+                        }
+                    }
+                    found[info.name] = LobbyDiscoveryCodec.parse(
+                        serviceName = info.name,
                         host = host,
                         port = info.port,
-                        sharePath = advertisedPath,
-                        deviceId = advertisedId,
-                        platform = DevicePlatform.fromTxt(info.getPropertyString("plat")),
-                        avatarId = ProfileAvatarPreset.fromId(info.getPropertyString("av")).id,
-                        avatarColorId = ProfileAvatarColorPreset.fromId(info.getPropertyString("ac")).id
-                    )
+                        attributes = attributes,
+                        ownDeviceId = advertisedDeviceId
+                    ) ?: return
                     publish()
                 }
             }

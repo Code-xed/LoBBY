@@ -1,6 +1,7 @@
 package app.localbridge.desktop.core
 
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyIdentityCrypto
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -33,12 +34,12 @@ class CryptoTest {
         assertEquals(32, identity.deviceId.length)
         assertTrue(identity.deviceId.matches(Regex("[0-9a-f]{32}")))
         assertEquals(identity, second.identity())
-        assertEquals(identity.deviceId, IdentityStore.deviceId(identity.publicKey))
+        assertEquals(identity.deviceId, LobbyIdentityCrypto.deviceId(identity.publicKey))
 
         val payload = "PAIR|${identity.deviceId}|nonce|${identity.publicKey}".toByteArray(Charsets.UTF_8)
         val signature = first.sign(payload)
-        assertTrue(IdentityStore.verify(identity.publicKey, payload, signature))
-        assertFalse(IdentityStore.verify(identity.publicKey, payload + ' '.code.toByte(), signature))
+        assertTrue(LobbyIdentityCrypto.verify(identity.publicKey, payload, signature))
+        assertFalse(LobbyIdentityCrypto.verify(identity.publicKey, payload + ' '.code.toByte(), signature))
     }
 
     @Test
@@ -46,8 +47,8 @@ class CryptoTest {
         val first = IdentityStore(temp.resolve("pair-a").toFile()).identity()
         val second = IdentityStore(temp.resolve("pair-b").toFile()).identity()
 
-        val code = IdentityStore.pairingCode(first.publicKey, second.publicKey, "nonce-123")
-        assertEquals(code, IdentityStore.pairingCode(second.publicKey, first.publicKey, "nonce-123"))
+        val code = LobbyIdentityCrypto.pairingCode(first.publicKey, second.publicKey, "nonce-123")
+        assertEquals(code, LobbyIdentityCrypto.pairingCode(second.publicKey, first.publicKey, "nonce-123"))
         assertTrue(code.matches(Regex("\\d{6}")))
     }
 

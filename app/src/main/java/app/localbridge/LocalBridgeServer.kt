@@ -9,9 +9,9 @@ import app.localbridge.server.WebdavRequestHandler
 import app.localbridge.server.textResponse
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyPorts
+import app.localbridge.shared.screens.PairingRequestUi
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.Method
-import org.json.JSONObject
 import java.io.File
 import java.io.FilterInputStream
 import javax.net.ssl.SSLContext
@@ -149,7 +149,7 @@ class LocalBridgeServer(
         addHeader("X-Content-Type-Options", "nosniff")
     }
 
-    fun pendingPairRequests(): List<JSONObject> = transferHandler.pendingPairRequests()
+    fun pendingPairRequests(): List<PairingRequestUi> = transferHandler.pendingPairRequests()
 
     fun decideTransferLocally(id: String, accept: Boolean): String =
         transferHandler.decideTransferLocally(id, accept)

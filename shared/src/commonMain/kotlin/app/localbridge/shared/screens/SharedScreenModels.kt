@@ -1,25 +1,16 @@
 package app.localbridge.shared.screens
 
-import app.localbridge.shared.TransferFileInfo
+import app.localbridge.shared.ProfileAvatarColorPreset
+import app.localbridge.shared.ProfileAvatarPreset
 
 /** Platform-neutral UI state for a pending local pairing request. */
 data class PairingRequestUi(
     val nonce: String,
     val name: String,
-    val code: String
-)
-
-/** Platform-neutral UI state for an active or pending incoming transfer. */
-data class IncomingTransferUi(
-    val id: String,
-    val senderName: String,
-    val files: List<TransferFileInfo>,
-    val totalBytes: Long,
-    val receivedBytes: Long,
-    val speedBytesPerSecond: Double,
-    val etaSeconds: Long?,
-    val status: String,
-    val fileReceivedBytes: List<Long>
+    val code: String,
+    val peerId: String = "",
+    val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id
 )
 
 /** Platform-neutral UI item representing a queued outgoing file. */

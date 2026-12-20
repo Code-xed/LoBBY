@@ -10,9 +10,23 @@ import app.localbridge.LobbyPreferencesStore
 import app.localbridge.TransferFileInfo
 import app.localbridge.TransferHistoryEntry
 import app.localbridge.TransferHistoryStore
+import app.localbridge.shared.DeviceIdentity
+import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyApi
+import app.localbridge.shared.core.LobbyBenchmarkProtocol
+import app.localbridge.shared.core.LobbyBenchmarkStore
+import app.localbridge.shared.core.LobbyChunkProtocol
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyFileNames
+import app.localbridge.shared.core.LobbyIdentityCrypto
+import app.localbridge.shared.core.LobbyPairingProtocol
+import app.localbridge.shared.core.LobbyProtocolJson
+import app.localbridge.shared.core.LobbyRequestAuth
+import app.localbridge.shared.core.LobbyRoutes
+import app.localbridge.shared.core.LobbyTransferProtocol
 import app.localbridge.shared.core.LobbyWire
+import app.localbridge.shared.formatFileSize
+import app.localbridge.shared.screens.PairingRequestUi
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
@@ -44,7 +58,7 @@ internal class NativeTransferHandler(
     private val incomingTransfers = ConcurrentHashMap<String, IncomingTransfer>()
     private val usedTransferIds = ConcurrentHashMap.newKeySet<String>()
     private val usedSessionNonces = ConcurrentHashMap<String, Long>()
-    private val benchmarkSessions = ConcurrentHashMap<String, BenchmarkSession>()
+    private val benchmarkStore = LobbyBenchmarkStore(context.cacheDir)
 
     private data class PendingPair(
         val nonce: String,
@@ -65,18 +79,6 @@ internal class NativeTransferHandler(
         val temp: File,
         val completedChunks: MutableSet<Int> = ConcurrentHashMap.newKeySet(),
         val inFlightChunks: MutableSet<Int> = ConcurrentHashMap.newKeySet()
-    )
-
-    private data class BenchmarkSession(
-        val id: String,
-        val senderId: String,
-        val fileCount: Int,
-        val chunksPerFile: Int,
-        val directory: File,
-        val files: ConcurrentHashMap<Int, File> = ConcurrentHashMap(),
-        val completed: ConcurrentHashMap<Int, MutableSet<Int>> = ConcurrentHashMap(),
-        val inFlight: ConcurrentHashMap<Int, MutableSet<Int>> = ConcurrentHashMap(),
-        val createdAt: Long = System.currentTimeMillis()
     )
 
     private data class PreparedDestination(
@@ -110,10 +112,7 @@ internal class NativeTransferHandler(
     }
 
     private fun cleanupStaleBenchmarkFiles() {
-        val cutoff = System.currentTimeMillis() - 15L * 60L * 1000L
-        context.cacheDir.listFiles()
-            ?.filter { it.isDirectory && it.name.startsWith("lobby-bench-") && it.lastModified() < cutoff }
-            ?.forEach { it.deleteRecursively() }
+        LobbyBenchmarkStore.cleanupStaleDirectories(context.cacheDir)
     }
 
     fun handle(session: IHTTPSession, path: String): Response = when {
@@ -122,13 +121,13 @@ internal class NativeTransferHandler(
         session.method == Method.POST && path == LobbyApi.PAIR_REQUEST ->
             createPairRequest(session)
         session.method == Method.GET && path == LobbyApi.PAIR_REQUESTS ->
-            jsonResponse(JSONArray().apply { pendingPairRequests().forEach { put(it) } })
+            jsonResponse(JSONArray().apply { pendingPairJson().forEach { put(it) } })
         session.method == Method.GET && path == LobbyApi.PAIR_STATUS ->
             pairStatus(session.parameters["nonce"]?.firstOrNull().orEmpty())
         session.method == Method.POST && path == LobbyApi.TRANSFER_REQUEST ->
             createTransferRequest(session)
         session.method == Method.GET && path == LobbyApi.TRANSFER_PENDING ->
-            jsonResponse(JSONArray().apply { pendingTransfers().forEach { put(it.toJson()) } })
+            jsonResponse(JSONArray().apply { pendingTransfers().forEach { put(LobbyProtocolJson.incomingTransferJson(it)) } })
         path.startsWith("${LobbyApi.ROOT}/transfers/") && path.contains("/files/") && session.method == Method.PUT ->
             receiveChunk(session, path)
         path.startsWith("${LobbyApi.ROOT}/transfers/") && path.endsWith("/complete") && session.method == Method.POST ->
@@ -156,16 +155,16 @@ internal class NativeTransferHandler(
         showServerNotification(context, suppressNotifications, id, title, text, transferId, openInbox, previewCandidates)
     }
 
-    private fun ownIdentity(): LobbyIdentity.Identity = LobbyIdentity.get(context)
+    private fun ownIdentity(): DeviceIdentity = LobbyIdentity.get(context)
 
-    private fun identityJson(identity: LobbyIdentity.Identity): JSONObject {
+    private fun identityJson(identity: DeviceIdentity): JSONObject {
         val profile = LobbyPreferencesStore(context).loadLocalProfile(android.os.Build.MODEL ?: "LoBBY Device")
-        return JSONObject()
-            .put("deviceId", identity.deviceId)
-            .put("publicKey", identity.publicKey)
-            .put("name", "LoBBY-${profile.displayName}")
-            .put("avatarId", profile.avatarId)
-            .put("avatarColorId", profile.avatarColorId)
+        return LobbyProtocolJson.identityJson(
+            identity = identity,
+            name = "LoBBY-${profile.displayName}",
+            avatarId = profile.avatarId,
+            avatarColorId = profile.avatarColorId
+        )
     }
 
     private fun identityResponse(): Response {
@@ -175,56 +174,82 @@ internal class NativeTransferHandler(
 
     private fun createPairRequest(session: IHTTPSession): Response {
         val now = System.currentTimeMillis()
-        pendingPairs.entries.removeIf { now - it.value.createdAt > 180_000L }
+        pendingPairs.entries.removeIf { LobbyPairingProtocol.isExpired(it.value.createdAt, now) }
         val body = readJsonBody(session)
-        val peerId = body.getString("deviceId")
-        val publicKey = body.getString("publicKey")
-        val nonce = body.getString("nonce")
-        val signature = body.getString("signature")
-        if (LobbyIdentity.deviceId(publicKey) != peerId || nonce.length !in 16..128) {
-            return errorResponse(Response.Status.FORBIDDEN, "Invalid device identity")
+        val verified = when (val check = LobbyPairingProtocol.verifyRequest(
+            peerId = body.getString("deviceId"),
+            publicKey = body.getString("publicKey"),
+            nonce = body.getString("nonce"),
+            signature = body.getString("signature"),
+            name = body.optString("name", "LoBBY device"),
+            rawAvatarId = body.optString("avatarId", ""),
+            rawAvatarColorId = body.optString("avatarColorId", ""),
+            invalidIdentityStatus = 403,
+            invalidNonceStatus = 403,
+            rejectBlankIdentity = false,
+            localIdentity = ::ownIdentity
+        )) {
+            is LobbyPairingProtocol.RequestCheck.Valid -> check
+            is LobbyPairingProtocol.RequestCheck.Rejected ->
+                return errorResponse(responseStatus(check.statusCode), check.message)
         }
-        val signed = LobbyWire.pairingPayload(peerId, nonce, publicKey).toByteArray(Charsets.UTF_8)
-        if (!LobbyIdentity.verify(publicKey, signed, signature)) {
-            return errorResponse(Response.Status.FORBIDDEN, "Identity signature failed")
-        }
-        val own = ownIdentity()
-        val code = LobbyIdentity.pairingCode(publicKey, own.publicKey, nonce)
         val request = PendingPair(
-            nonce = nonce,
-            peerId = peerId,
-            peerName = body.optString("name", "LoBBY device"),
-            peerAvatarId = app.localbridge.shared.ProfileAvatarPreset.fromId(body.optString("avatarId", "")).id,
-            peerAvatarColorId = app.localbridge.shared.ProfileAvatarColorPreset.fromId(body.optString("avatarColorId", "")).id,
-            publicKey = publicKey,
-            code = code,
+            nonce = verified.request.nonce,
+            peerId = verified.request.peerId,
+            peerName = verified.request.peerName,
+            peerAvatarId = verified.request.avatarId,
+            peerAvatarColorId = verified.request.avatarColorId,
+            publicKey = verified.request.publicKey,
+            code = verified.request.code,
             createdAt = System.currentTimeMillis()
         )
-        pendingPairs[nonce] = request
+        pendingPairs[request.nonce] = request
         onTransferChanged?.invoke()
-        notify(nonce.hashCode(), "LoBBY pairing request", "${request.peerName} · verification code ${request.code}", openInbox = false)
-        return jsonResponse(JSONObject().put("status", "pending").put("nonce", nonce).put("code", code).put("identity", identityJson(own))).apply {
+        notify(request.nonce.hashCode(), "LoBBY pairing request", "${request.peerName} · verification code ${request.code}", openInbox = false)
+        return jsonResponse(
+            JSONObject()
+                .put("status", "pending")
+                .put("nonce", request.nonce)
+                .put("code", request.code)
+                .put("identity", identityJson(verified.localIdentity))
+        ).apply {
             addHeader("Connection", "close")
         }
     }
 
-    fun pendingPairRequests(): List<JSONObject> = pendingPairs.values
-        .filter { it.state == "pending" && System.currentTimeMillis() - it.createdAt < 180_000L }
-        .sortedBy { it.createdAt }
-        .map {
-            JSONObject()
-                .put("nonce", it.nonce)
-                .put("deviceId", it.peerId)
-                .put("name", it.peerName)
-                .put("avatarId", it.peerAvatarId)
-                .put("avatarColorId", it.peerAvatarColorId)
-                .put("code", it.code)
-                .put("createdAt", it.createdAt)
-        }
+    private fun activePendingPairs(): List<PendingPair> {
+        val now = System.currentTimeMillis()
+        return pendingPairs.values
+            .filter { LobbyPairingProtocol.isActive(it.state, it.createdAt, now) }
+            .sortedBy { it.createdAt }
+    }
+
+    private fun pendingPairJson(): List<JSONObject> = activePendingPairs().map {
+        LobbyProtocolJson.pendingPairJson(
+            nonce = it.nonce,
+            peerId = it.peerId,
+            name = it.peerName,
+            avatarId = it.peerAvatarId,
+            avatarColorId = it.peerAvatarColorId,
+            code = it.code,
+            createdAt = it.createdAt
+        )
+    }
+
+    fun pendingPairRequests(): List<PairingRequestUi> = activePendingPairs().map {
+        PairingRequestUi(
+            nonce = it.nonce,
+            name = it.peerName,
+            code = it.code,
+            peerId = it.peerId,
+            avatarId = it.peerAvatarId,
+            avatarColorId = it.peerAvatarColorId
+        )
+    }
 
     private fun pairStatus(nonce: String): Response {
         val request = pendingPairs[nonce] ?: return errorResponse(Response.Status.NOT_FOUND, "Pairing request not found")
-        if (System.currentTimeMillis() - request.createdAt > 180_000L) {
+        if (LobbyPairingProtocol.isExpired(request.createdAt)) {
             pendingPairs.remove(nonce)
             return jsonResponse(JSONObject().put("status", "expired"))
         }
@@ -242,66 +267,61 @@ internal class NativeTransferHandler(
         val senderNameClaim = body.optString("senderName", "LoBBY-${senderId.take(8)}").take(80)
         val signature = body.getString("signature")
         val filesJson = body.getJSONArray("files")
-        if (transferId.length !in 16..80 ||
-            timestamp < System.currentTimeMillis() - 300_000L ||
-            timestamp > System.currentTimeMillis() + 300_000L ||
-            filesJson.length() !in 1..64
-        ) {
-            return errorResponse(Response.Status.BAD_REQUEST, "Invalid transfer request")
-        }
-        if (LobbyIdentity.deviceId(senderPublicKey) != senderId) return errorResponse(Response.Status.FORBIDDEN, "Invalid sender identity")
         val trusted = LobbyIdentity.findTrustedPeer(context, senderId)
-        if (trusted != null && trusted.publicKey != senderPublicKey) return errorResponse(Response.Status.FORBIDDEN, "Trusted identity mismatch")
-        if (requestedChunkSize !in (1L * 1024L * 1024L)..(32L * 1024L * 1024L)) return errorResponse(Response.Status.BAD_REQUEST, "Invalid chunk size")
-        val signedPayload = LobbyWire.transferCanonicalWithFilesJson(
+        val request = when (val check = LobbyTransferProtocol.verifyRequest(
             transferId = transferId,
             timestamp = timestamp,
             senderId = senderId,
             senderPublicKey = senderPublicKey,
-            filesJson = filesJson.toString(),
             chunkSize = requestedChunkSize,
             senderEphemeralPublicKey = senderEphemeralPublicKey,
-            senderName = senderNameClaim
-        ).toByteArray(Charsets.UTF_8)
-        if (!LobbyIdentity.verify(senderPublicKey, signedPayload, signature)) return errorResponse(Response.Status.FORBIDDEN, "Transfer request signature failed")
-        if (!usedTransferIds.add(transferId)) return errorResponse(Response.Status.CONFLICT, "Transfer request was already used")
-
-        val files = mutableListOf<TransferFileInfo>()
-        var total = 0L
-        for (index in 0 until filesJson.length()) {
-            val item = filesJson.getJSONObject(index)
-            val name = app.localbridge.shared.sanitizeIncomingFileName(item.getString("name"))
-            val size = item.getLong("size")
-            if (size < 0L || size > Long.MAX_VALUE - total) {
-                return errorResponse(Response.Status.BAD_REQUEST, "File size is invalid or total size overflows")
-            }
-            total += size
-            val preview = item.optString("preview", "")
-                .takeIf { it.length in 32..400_000 }
-            files += TransferFileInfo(
-                name = name,
-                size = size,
-                mimeType = item.optString("mime", "application/octet-stream"),
-                preview = preview
+            senderName = senderNameClaim,
+            signature = signature,
+            filesJson = filesJson,
+            rawFilesJson = filesJson.toString(),
+            trustedPeer = trusted,
+            usedTransferIds = usedTransferIds,
+            sanitizeName = { app.localbridge.shared.sanitizeIncomingFileName(it) },
+            normalizePreview = { it.takeIf { value -> value.length in 32..400_000 } }
+        )) {
+            is LobbyTransferProtocol.RequestCheck.Valid -> check
+            is LobbyTransferProtocol.RequestCheck.Rejected -> return errorResponse(
+                responseStatus(check.statusCode),
+                check.message
             )
         }
+        val files = request.files
+        val total = request.totalBytes
         val nowForCleanup = System.currentTimeMillis()
         incomingTransfers.entries.removeIf {
             nowForCleanup - it.value.info.createdAt > 24L * 60L * 60L * 1000L &&
                 it.value.state in setOf("completed", "declined", "cancelled", "failed")
         }
         val own = ownIdentity()
-        val receiverEphemeral = LobbyCrypto.createEphemeralKeyPair()
-        val receiverEphemeralPublicKey = LobbyCrypto.encodePublicKey(receiverEphemeral)
-        val sessionKey = try {
-            LobbyCrypto.deriveSessionKey(receiverEphemeral.private, senderEphemeralPublicKey, transferId, senderId, own.deviceId)
-        } catch (_: Exception) {
-            return errorResponse(Response.Status.BAD_REQUEST, "Invalid ephemeral session key")
+        val session = when (val setup = LobbyTransferProtocol.establishReceiverSession(
+            transferId = transferId,
+            senderId = senderId,
+            senderEphemeralPublicKey = senderEphemeralPublicKey,
+            receiverId = own.deviceId,
+            sign = { LobbyIdentity.sign(context, it) }
+        )) {
+            is LobbyTransferProtocol.SessionSetup.Valid -> setup.session
+            is LobbyTransferProtocol.SessionSetup.Rejected ->
+                return errorResponse(responseStatus(setup.statusCode), setup.message)
         }
-        val sessionTranscript = "SESSION|$transferId|$senderId|${own.deviceId}|$receiverEphemeralPublicKey"
-        val receiverEphemeralSignature = LobbyIdentity.sign(context, sessionTranscript.toByteArray(Charsets.UTF_8))
+        val sessionKey = session.sessionKey
+        val receiverEphemeralPublicKey = session.receiverEphemeralPublicKey
+        val receiverEphemeralSignature = session.receiverEphemeralSignature
         val senderName = trusted?.name ?: senderNameClaim
-        val info = IncomingTransferInfo(transferId, senderId, senderName, files, total, "pending", System.currentTimeMillis())
+        val info = IncomingTransferInfo(
+            id = transferId,
+            senderName = senderName,
+            files = files,
+            totalBytes = total,
+            status = "pending",
+            senderId = senderId,
+            createdAt = System.currentTimeMillis()
+        )
         val securityPrefs = context.getSharedPreferences("lobby_security", Context.MODE_PRIVATE)
         val autoAcceptAll = securityPrefs.getBoolean("receive_without_confirmation", false)
         val autoAcceptTrusted = securityPrefs.getBoolean("auto_accept_trusted", false) && trusted != null
@@ -318,7 +338,7 @@ internal class NativeTransferHandler(
                 notify(
                     transferId.hashCode(),
                     "Receiving LoBBY files",
-                    "$senderName: ${files.size} file(s) · ${formatTransferBytes(total)}",
+                    "$senderName: ${files.size} file(s) · ${formatFileSize(total)}",
                     transferId,
                     openInbox = false,
                     previewCandidates = files.map {
@@ -338,7 +358,7 @@ internal class NativeTransferHandler(
             notify(
                 transferId.hashCode(),
                 "Incoming LoBBY transfer",
-                "$senderName: ${files.size} file(s) · ${formatTransferBytes(total)}",
+                "$senderName: ${files.size} file(s) · ${formatFileSize(total)}",
                 transferId,
                 openInbox = false,
                 previewCandidates = files.map {
@@ -392,7 +412,7 @@ internal class NativeTransferHandler(
         if (accept) {
             LobbyIdentity.trustPeer(
                 context,
-                LobbyIdentity.TrustedPeer(
+                TrustedPeerInfo(
                     deviceId = request.peerId,
                     name = request.peerName,
                     publicKey = request.publicKey,
@@ -412,19 +432,18 @@ internal class NativeTransferHandler(
             .map { transfer ->
                 val perFile = transfer.info.files.mapIndexed { index, fileInfo ->
                     val incomingFile = transfer.files.getOrNull(index) ?: return@mapIndexed 0L
-                    incomingFile.completedChunks.sumOf { chunkIndex ->
-                        val offset = chunkIndex.toLong() * transfer.chunkSize
-                        if (offset < fileInfo.size) minOf(transfer.chunkSize, fileInfo.size - offset) else 0L
-                    }
+                    LobbyWire.receivedBytesForChunks(incomingFile.completedChunks, transfer.chunkSize, fileInfo.size)
                 }
                 transfer.info.copy(
                     status = transfer.state,
                     receivedBytes = transfer.completedBytes.get(),
                     fileReceivedBytes = perFile,
                     speedBytesPerSecond = transfer.speedBytesPerSecond,
-                    etaSeconds = if (transfer.speedBytesPerSecond > 0.0) {
-                        ((transfer.info.totalBytes - transfer.completedBytes.get()).coerceAtLeast(0L) / transfer.speedBytesPerSecond).toLong()
-                    } else null
+                    etaSeconds = LobbyWire.transferEtaSeconds(
+                        transfer.info.totalBytes,
+                        transfer.completedBytes.get(),
+                        transfer.speedBytesPerSecond
+                    )
                 )
             }
         return (native + extraActiveTransfers()).sortedBy { it.createdAt }
@@ -457,25 +476,34 @@ internal class NativeTransferHandler(
     }
 
     private fun receiveChunk(session: IHTTPSession, path: String): Response {
-        val match = Regex("^/api/lobby/v1/transfers/([A-Za-z0-9_-]+)/files/(\\d+)/chunks/(\\d+)$").matchEntire(path)
-            ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid chunk route")
-        val id = match.groupValues[1]
-        val fileIndex = match.groupValues[2].toInt()
-        val chunkIndex = match.groupValues[3].toInt()
-        val transfer = incomingTransfers[id] ?: return errorResponse(Response.Status.NOT_FOUND, "Transfer session not found")
+        val route = when (val parsed = LobbyChunkProtocol.parseRoute(path)) {
+            is LobbyChunkProtocol.RouteCheck.Valid -> parsed.route
+            is LobbyChunkProtocol.RouteCheck.Rejected ->
+                return errorResponse(responseStatus(parsed.statusCode), parsed.message)
+        }
+        val transfer = incomingTransfers[route.transferId]
+            ?: return errorResponse(Response.Status.NOT_FOUND, "Transfer session not found")
         if (!verifySessionRequest(transfer, session, path)) {
             return errorResponse(Response.Status.FORBIDDEN, "Transfer session authentication failed")
         }
-        val file = transfer.files.getOrNull(fileIndex) ?: return errorResponse(Response.Status.NOT_FOUND, "File index not found")
-        val offset = chunkIndex.toLong() * transfer.chunkSize
-        if (file.size == 0L || offset < 0L || offset >= file.size) {
-            return errorResponse(Response.Status.BAD_REQUEST, "Chunk index is out of range")
+        val file = transfer.files.getOrNull(route.fileIndex)
+            ?: return errorResponse(Response.Status.NOT_FOUND, "File index not found")
+        val window = when (val checked = LobbyChunkProtocol.validateWindow(
+            route = route,
+            fileSize = file.size,
+            chunkSize = transfer.chunkSize,
+            contentLengthHeader = session.headers["content-length"]
+        )) {
+            is LobbyChunkProtocol.WindowCheck.Valid -> checked.window
+            is LobbyChunkProtocol.WindowCheck.Rejected ->
+                return errorResponse(responseStatus(checked.statusCode), checked.message)
         }
-        val expectedLength = minOf(transfer.chunkSize, file.size - offset)
-        val expectedEncryptedLength = LobbyCrypto.encryptedLength(expectedLength)
-        val contentLength = session.headers["content-length"]?.toLongOrNull()
-            ?: return errorResponse(Response.Status.LENGTH_REQUIRED, "Chunk content length is required")
-        if (contentLength != expectedEncryptedLength) return errorResponse(Response.Status.BAD_REQUEST, "Chunk content length mismatch")
+        val fileIndex = route.fileIndex
+        val chunkIndex = route.chunkIndex
+        val offset = window.offset
+        val expectedLength = window.length
+        val expectedEncryptedLength = window.encryptedLength
+        val contentLength = window.contentLength
 
         // Register the request before reading its body. Cancellation/finalization uses
         // the same monitor, so it cannot remove the session directory under an upload.
@@ -490,14 +518,10 @@ internal class NativeTransferHandler(
 
         try {
             if (file.completedChunks.contains(chunkIndex)) {
-                var remaining = expectedEncryptedLength
-                val drain = ByteArray(64 * 1024)
-                while (remaining > 0L) {
-                    val read = session.inputStream.read(drain, 0, minOf(drain.size.toLong(), remaining).toInt())
-                    if (read < 0) break
-                    remaining -= read
-                }
-                return jsonResponse(JSONObject().put("status", "receiving").put("receivedBytes", transfer.completedBytes.get()).put("totalBytes", transfer.info.totalBytes))
+                LobbyChunkProtocol.drainStream(session.inputStream, expectedEncryptedLength)
+                return jsonResponse(
+                    LobbyProtocolJson.chunkProgressJson(transfer.completedBytes.get(), transfer.info.totalBytes)
+                )
             }
 
             LobbyCrypto.decryptStreamToFile(
@@ -513,7 +537,9 @@ internal class NativeTransferHandler(
                 persistIncomingTransfer(transfer)
             }
             onTransferChanged?.invoke()
-            return jsonResponse(JSONObject().put("status", "receiving").put("receivedBytes", transfer.completedBytes.get()).put("totalBytes", transfer.info.totalBytes))
+            return jsonResponse(
+                LobbyProtocolJson.chunkProgressJson(transfer.completedBytes.get(), transfer.info.totalBytes)
+            )
         } catch (error: Exception) {
             return errorResponse(Response.Status.BAD_REQUEST, error.message ?: "Could not authenticate chunk")
         } finally {
@@ -523,20 +549,16 @@ internal class NativeTransferHandler(
 
     private fun updateReceiveSpeed(transfer: IncomingTransfer) {
         synchronized(transfer) {
-            val now = System.nanoTime()
-            val bytes = transfer.completedBytes.get()
-            val elapsed = now - transfer.lastSpeedAtNanos
-            if (elapsed >= 250_000_000L) {
-                val delta = (bytes - transfer.lastSpeedBytes).coerceAtLeast(0L)
-                val sample = delta * 1_000_000_000.0 / elapsed.toDouble()
-                transfer.speedBytesPerSecond = if (transfer.speedBytesPerSecond <= 0.0) {
-                    sample
-                } else {
-                    transfer.speedBytesPerSecond * 0.65 + sample * 0.35
-                }
-                transfer.lastSpeedBytes = bytes
-                transfer.lastSpeedAtNanos = now
-            }
+            val sample = LobbyWire.nextSpeedSample(
+                previousSpeed = transfer.speedBytesPerSecond,
+                lastSpeedBytes = transfer.lastSpeedBytes,
+                lastSpeedAtNanos = transfer.lastSpeedAtNanos,
+                completedBytes = transfer.completedBytes.get(),
+                nowNanos = System.nanoTime()
+            ) ?: return
+            transfer.speedBytesPerSecond = sample.bytesPerSecond
+            transfer.lastSpeedBytes = sample.lastSpeedBytes
+            transfer.lastSpeedAtNanos = sample.lastSpeedAtNanos
         }
     }
 
@@ -553,19 +575,23 @@ internal class NativeTransferHandler(
         } catch (_: Exception) {
         }
         synchronized(transfer) {
-            if (transfer.state == "completed") return jsonResponse(JSONObject().put("status", "completed")).apply { addHeader("Connection", "close") }
-            if (transfer.state !in setOf("accepted", "receiving")) return errorResponse(Response.Status.CONFLICT, "Transfer is not active")
+            when (val check = LobbyChunkProtocol.checkCompletionStart(transfer.state)) {
+                LobbyChunkProtocol.CompletionCheck.AlreadyCompleted ->
+                    return jsonResponse(JSONObject().put("status", "completed")).apply { addHeader("Connection", "close") }
+                is LobbyChunkProtocol.CompletionCheck.Rejected ->
+                    return errorResponse(responseStatus(check.statusCode), check.message)
+                LobbyChunkProtocol.CompletionCheck.Ready -> Unit
+            }
             if (!transfer.finalizing.compareAndSet(false, true)) return errorResponse(Response.Status.CONFLICT, "Transfer is already being finalized")
         }
         return try {
-            val deadline = System.currentTimeMillis() + 10_000L
-            while (transfer.files.any { it.inFlightChunks.isNotEmpty() } && System.currentTimeMillis() < deadline) {
-                Thread.sleep(40L)
-            }
-            if (transfer.files.any { it.inFlightChunks.isNotEmpty() }) {
+            if (!LobbyChunkProtocol.awaitInFlightChunks { transfer.files.any { it.inFlightChunks.isNotEmpty() } }) {
                 return errorResponse(Response.Status.CONFLICT, "Transfer chunks are still being written; retry completion")
             }
-            val allChunksPresent = transfer.files.all { file -> file.completedChunks.size >= chunkCount(file.size, transfer.chunkSize) }
+            val allChunksPresent = LobbyChunkProtocol.hasAllChunks(
+                transfer.files.map { LobbyChunkProtocol.FileChunkState(it.size, it.completedChunks.size) },
+                transfer.chunkSize
+            )
             if (!allChunksPresent) return errorResponse(Response.Status.CONFLICT, "Some chunks are still missing")
             val destinations = finalizeTransfer(transfer)
             transfer.state = "completed"
@@ -594,9 +620,6 @@ internal class NativeTransferHandler(
             transfer.finalizing.set(false)
         }
     }
-
-    private fun chunkCount(size: Long, chunkSize: Long): Int =
-        if (size <= 0L) 0 else (((size - 1L) / chunkSize) + 1L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     private fun finalizeTransfer(transfer: IncomingTransfer): List<String> {
         val prepared = mutableListOf<PreparedDestination>()
@@ -678,18 +701,9 @@ internal class NativeTransferHandler(
 
     private fun uniqueDestinationName(original: String, reserved: Set<String> = emptySet()): String {
         val root = sharedFileRoot?.let { DocumentFile.fromFile(it) } ?: sharedRoot ?: return original
-        fun available(name: String): Boolean = name !in reserved && root.findFile(name) == null
-        if (available(original)) return original
-        val dot = original.lastIndexOf('.')
-        val base = if (dot > 0) original.substring(0, dot) else original
-        val extension = if (dot > 0) original.substring(dot) else ""
-        var index = 1
-        while (index < 10000) {
-            val candidate = "$base ($index)$extension"
-            if (available(candidate)) return candidate
-            index++
+        return LobbyFileNames.uniqueName(original) { name ->
+            name in reserved || root.findFile(name) != null
         }
-        throw IllegalStateException("Too many files with the same name")
     }
 
     private fun cancelTransfer(session: IHTTPSession, path: String): Response {
@@ -703,12 +717,16 @@ internal class NativeTransferHandler(
         val senderId = body.optString("senderId")
         val timestamp = body.optLong("timestamp", 0L)
         val signature = body.optString("signature")
-        if (senderId != transfer.info.senderId || kotlin.math.abs(System.currentTimeMillis() - timestamp) > 120_000L) {
-            return errorResponse(Response.Status.FORBIDDEN, "Transfer cancellation identity is invalid")
-        }
-        val canonical = LobbyWire.cancellationCanonical(id, senderId, timestamp).toByteArray(Charsets.UTF_8)
-        if (!LobbyIdentity.verify(transfer.senderPublicKey, canonical, signature)) {
-            return errorResponse(Response.Status.FORBIDDEN, "Transfer cancellation signature failed")
+        val cancelCheck = LobbyTransferProtocol.verifyCancellation(
+            transferId = id,
+            senderId = senderId,
+            timestamp = timestamp,
+            signature = signature,
+            expectedSenderId = transfer.info.senderId,
+            senderPublicKey = transfer.senderPublicKey
+        )
+        if (cancelCheck is LobbyTransferProtocol.CancellationCheck.Rejected) {
+            return errorResponse(responseStatus(cancelCheck.statusCode), cancelCheck.message)
         }
         synchronized(transfer) {
             if (transfer.state == "completed") return jsonResponse(JSONObject().put("status", "completed"))
@@ -716,11 +734,7 @@ internal class NativeTransferHandler(
             if (!transfer.finalizing.compareAndSet(false, true)) return errorResponse(Response.Status.CONFLICT, "Transfer is being finalized")
         }
         try {
-            val deadline = System.currentTimeMillis() + 10_000L
-            while (transfer.files.any { it.inFlightChunks.isNotEmpty() } && System.currentTimeMillis() < deadline) {
-                Thread.sleep(40L)
-            }
-            if (transfer.files.any { it.inFlightChunks.isNotEmpty() }) {
+            if (!LobbyChunkProtocol.awaitInFlightChunks { transfer.files.any { it.inFlightChunks.isNotEmpty() } }) {
                 return errorResponse(Response.Status.CONFLICT, "Transfer chunks are still closing; retry cancellation")
             }
             transfer.state = "cancelled"
@@ -735,26 +749,29 @@ internal class NativeTransferHandler(
         }
     }
 
-    private fun verifySessionRequest(transfer: IncomingTransfer, session: IHTTPSession, path: String): Boolean {
-        val header = session.headers["x-lobby-session"]
-        val nonce = LobbyCrypto.verifySessionAuthHeader(transfer.sessionKey, header, session.method.name, path) ?: return false
-        val now = System.currentTimeMillis()
-        usedSessionNonces.entries.removeIf { now - it.value > 180_000L }
-        return usedSessionNonces.putIfAbsent("${transfer.info.id}:$nonce", now) == null
-    }
+    private fun verifySessionRequest(transfer: IncomingTransfer, session: IHTTPSession, path: String): Boolean =
+        LobbyRequestAuth.verifySessionRequest(
+            sessionKey = transfer.sessionKey,
+            header = session.headers[LobbyWire.SESSION_HEADER.lowercase()],
+            method = session.method.name,
+            path = path,
+            usedNonces = usedSessionNonces,
+            nonceKeyPrefix = "${transfer.info.id}:"
+        )
 
     private fun transferStatus(path: String): Response {
         val id = path.removePrefix("${LobbyApi.ROOT}/transfers/")
         val transfer = incomingTransfers[id] ?: return errorResponse(Response.Status.NOT_FOUND, "Transfer not found")
         return jsonResponse(
-            JSONObject()
-                .put("status", transfer.state)
-                .put("receivedBytes", transfer.completedBytes.get())
-                .put("totalBytes", transfer.info.totalBytes)
-                .put("fileCount", transfer.info.files.size)
-                .put("receiverDeviceId", ownIdentity().deviceId)
-                .put("receiverEphemeralPublicKey", transfer.receiverEphemeralPublicKey)
-                .put("receiverEphemeralSignature", transfer.receiverEphemeralSignature)
+            LobbyProtocolJson.transferStatusJson(
+                status = transfer.state,
+                receivedBytes = transfer.completedBytes.get(),
+                totalBytes = transfer.info.totalBytes,
+                fileCount = transfer.info.files.size,
+                receiverDeviceId = ownIdentity().deviceId,
+                receiverEphemeralPublicKey = transfer.receiverEphemeralPublicKey,
+                receiverEphemeralSignature = transfer.receiverEphemeralSignature
+            )
         )
     }
 
@@ -812,7 +829,7 @@ internal class NativeTransferHandler(
                 if (!manifestFile.isFile) return@forEach
                 val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
                 val id = manifest.getString("id")
-                if (!id.matches(Regex("[A-Za-z0-9_-]{16,80}"))) return@forEach
+                if (!LobbyRoutes.TRANSFER_ID.matches(id)) return@forEach
                 val state = manifest.optString("state", "pending")
                 if (state !in setOf("pending", "accepted", "receiving")) {
                     folder.deleteRecursively()
@@ -850,13 +867,13 @@ internal class NativeTransferHandler(
                 }
                 val total = manifest.optLong("totalBytes", infos.sumOf { it.size })
                 val info = IncomingTransferInfo(
-                    id,
-                    manifest.getString("senderId"),
-                    manifest.optString("senderName", "LoBBY device"),
-                    infos,
-                    total,
-                    state,
-                    manifest.optLong("createdAt", System.currentTimeMillis())
+                    id = id,
+                    senderName = manifest.optString("senderName", "LoBBY device"),
+                    files = infos,
+                    totalBytes = total,
+                    status = state,
+                    senderId = manifest.getString("senderId"),
+                    createdAt = manifest.optLong("createdAt", System.currentTimeMillis())
                 )
                 val transfer = IncomingTransfer(
                     info,
@@ -890,128 +907,69 @@ internal class NativeTransferHandler(
         }
     }
 
-    private fun verifyBenchmarkCaller(session: IHTTPSession, canonical: String): String? {
-        val parts = session.headers["x-lobby-benchmark"]?.split(':') ?: return null
-        if (parts.size != 4) return null
-        val senderId = parts[0]
-        val timestamp = parts[1].toLongOrNull() ?: return null
-        val nonce = parts[2]
-        if (!senderId.matches(Regex("[a-fA-F0-9]{32}")) ||
-            !nonce.matches(Regex("[A-Za-z0-9]{16,64}")) ||
-            kotlin.math.abs(System.currentTimeMillis() - timestamp) > 120_000L
-        ) return null
-        val trusted = LobbyIdentity.findTrustedPeer(context, senderId) ?: return null
-        if (!LobbyIdentity.verify(trusted.publicKey, canonical.toByteArray(Charsets.UTF_8), parts[3])) return null
-        val now = System.currentTimeMillis()
-        usedSessionNonces.entries.removeIf { now - it.value > 180_000L }
-        if (usedSessionNonces.putIfAbsent("bench:$senderId:$nonce", now) != null) return null
-        return senderId
+    private fun responseStatus(code: Int): Response.Status = when (code) {
+        400 -> Response.Status.BAD_REQUEST
+        403 -> Response.Status.FORBIDDEN
+        409 -> Response.Status.CONFLICT
+        411 -> Response.Status.LENGTH_REQUIRED
+        else -> Response.Status.INTERNAL_ERROR
     }
 
     private fun benchmarkChunk(session: IHTTPSession, path: String): Response {
-        val match = Regex("^/api/lobby/v1/benchmark/([A-Fa-f0-9]{32})/(\\d+)/(\\d+)/(\\d+)/(\\d+)$").matchEntire(path)
-            ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark route")
-        val id = match.groupValues[1]
-        val fileCount = match.groupValues[2].toIntOrNull() ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark file count")
-        val chunksPerFile = match.groupValues[3].toIntOrNull() ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark chunk count")
-        val fileIndex = match.groupValues[4].toIntOrNull() ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark file index")
-        val chunkIndex = match.groupValues[5].toIntOrNull() ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark chunk index")
-        val payloadSize = session.headers["content-length"]?.toIntOrNull()
-            ?: return errorResponse(Response.Status.LENGTH_REQUIRED, "Benchmark content length is required")
-        if (payloadSize !in (64 * 1024)..(16 * 1024 * 1024)) {
-            return errorResponse(Response.Status.BAD_REQUEST, "Benchmark payload size is out of range")
+        val contentLength = session.headers["content-length"]?.toIntOrNull()?.toLong()
+        val auth = when (val result = LobbyBenchmarkProtocol.authorizeChunk(
+            path = path,
+            contentLength = contentLength,
+            benchmarkHeader = session.headers[LobbyWire.BENCHMARK_HEADER.lowercase()],
+            trustedPublicKey = { id -> LobbyIdentity.findTrustedPeer(context, id)?.publicKey },
+            usedNonces = usedSessionNonces
+        )) {
+            is LobbyBenchmarkProtocol.ChunkAuth.Authorized -> result
+            is LobbyBenchmarkProtocol.ChunkAuth.Rejected ->
+                return errorResponse(responseStatus(result.statusCode), result.message)
         }
-        if (fileCount !in 1..8 || chunksPerFile !in 1..8 || fileCount * chunksPerFile !in 1..24 || fileIndex !in 0 until fileCount || chunkIndex !in 0 until chunksPerFile) {
-            return errorResponse(Response.Status.BAD_REQUEST, "Benchmark configuration is out of range")
+        benchmarkStore.prepare(auth)?.let { prepareError ->
+            return errorResponse(responseStatus(prepareError.statusCode), prepareError.message)
         }
-        val parts = session.headers["x-lobby-benchmark"]?.split(':') ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity is required")
-        if (parts.size != 4) return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark identity")
-        val timestamp = parts[1].toLongOrNull() ?: return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark timestamp")
-        val nonce = parts[2]
-        val canonical = "BENCH|${parts[0]}|$timestamp|$nonce|$id|$fileCount|$chunksPerFile|$fileIndex|$chunkIndex|$payloadSize"
-        val senderId = verifyBenchmarkCaller(session, canonical)
-            ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity or signature is invalid")
-
-        val now = System.currentTimeMillis()
-        benchmarkSessions.entries.removeIf { entry ->
-            val expired = now - entry.value.createdAt > 15L * 60L * 1000L
-            if (expired) entry.value.directory.deleteRecursively()
-            expired
-        }
-        val benchmark = try {
-            benchmarkSessions.computeIfAbsent(id) {
-                val directory = File(context.cacheDir, "lobby-bench-$id")
-                if (directory.exists()) directory.deleteRecursively()
-                if (!directory.mkdirs()) throw IllegalStateException("Could not create benchmark staging folder")
-                BenchmarkSession(id, senderId, fileCount, chunksPerFile, directory)
-            }
-        } catch (error: Exception) {
-            return errorResponse(Response.Status.INTERNAL_ERROR, error.message ?: "Could not prepare benchmark")
-        }
-        if (benchmark.senderId != senderId || benchmark.fileCount != fileCount || benchmark.chunksPerFile != chunksPerFile) {
-            return errorResponse(Response.Status.CONFLICT, "Benchmark session configuration changed")
-        }
-
         val parsed = HashMap<String, String>()
         session.parseBody(parsed)
-        val payloadPath = parsed["content"] ?: return errorResponse(Response.Status.BAD_REQUEST, "Missing benchmark payload")
+        val payloadPath = parsed["content"]
+            ?: return errorResponse(Response.Status.BAD_REQUEST, "Missing benchmark payload")
         val payload = File(payloadPath)
-        if (payload.length() != payloadSize.toLong()) {
+        if (payload.length() != auth.payloadSize.toLong()) {
             payload.delete()
             return errorResponse(Response.Status.BAD_REQUEST, "Benchmark payload size mismatch")
         }
-        val completed = benchmark.completed.computeIfAbsent(fileIndex) { ConcurrentHashMap.newKeySet<Int>() }
-        val inFlight = benchmark.inFlight.computeIfAbsent(fileIndex) { ConcurrentHashMap.newKeySet<Int>() }
-        if (chunkIndex in completed) {
-            payload.delete()
-            return jsonResponse(JSONObject().put("ok", true).put("duplicate", true))
-        }
-        if (!inFlight.add(chunkIndex)) {
-            payload.delete()
-            return errorResponse(Response.Status.CONFLICT, "Benchmark chunk is already in progress")
-        }
         return try {
-            val target = benchmark.files.computeIfAbsent(fileIndex) {
-                File(benchmark.directory, "file-$fileIndex.part").also { file ->
-                    RandomAccessFile(file, "rw").use { it.setLength(chunksPerFile.toLong() * payloadSize) }
-                }
+            when (val stored = benchmarkStore.storeChunk(auth, payload)) {
+                LobbyBenchmarkStore.ChunkResult.Duplicate ->
+                    jsonResponse(JSONObject().put("ok", true).put("duplicate", true))
+                is LobbyBenchmarkStore.ChunkResult.Stored ->
+                    jsonResponse(JSONObject().put("ok", true).put("receivedBytes", stored.receivedBytes))
+                is LobbyBenchmarkStore.ChunkResult.Rejected ->
+                    errorResponse(responseStatus(stored.statusCode), stored.message)
             }
-            RandomAccessFile(target, "rw").use { output ->
-                output.seek(chunkIndex.toLong() * payloadSize)
-                FileInputStream(payload).use { input ->
-                    val buffer = ByteArray(256 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                    }
-                }
-                output.fd.sync()
-            }
-            completed.add(chunkIndex)
-            jsonResponse(JSONObject().put("ok", true).put("receivedBytes", payloadSize))
-        } catch (error: Exception) {
-            errorResponse(Response.Status.INTERNAL_ERROR, error.message ?: "Benchmark write failed")
         } finally {
-            inFlight.remove(chunkIndex)
             payload.delete()
         }
     }
 
     private fun cleanupBenchmark(session: IHTTPSession, path: String): Response {
-        val match = Regex("^/api/lobby/v1/benchmark/([A-Fa-f0-9]{32})$").matchEntire(path)
-            ?: return errorResponse(Response.Status.BAD_REQUEST, "Invalid benchmark cleanup route")
-        val id = match.groupValues[1]
-        val parts = session.headers["x-lobby-benchmark"]?.split(':') ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark identity is required")
-        if (parts.size != 4) return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark identity")
-        val timestamp = parts[1].toLongOrNull() ?: return errorResponse(Response.Status.FORBIDDEN, "Invalid benchmark timestamp")
-        val nonce = parts[2]
-        val canonical = "BENCH-CLEAN|${parts[0]}|$timestamp|$nonce|$id"
-        val senderId = verifyBenchmarkCaller(session, canonical)
-            ?: return errorResponse(Response.Status.FORBIDDEN, "Benchmark cleanup authentication failed")
-        val benchmark = benchmarkSessions[id]
-        if (benchmark != null && benchmark.senderId != senderId) return errorResponse(Response.Status.FORBIDDEN, "Benchmark owner mismatch")
-        benchmarkSessions.remove(id)?.directory?.deleteRecursively()
-        return jsonResponse(JSONObject().put("ok", true))
+        val auth = when (val result = LobbyBenchmarkProtocol.authorizeCleanup(
+            path = path,
+            benchmarkHeader = session.headers[LobbyWire.BENCHMARK_HEADER.lowercase()],
+            trustedPublicKey = { id -> LobbyIdentity.findTrustedPeer(context, id)?.publicKey },
+            usedNonces = usedSessionNonces
+        )) {
+            is LobbyBenchmarkProtocol.CleanupAuth.Authorized -> result
+            is LobbyBenchmarkProtocol.CleanupAuth.Rejected ->
+                return errorResponse(responseStatus(result.statusCode), result.message)
+        }
+        return when (val cleaned = benchmarkStore.cleanup(auth)) {
+            LobbyBenchmarkStore.CleanupResult.Cleared ->
+                jsonResponse(JSONObject().put("ok", true))
+            is LobbyBenchmarkStore.CleanupResult.Rejected ->
+                errorResponse(responseStatus(cleaned.statusCode), cleaned.message)
+        }
     }
 }

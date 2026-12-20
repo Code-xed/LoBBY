@@ -79,9 +79,9 @@ internal object LoopbackSelfTest {
                     onCode = { code, name, remoteId ->
                         codeRef.set(code)
                         log("  -> Received pairing code=$code from $name (${remoteId.take(12)}…)")
-                        val pending = localServer.pendingPairRequests().firstOrNull { it.optString("code") == code }
+                        val pending = localServer.pendingPairRequests().firstOrNull { it.code == code }
                         if (pending != null) {
-                            val decision = localServer.decidePairingLocally(pending.getString("nonce"), true)
+                            val decision = localServer.decidePairingLocally(pending.nonce, true)
                             log("  -> decidePairingLocally -> $decision")
                         } else {
                             log("  -> Warning: no pending pairing request matched code=$code")

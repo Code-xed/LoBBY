@@ -2,9 +2,8 @@ package app.localbridge.server
 
 import android.content.Context
 import android.net.Uri
-import android.util.Base64
+import app.localbridge.shared.core.LobbyWebdavAuth
 import java.security.KeyStore
-import java.security.MessageDigest
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 
@@ -15,26 +14,8 @@ import javax.net.ssl.SSLContext
  * are not affected by this class.
  */
 class WebdavAuth(private val username: String, private val password: String) {
-    fun allows(authorizationHeader: String?): Boolean {
-        val header = authorizationHeader?.trim().orEmpty()
-        if (!header.startsWith("Basic ", ignoreCase = true)) return false
-        val decoded = runCatching {
-            String(Base64.decode(header.substring(6).trim(), Base64.DEFAULT), Charsets.UTF_8)
-        }.getOrNull() ?: return false
-        val separator = decoded.indexOf(':')
-        if (separator < 0) return false
-        val suppliedUser = decoded.substring(0, separator)
-        val suppliedPassword = decoded.substring(separator + 1)
-        val userMatches = MessageDigest.isEqual(
-            suppliedUser.toByteArray(Charsets.UTF_8),
-            username.toByteArray(Charsets.UTF_8)
-        )
-        val passwordMatches = MessageDigest.isEqual(
-            suppliedPassword.toByteArray(Charsets.UTF_8),
-            password.toByteArray(Charsets.UTF_8)
-        )
-        return userMatches && passwordMatches
-    }
+    fun allows(authorizationHeader: String?): Boolean =
+        LobbyWebdavAuth.allowsBasic(authorizationHeader, username, password)
 }
 
 /** Loads a user-supplied PKCS#12 key store for the optional HTTPS listener. */

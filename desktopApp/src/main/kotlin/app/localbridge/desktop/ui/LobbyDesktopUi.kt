@@ -28,18 +28,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,27 +66,34 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.desktop.DesktopController
 import app.localbridge.desktop.DesktopSection
 import app.localbridge.desktop.core.DesktopPlatform
-import app.localbridge.desktop.core.IncomingOfferUi
 import app.localbridge.desktop.core.PairCodeUi
-import app.localbridge.desktop.core.PairingRequestUi
 import app.localbridge.desktop.core.SendUiState
-import app.localbridge.desktop.core.TrustedPeer
 import app.localbridge.desktop.core.decodeTransferPreview
-import app.localbridge.desktop.core.formatBytes
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.ExpressiveBeacon
 import app.localbridge.shared.ExpressiveProgressBar
+import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.LobbyExpressiveTheme
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.StatusPill
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.formatDuration
+import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.TransferProfile
+import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.components.DeviceAvatarV2
+import app.localbridge.shared.components.LobbyDialog
+import app.localbridge.shared.components.LobbyFilterChip
+import app.localbridge.shared.components.LobbyOutlinedButton
+import app.localbridge.shared.components.LobbyPrimaryButton
+import app.localbridge.shared.components.LobbyTextField
+import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.ThemeMode
+import app.localbridge.shared.screens.PairingRequestUi
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.AndroidLogo
@@ -241,10 +242,9 @@ private fun DesktopSidebar(controller: DesktopController) {
             Spacer(Modifier.weight(1f))
             SmallIdentityCard(controller)
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(
+            LobbyOutlinedButton(
                 onClick = controller::openDownloadFolder,
-                modifier = Modifier.fillMaxWidth(),
-                shape = CircleShape
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(PhosphorIcons.Bold.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(8.dp))
@@ -554,7 +554,7 @@ private fun ThisPcCard(controller: DesktopController) {
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            OutlinedButton(onClick = controller::openDownloadFolder, shape = CircleShape) {
+            LobbyOutlinedButton(onClick = controller::openDownloadFolder) {
                 Icon(PhosphorIcons.Bold.FolderOpen, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(7.dp))
                 Text("Downloads", fontSize = 12.sp)
@@ -668,10 +668,9 @@ private fun DeviceCard(controller: DesktopController, device: DiscoveredDevice) 
                 }
             }
             if (!trusted) {
-                OutlinedButton(
+                LobbyOutlinedButton(
                     onClick = { controller.pairDevice(device) },
-                    enabled = !busy && controller.busyDeviceKey == null,
-                    shape = CircleShape
+                    enabled = !busy && controller.busyDeviceKey == null
                 ) {
                     if (busy) {
                         CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp)
@@ -683,25 +682,22 @@ private fun DeviceCard(controller: DesktopController, device: DiscoveredDevice) 
                 }
                 Spacer(Modifier.width(8.dp))
             }
-            Button(
+            LobbyPrimaryButton(
+                text = "Send",
+                icon = PhosphorIcons.Bold.PaperPlaneTilt,
                 onClick = {
                     val files = chooseFiles()
                     if (files.isNotEmpty()) controller.sendFiles(device, files)
                 },
                 enabled = !controller.sending && controller.busyDeviceKey == null,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = colors.primary)
-            ) {
-                Icon(PhosphorIcons.Bold.PaperPlaneTilt, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(7.dp))
-                Text("Send", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
+                compact = true
+            )
         }
     }
 }
 
 @Composable
-private fun TrustedPeerRow(peer: TrustedPeer) {
+private fun TrustedPeerRow(peer: TrustedPeerInfo) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = CardShape,
@@ -731,7 +727,7 @@ private fun TrustedPeerRow(peer: TrustedPeer) {
 }
 
 @Composable
-private fun IncomingOfferCard(controller: DesktopController, offer: IncomingOfferUi) {
+private fun IncomingOfferCard(controller: DesktopController, offer: IncomingTransferInfo) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = CardShape,
@@ -755,7 +751,7 @@ private fun IncomingOfferCard(controller: DesktopController, offer: IncomingOffe
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "${offer.files.size} file(s) · ${formatBytes(offer.totalBytes)}",
+                    text = "${offer.files.size} file(s) · ${formatFileSize(offer.totalBytes)}",
                     fontSize = 11.sp,
                     color = colors.onSecondaryContainer.copy(alpha = 0.8f)
                 )
@@ -793,7 +789,7 @@ private fun IncomingOfferCard(controller: DesktopController, offer: IncomingOffe
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(formatBytes(file.size), fontSize = 10.sp, color = colors.onSecondaryContainer.copy(alpha = 0.65f))
+                    Text(formatFileSize(file.size), fontSize = 10.sp, color = colors.onSecondaryContainer.copy(alpha = 0.65f))
                 }
             }
             if (offer.files.size > 4) {
@@ -807,17 +803,14 @@ private fun IncomingOfferCard(controller: DesktopController, offer: IncomingOffe
             if (offer.status == "pending") {
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                    LobbyPrimaryButton(
+                        text = "Accept",
+                        icon = PhosphorIcons.Bold.Check,
                         onClick = { controller.decideTransfer(offer.id, true) },
-                        shape = CircleShape
-                    ) {
-                        Icon(PhosphorIcons.Bold.Check, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Accept", fontSize = 12.sp)
-                    }
-                    OutlinedButton(
-                        onClick = { controller.decideTransfer(offer.id, false) },
-                        shape = CircleShape
+                        compact = true
+                    )
+                    LobbyOutlinedButton(
+                        onClick = { controller.decideTransfer(offer.id, false) }
                     ) {
                         Text("Decline", fontSize = 12.sp)
                     }
@@ -827,7 +820,7 @@ private fun IncomingOfferCard(controller: DesktopController, offer: IncomingOffe
                 ExpressiveProgressBar(progress = offer.progress, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "${formatBytes(offer.receivedBytes)} of ${formatBytes(offer.totalBytes)} · ${offer.status.replaceFirstChar { it.uppercase() }}",
+                    text = "${formatFileSize(offer.receivedBytes)} of ${formatFileSize(offer.totalBytes)} · ${offer.status.replaceFirstChar { it.uppercase() }}",
                     fontSize = 11.sp,
                     color = colors.onSecondaryContainer.copy(alpha = 0.8f)
                 )
@@ -875,7 +868,7 @@ private fun PairingRequestCard(controller: DesktopController, request: PairingRe
     ) {
         Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
             DeviceAvatarV2(
-                name = request.peerName,
+                name = request.name,
                 trusted = false,
                 size = 42.dp,
                 avatarId = request.avatarId,
@@ -884,7 +877,7 @@ private fun PairingRequestCard(controller: DesktopController, request: PairingRe
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "${request.peerName.removePrefix("LoBBY-")} wants to pair",
+                    text = "${request.name.removePrefix("LoBBY-")} wants to pair",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onTertiaryContainer
@@ -904,11 +897,13 @@ private fun PairingRequestCard(controller: DesktopController, request: PairingRe
                 color = colors.onTertiaryContainer
             )
             Spacer(Modifier.width(14.dp))
-            Button(onClick = { controller.decidePairing(request.nonce, true) }, shape = CircleShape) {
-                Text("Accept", fontSize = 12.sp)
-            }
+            LobbyPrimaryButton(
+                text = "Accept",
+                onClick = { controller.decidePairing(request.nonce, true) },
+                compact = true
+            )
             Spacer(Modifier.width(6.dp))
-            OutlinedButton(onClick = { controller.decidePairing(request.nonce, false) }, shape = CircleShape) {
+            LobbyOutlinedButton(onClick = { controller.decidePairing(request.nonce, false) }) {
                 Text("Decline", fontSize = 12.sp)
             }
         }
@@ -963,16 +958,11 @@ private fun TransfersScreen(controller: DesktopController) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("all" to "All", "in" to "Received", "out" to "Sent").forEach { (key, label) ->
-                        val selected = historyFilter == key
-                        if (selected) {
-                            Button(onClick = { historyFilter = key }, shape = CircleShape) {
-                                Text(label, fontSize = 11.sp)
-                            }
-                        } else {
-                            OutlinedButton(onClick = { historyFilter = key }, shape = CircleShape) {
-                                Text(label, fontSize = 11.sp)
-                            }
-                        }
+                        LobbyFilterChip(
+                            selected = historyFilter == key,
+                            onClick = { historyFilter = key },
+                            label = label
+                        )
                     }
                 }
             }
@@ -1027,13 +1017,13 @@ private fun ActiveSendCard(controller: DesktopController, state: SendUiState) {
                     )
                 }
                 if (state.paused) {
-                    OutlinedButton(onClick = controller::resumeSend, shape = CircleShape) {
+                    LobbyOutlinedButton(onClick = controller::resumeSend) {
                         Icon(PhosphorIcons.Bold.Lightning, contentDescription = null, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Resume", fontSize = 12.sp)
                     }
                 } else if (!state.finished) {
-                    OutlinedButton(onClick = controller::pauseSend, shape = CircleShape) {
+                    LobbyOutlinedButton(onClick = controller::pauseSend) {
                         Text("Pause", fontSize = 12.sp)
                     }
                 }
@@ -1046,9 +1036,11 @@ private fun ActiveSendCard(controller: DesktopController, state: SendUiState) {
                     }
                 } else {
                     if (state.error != null && !state.error.contains("cancel", ignoreCase = true)) {
-                        Button(onClick = controller::retrySend, shape = CircleShape) {
-                            Text("Retry", fontSize = 12.sp)
-                        }
+                        LobbyPrimaryButton(
+                            text = "Retry",
+                            onClick = controller::retrySend,
+                            compact = true
+                        )
                         Spacer(Modifier.width(6.dp))
                     }
                     TextButton(onClick = controller::clearSendStatus) {
@@ -1061,15 +1053,15 @@ private fun ActiveSendCard(controller: DesktopController, state: SendUiState) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "${formatBytes(state.transferredBytes)} / ${formatBytes(state.totalBytes)}",
+                    text = "${formatFileSize(state.transferredBytes)} / ${formatFileSize(state.totalBytes)}",
                     fontSize = 11.sp,
                     color = colors.onPrimaryContainer.copy(alpha = 0.8f)
                 )
                 Spacer(Modifier.weight(1f))
                 if (state.speedBytesPerSecond > 0.0 && !state.paused && !state.finished) {
                     Text(
-                        text = "${formatBytes(state.speedBytesPerSecond.toLong())}/s" +
-                            (state.etaSeconds?.let { " · ${formatEta(it)} left" } ?: ""),
+                        text = "${formatFileSize(state.speedBytesPerSecond.toLong())}/s" +
+                            (state.etaSeconds?.let { " · ${formatDuration(it)} left" } ?: ""),
                         fontSize = 11.sp,
                         color = colors.onPrimaryContainer.copy(alpha = 0.8f)
                     )
@@ -1103,7 +1095,7 @@ private fun ActiveSendCard(controller: DesktopController, state: SendUiState) {
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "${formatBytes(file.transferredBytes)} / ${formatBytes(file.size)}",
+                            text = "${formatFileSize(file.transferredBytes)} / ${formatFileSize(file.size)}",
                             fontSize = 10.sp,
                             color = colors.onPrimaryContainer.copy(alpha = 0.65f)
                         )
@@ -1161,7 +1153,7 @@ private fun HistoryRow(controller: DesktopController, entry: TransferHistoryEntr
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${if (incoming) "From" else "To"} ${entry.sender} · ${formatBytes(entry.size)} · ${formatTime(entry.timestamp)}",
+                    text = "${if (incoming) "From" else "To"} ${entry.sender} · ${formatFileSize(entry.size)} · ${formatTime(entry.timestamp)}",
                     fontSize = 11.sp,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -1221,7 +1213,7 @@ private fun SettingsScreen(controller: DesktopController) {
     var keystorePassword by remember(controller.settings.webdavKeystorePassword) { mutableStateOf(controller.settings.webdavKeystorePassword) }
     var themeMode by remember(controller.settings.themeMode) { mutableStateOf(controller.settings.themeMode) }
     var themePack by remember(controller.settings.themePack) { mutableStateOf(controller.settings.themePack) }
-    var renamingPeer by remember { mutableStateOf<TrustedPeer?>(null) }
+    var renamingPeer by remember { mutableStateOf<TrustedPeerInfo?>(null) }
     var renameValue by remember { mutableStateOf("") }
 
     Column(
@@ -1257,11 +1249,10 @@ private fun SettingsScreen(controller: DesktopController) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            LobbyTextField(
                 value = name,
                 onValueChange = { name = it.take(80) },
                 label = { Text("Device name") },
-                singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(14.dp))
@@ -1312,26 +1303,12 @@ private fun SettingsScreen(controller: DesktopController) {
             ProfileAvatarColorPreset.values().toList().chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { preset ->
-                        val selected = avatarColorId == preset.id
-                        if (selected) {
-                            Button(
-                                onClick = { avatarColorId = preset.id },
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(preset.label, fontSize = 10.sp, maxLines = 1)
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = { avatarColorId = preset.id },
-                                shape = CircleShape,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(preset.label, fontSize = 10.sp, maxLines = 1)
-                            }
-                        }
+                        LobbyFilterChip(
+                            selected = avatarColorId == preset.id,
+                            onClick = { avatarColorId = preset.id },
+                            label = preset.label,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -1356,13 +1333,15 @@ private fun SettingsScreen(controller: DesktopController) {
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (controller.receiverRunning) {
-                    OutlinedButton(onClick = controller::stopReceiver, shape = CircleShape) {
+                    LobbyOutlinedButton(onClick = controller::stopReceiver) {
                         Text("Stop receiving", fontSize = 12.sp)
                     }
                 } else {
-                    Button(onClick = controller::startReceiver, shape = CircleShape) {
-                        Text("Start receiving", fontSize = 12.sp)
-                    }
+                    LobbyPrimaryButton(
+                        text = "Start receiving",
+                        onClick = controller::startReceiver,
+                        compact = true
+                    )
                 }
             }
             if (controller.serverUrl != null && controller.settings.webdavEnabled) {
@@ -1386,23 +1365,12 @@ private fun SettingsScreen(controller: DesktopController) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(0, 5, 15, 30, 60).forEach { minutes ->
-                    val label = if (minutes == 0) "Off" else "${minutes}m"
-                    val selected = autoOff == minutes
-                    if (selected) {
-                        Button(
-                            onClick = { autoOff = minutes },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.weight(1f)
-                        ) { Text(label, fontSize = 11.sp, maxLines = 1) }
-                    } else {
-                        OutlinedButton(
-                            onClick = { autoOff = minutes },
-                            shape = CircleShape,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.weight(1f)
-                        ) { Text(label, fontSize = 11.sp, maxLines = 1) }
-                    }
+                    LobbyFilterChip(
+                        selected = autoOff == minutes,
+                        onClick = { autoOff = minutes },
+                        label = if (minutes == 0) "Off" else "${minutes}m",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
             Text(
@@ -1431,7 +1399,7 @@ private fun SettingsScreen(controller: DesktopController) {
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(10.dp))
-            OutlinedButton(
+            LobbyOutlinedButton(
                 onClick = {
                     val chooser = JFileChooser(File(folder).takeIf { it.isDirectory }).apply {
                         dialogTitle = "Choose the LoBBY download folder"
@@ -1441,8 +1409,7 @@ private fun SettingsScreen(controller: DesktopController) {
                     if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
                         folder = chooser.selectedFile.absolutePath
                     }
-                },
-                shape = CircleShape
+                }
             ) {
                 Icon(PhosphorIcons.Bold.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(7.dp))
@@ -1450,9 +1417,9 @@ private fun SettingsScreen(controller: DesktopController) {
             }
         }
         SettingsCard("Browser & WebDAV") {
-            SwitchRow(
-                label = "Enable browser access",
-                description = "Browse, download, upload and delete files from any browser or WebDAV client on this network.",
+            SettingsToggle(
+                title = "Enable browser access",
+                subtitle = "Browse, download, upload and delete files from any browser or WebDAV client on this network.",
                 checked = webdavEnabled,
                 onCheckedChange = { webdavEnabled = it }
             )
@@ -1468,7 +1435,7 @@ private fun SettingsScreen(controller: DesktopController) {
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(
+                LobbyOutlinedButton(
                     onClick = {
                         val chooser = JFileChooser(File(webdavDir).takeIf { it.isDirectory }).apply {
                             dialogTitle = "Choose the folder shared over WebDAV"
@@ -1478,8 +1445,7 @@ private fun SettingsScreen(controller: DesktopController) {
                         if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
                             webdavDir = chooser.selectedFile.absolutePath
                         }
-                    },
-                    shape = CircleShape
+                    }
                 ) {
                     Icon(PhosphorIcons.Bold.FolderOpen, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(7.dp))
@@ -1487,27 +1453,25 @@ private fun SettingsScreen(controller: DesktopController) {
                 }
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                SwitchRow(
-                    label = "Require a username and password",
-                    description = "Basic authentication for browser and WebDAV clients.",
+                SettingsToggle(
+                    title = "Require a username and password",
+                    subtitle = "Basic authentication for browser and WebDAV clients.",
                     checked = webdavAuth,
                     onCheckedChange = { webdavAuth = it }
                 )
                 if (webdavAuth) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    LobbyTextField(
                         value = webdavUser,
                         onValueChange = { webdavUser = it.take(64) },
                         label = { Text("Username") },
-                        singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    LobbyTextField(
                         value = webdavPassword,
                         onValueChange = { webdavPassword = it.take(128) },
                         label = { Text("Password") },
-                        singleLine = true,
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1520,9 +1484,9 @@ private fun SettingsScreen(controller: DesktopController) {
                 }
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                SwitchRow(
-                    label = "Use HTTPS",
-                    description = "Serve the browser and WebDAV endpoints over TLS using a PKCS#12 keystore.",
+                SettingsToggle(
+                    title = "Use HTTPS",
+                    subtitle = "Serve the browser and WebDAV endpoints over TLS using a PKCS#12 keystore.",
                     checked = webdavHttps,
                     onCheckedChange = { webdavHttps = it }
                 )
@@ -1536,7 +1500,7 @@ private fun SettingsScreen(controller: DesktopController) {
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(6.dp))
-                    OutlinedButton(
+                    LobbyOutlinedButton(
                         onClick = {
                             val chooser = JFileChooser(File(keystorePath).takeIf { it.isFile }?.parentFile).apply {
                                 dialogTitle = "Choose a PKCS#12 keystore"
@@ -1545,19 +1509,17 @@ private fun SettingsScreen(controller: DesktopController) {
                             if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
                                 keystorePath = chooser.selectedFile.absolutePath
                             }
-                        },
-                        shape = CircleShape
+                        }
                     ) {
                         Icon(PhosphorIcons.Bold.FileIcon, contentDescription = null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(7.dp))
                         Text("Choose keystore", fontSize = 12.sp)
                     }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
+                    LobbyTextField(
                         value = keystorePassword,
                         onValueChange = { keystorePassword = it.take(128) },
                         label = { Text("Keystore password") },
-                        singleLine = true,
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1702,9 +1664,9 @@ private fun SettingsScreen(controller: DesktopController) {
                 Modifier.padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
             )
-            SwitchRow(
-                label = "Use saved benchmark profiles",
-                description = "Reuse measured settings per paired device when sending.",
+            SettingsToggle(
+                title = "Use saved benchmark profiles",
+                subtitle = "Reuse measured settings per paired device when sending.",
                 checked = automaticBenchmark,
                 onCheckedChange = { automaticBenchmark = it }
             )
@@ -1748,24 +1710,14 @@ private fun SettingsScreen(controller: DesktopController) {
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(1, 4, 8, 16).forEach { sizeMiB ->
-                    val selected = controller.benchmarkFile == null &&
-                        controller.benchmarkPayloadMiB == sizeMiB
-                    val label: @Composable () -> Unit = { Text("$sizeMiB MiB", fontSize = 11.sp) }
-                    if (selected) {
-                        Button(
-                            onClick = { controller.selectBenchmarkSizeMiB(sizeMiB) },
-                            enabled = !controller.benchmarkRunning,
-                            shape = CircleShape,
-                            modifier = Modifier.weight(1f)
-                        ) { label() }
-                    } else {
-                        OutlinedButton(
-                            onClick = { controller.selectBenchmarkSizeMiB(sizeMiB) },
-                            enabled = !controller.benchmarkRunning,
-                            shape = CircleShape,
-                            modifier = Modifier.weight(1f)
-                        ) { label() }
-                    }
+                    LobbyFilterChip(
+                        selected = controller.benchmarkFile == null &&
+                            controller.benchmarkPayloadMiB == sizeMiB,
+                        onClick = { controller.selectBenchmarkSizeMiB(sizeMiB) },
+                        label = "$sizeMiB MiB",
+                        modifier = Modifier.weight(1f),
+                        enabled = !controller.benchmarkRunning
+                    )
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -1781,17 +1733,16 @@ private fun SettingsScreen(controller: DesktopController) {
                     Text(
                         text = controller.benchmarkFile?.let { file ->
                             val capped = minOf(file.length(), 16L * 1024L * 1024L)
-                            "${formatBytes(capped)} · Capped at 16 MiB sample"
+                            "${formatFileSize(capped)} · Capped at 16 MiB sample"
                         } ?: "Pick a real file to benchmark storage and transfer together",
                         fontSize = 10.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                OutlinedButton(
+                LobbyOutlinedButton(
                     onClick = { chooseBenchmarkFile()?.let(controller::selectBenchmarkFile) },
-                    enabled = !controller.benchmarkRunning,
-                    shape = CircleShape
+                    enabled = !controller.benchmarkRunning
                 ) {
                     Text(if (controller.benchmarkFile == null) "Choose" else "Replace", fontSize = 11.sp)
                 }
@@ -1810,37 +1761,23 @@ private fun SettingsScreen(controller: DesktopController) {
             Spacer(Modifier.height(6.dp))
             val benchmarkTargetReady = controller.benchmarkLoopback ||
                 (selectedBenchmarkDevice != null && controller.isTrusted(selectedBenchmarkDevice))
-            Button(
-                onClick = controller::runBenchmark,
+            LobbyPrimaryButton(
+                text = when {
+                    controller.benchmarkRunning -> "Benchmarking…"
+                    controller.benchmarkLoopback -> "Run loopback benchmark"
+                    else -> "Run network + storage benchmark"
+                },
+                icon = PhosphorIcons.Bold.Lightning,
+                loading = controller.benchmarkRunning,
                 enabled = !controller.benchmarkRunning && benchmarkTargetReady,
-                shape = CircleShape,
-                modifier = Modifier.fillMaxWidth().height(40.dp)
-            ) {
-                if (controller.benchmarkRunning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(14.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                } else {
-                    Icon(PhosphorIcons.Bold.Lightning, contentDescription = null, modifier = Modifier.size(14.dp))
-                }
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = when {
-                        controller.benchmarkRunning -> "Benchmarking…"
-                        controller.benchmarkLoopback -> "Run loopback benchmark"
-                        else -> "Run network + storage benchmark"
-                    },
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+                compact = true,
+                fullWidth = true,
+                onClick = controller::runBenchmark
+            )
             if (controller.benchmarkRunning) {
                 Spacer(Modifier.height(6.dp))
-                OutlinedButton(
+                LobbyOutlinedButton(
                     onClick = controller::cancelBenchmark,
-                    shape = CircleShape,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Cancel benchmark", fontSize = 12.sp)
@@ -1889,16 +1826,11 @@ private fun SettingsScreen(controller: DesktopController) {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.values().forEach { mode ->
-                    val selected = themeMode == mode
-                    if (selected) {
-                        Button(onClick = { themeMode = mode }, shape = CircleShape) {
-                            Text(mode.title, fontSize = 11.sp)
-                        }
-                    } else {
-                        OutlinedButton(onClick = { themeMode = mode }, shape = CircleShape) {
-                            Text(mode.title, fontSize = 11.sp)
-                        }
-                    }
+                    LobbyFilterChip(
+                        selected = themeMode == mode,
+                        onClick = { themeMode = mode },
+                        label = mode.title
+                    )
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -1906,35 +1838,32 @@ private fun SettingsScreen(controller: DesktopController) {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LobbyThemePack.values().forEach { pack ->
-                    val selected = themePack == pack
-                    if (selected) {
-                        Button(onClick = { themePack = pack }, shape = CircleShape) {
-                            Text(pack.title, fontSize = 11.sp)
-                        }
-                    } else {
-                        OutlinedButton(onClick = { themePack = pack }, shape = CircleShape) {
-                            Text(pack.title, fontSize = 11.sp)
-                        }
-                    }
+                    LobbyFilterChip(
+                        selected = themePack == pack,
+                        onClick = { themePack = pack },
+                        label = pack.title
+                    )
                 }
             }
         }
         SettingsCard("Approval") {
-            SwitchRow(
-                label = "Auto-accept paired devices",
-                description = "Skip the confirmation prompt for devices you explicitly paired.",
+            SettingsToggle(
+                title = "Auto-accept paired devices",
+                subtitle = "Skip the confirmation prompt for devices you explicitly paired.",
                 checked = trusted,
                 onCheckedChange = { trusted = it }
             )
             HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            SwitchRow(
-                label = "Auto-accept everyone",
-                description = "Receive any signed transfer without asking. Useful for a trusted home network only.",
+            SettingsToggle(
+                title = "Auto-accept everyone",
+                subtitle = "Receive any signed transfer without asking. Useful for a trusted home network only.",
                 checked = acceptAll,
                 onCheckedChange = { acceptAll = it }
             )
         }
-        Button(
+        LobbyPrimaryButton(
+            text = "Apply changes",
+            icon = PhosphorIcons.Bold.Check,
             onClick = {
                 val candidate = controller.settings.copy(
                     deviceName = name,
@@ -1987,14 +1916,8 @@ private fun SettingsScreen(controller: DesktopController) {
                     themeMode = controller.settings.themeMode
                     themePack = controller.settings.themePack
                 }
-            },
-            shape = CircleShape,
-            modifier = Modifier.fillMaxWidth().height(44.dp)
-        ) {
-            Icon(PhosphorIcons.Bold.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Apply changes", fontWeight = FontWeight.SemiBold)
-        }
+            }
+        )
         SettingsCard("Paired devices") {
             if (controller.trustedPeers.isEmpty()) {
                 Text(
@@ -2055,15 +1978,14 @@ private fun SettingsScreen(controller: DesktopController) {
     }
     val editing = renamingPeer
     if (editing != null) {
-        AlertDialog(
+        LobbyDialog(
             onDismissRequest = { renamingPeer = null },
             title = { Text("Rename ${editing.name.removePrefix("LoBBY-")}") },
             text = {
-                OutlinedTextField(
+                LobbyTextField(
                     value = renameValue,
                     onValueChange = { renameValue = it.take(80) },
                     label = { Text("Display name on this desktop") },
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
             },
@@ -2100,28 +2022,6 @@ private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> U
             Spacer(Modifier.height(10.dp))
             content()
         }
-    }
-}
-
-@Composable
-private fun SwitchRow(
-    label: String,
-    description: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text(
-                text = description,
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 15.sp
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -2183,7 +2083,7 @@ private fun SelectableRow(
 @Composable
 private fun OutgoingPairDialog(controller: DesktopController) {
     val code = controller.pairCode ?: return
-    AlertDialog(
+    LobbyDialog(
         onDismissRequest = controller::cancelPairing,
         title = { Text("Pair with ${code.peerName}") },
         text = {
@@ -2227,13 +2127,13 @@ private fun OutgoingPairDialog(controller: DesktopController) {
 private fun IncomingPairDialog(controller: DesktopController) {
     if (controller.pairCode != null) return
     val request = controller.pairingRequests.firstOrNull() ?: return
-    AlertDialog(
+    LobbyDialog(
         onDismissRequest = { controller.decidePairing(request.nonce, false) },
         title = { Text("Pairing request") },
         text = {
             Column {
                 Text(
-                    text = "${request.peerName.removePrefix("LoBBY-")} wants to pair with this device.",
+                    text = "${request.name.removePrefix("LoBBY-")} wants to pair with this device.",
                     fontSize = 13.sp
                 )
                 Spacer(Modifier.height(10.dp))
@@ -2256,9 +2156,11 @@ private fun IncomingPairDialog(controller: DesktopController) {
             }
         },
         confirmButton = {
-            Button(onClick = { controller.decidePairing(request.nonce, true) }, shape = CircleShape) {
-                Text("Accept")
-            }
+            LobbyPrimaryButton(
+                text = "Accept",
+                onClick = { controller.decidePairing(request.nonce, true) },
+                compact = true
+            )
         },
         dismissButton = {
             TextButton(onClick = { controller.decidePairing(request.nonce, false) }) {
@@ -2272,20 +2174,20 @@ private fun IncomingPairDialog(controller: DesktopController) {
 private fun IncomingTransferDialog(controller: DesktopController) {
     if (controller.pairCode != null || controller.pairingRequests.isNotEmpty()) return
     val offer = controller.incomingOffers.firstOrNull { it.status == "pending" } ?: return
-    AlertDialog(
+    LobbyDialog(
         onDismissRequest = { controller.decideTransfer(offer.id, false) },
         title = { Text("Incoming files") },
         text = {
             Column {
                 Text(
                     text = "${offer.senderName.removePrefix("LoBBY-")} wants to send ${offer.files.size} file(s) " +
-                        "(${formatBytes(offer.totalBytes)}).",
+                        "(${formatFileSize(offer.totalBytes)}).",
                     fontSize = 13.sp
                 )
                 Spacer(Modifier.height(8.dp))
                 offer.files.take(5).forEach { file ->
                     Text(
-                        text = "· ${file.name} (${formatBytes(file.size)})",
+                        text = "· ${file.name} (${formatFileSize(file.size)})",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -2298,11 +2200,12 @@ private fun IncomingTransferDialog(controller: DesktopController) {
             }
         },
         confirmButton = {
-            Button(onClick = { controller.decideTransfer(offer.id, true) }, shape = CircleShape) {
-                Icon(PhosphorIcons.Bold.Check, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Accept")
-            }
+            LobbyPrimaryButton(
+                text = "Accept",
+                icon = PhosphorIcons.Bold.Check,
+                onClick = { controller.decideTransfer(offer.id, true) },
+                compact = true
+            )
         },
         dismissButton = {
             TextButton(onClick = { controller.decideTransfer(offer.id, false) }) {
@@ -2379,15 +2282,6 @@ private fun previewBitmap(encoded: String?): ImageBitmap? =
 private fun spacedCode(code: String): String =
     if (code.length == 6) "${code.take(3)} ${code.drop(3)}" else code
 
-private fun formatEta(seconds: Long): String {
-    val safe = seconds.coerceAtLeast(0L)
-    return when {
-        safe < 60 -> "${safe}s"
-        safe < 3_600 -> "${safe / 60}m ${safe % 60}s"
-        else -> "${safe / 3_600}h ${(safe % 3_600) / 60}m"
-    }
-}
-
 private fun formatTime(timestamp: Long): String =
     SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(timestamp))
 
@@ -2398,11 +2292,10 @@ private fun TransferNumberField(
     modifier: Modifier = Modifier,
     onValueChange: (String) -> Unit
 ) {
-    OutlinedTextField(
+    LobbyTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label, fontSize = 10.sp) },
-        singleLine = true,
         modifier = modifier
     )
 }

@@ -269,11 +269,13 @@ jobs:
           retention-days: 7
 
   # Packaging is gated on test-desktop: do not spend runner time bundling code
-  # that failed to compile or pass tests.
+  # that failed to compile or pass tests. Branch pushes only validate compile,
+  # tests, and screenshots; installers are built for releases (workflow_call)
+  # and explicit manual dispatch.
   package-windows:
     name: Package Windows MSI
     needs: [changes, test-desktop]
-    if: github.event_name != 'pull_request' && needs.changes.outputs.windows == 'true'
+    if: (github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -333,7 +335,7 @@ jobs:
   smoke-windows:
     name: Install, launch and uninstall MSI
     needs: [changes, package-windows]
-    if: github.event_name != 'pull_request' && needs.changes.outputs.windows == 'true'
+    if: (github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -446,7 +448,7 @@ jobs:
   package-linux:
     name: Package Linux DEB and RPM
     needs: [changes, test-desktop]
-    if: github.event_name != 'pull_request' && needs.changes.outputs.linux == 'true'
+    if: (github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -529,7 +531,7 @@ jobs:
   smoke-linux:
     name: Install, launch and uninstall DEB
     needs: [changes, package-linux]
-    if: github.event_name != 'pull_request' && needs.changes.outputs.linux == 'true'
+    if: (github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

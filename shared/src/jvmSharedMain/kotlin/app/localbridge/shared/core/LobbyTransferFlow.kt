@@ -1,5 +1,6 @@
 package app.localbridge.shared.core
 
+import app.localbridge.shared.TrustedPeerInfo
 import org.json.JSONObject
 import java.io.FileInputStream
 import java.io.IOException
@@ -13,6 +14,54 @@ import javax.crypto.spec.SecretKeySpec
  * fetch, file input positioning, and platform UI/cancellation callbacks.
  */
 object LobbyTransferFlow {
+    data class VerifiedPeer(val deviceId: String, val publicKey: String)
+
+    /**
+     * Verifies the discovered peer's identity response for a normal send and
+     * rejects changed or conflicting trusted keys with the same messages on
+     * every client.
+     */
+    fun verifySendPeer(
+        identityJson: JSONObject,
+        discoveredDeviceId: String?,
+        findTrustedPeer: (String) -> TrustedPeerInfo?
+    ): VerifiedPeer {
+        val remoteId = identityJson.getString("deviceId")
+        val remoteKey = identityJson.getString("publicKey")
+        if (LobbyIdentityCrypto.deviceId(remoteKey) != remoteId ||
+            (discoveredDeviceId != null && discoveredDeviceId != remoteId)
+        ) {
+            throw IOException("Discovered device identity changed. Pair it again.")
+        }
+        val trusted = findTrustedPeer(remoteId)
+        if (trusted != null && trusted.publicKey != remoteKey) {
+            throw IOException("Trusted identity mismatch. Revoke and pair this device again.")
+        }
+        return VerifiedPeer(remoteId, remoteKey)
+    }
+
+    /** Verifies that a benchmark target is a trusted, consistent peer. */
+    fun verifyBenchmarkPeer(
+        identityJson: JSONObject,
+        fallbackDeviceId: String,
+        discoveredDeviceId: String? = null,
+        checkDiscoveredDeviceId: Boolean = false,
+        findTrustedPeer: (String) -> TrustedPeerInfo?
+    ): VerifiedPeer {
+        val remoteId = identityJson.optString("deviceId", fallbackDeviceId)
+        val remoteKey = identityJson.getString("publicKey")
+        if (LobbyIdentityCrypto.deviceId(remoteKey) != remoteId) {
+            throw IOException("Benchmark peer identity is invalid")
+        }
+        if (checkDiscoveredDeviceId && discoveredDeviceId != null && discoveredDeviceId != remoteId) {
+            throw IOException("Benchmark peer identity changed")
+        }
+        val trusted = findTrustedPeer(remoteId)
+            ?: throw IOException("Pair with this device before benchmarking")
+        if (trusted.publicKey != remoteKey) throw IOException("Trusted identity mismatch")
+        return VerifiedPeer(remoteId, remoteKey)
+    }
+
     fun awaitAcceptance(
         transferId: String,
         initialState: String,

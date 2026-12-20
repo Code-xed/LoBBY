@@ -13,7 +13,6 @@ import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyBenchmarkFlow
 import app.localbridge.shared.core.LobbyBenchmarkTransport
 import app.localbridge.shared.core.LobbyCrypto
-import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyHttp
 import app.localbridge.shared.core.LobbyPairingFlow
 import app.localbridge.shared.core.LobbyPorts
@@ -153,14 +152,13 @@ internal class NativeTransferClient(context: Context) {
                 val tuning = tuningInput.normalized()
                 val localIdentity = LobbyIdentity.get(context)
                 localSenderId = localIdentity.deviceId
-                val remoteIdentity = requestJson(device.baseUrl + LobbyApi.IDENTITY, "GET")
-                val remoteId = remoteIdentity.getString("deviceId")
-                val remoteKey = remoteIdentity.getString("publicKey")
-                if (LobbyIdentityCrypto.deviceId(remoteKey) != remoteId || (device.deviceId != null && device.deviceId != remoteId)) {
-                    throw IOException("Discovered device identity changed. Pair it again.")
-                }
-                val trusted = LobbyIdentity.findTrustedPeer(context, remoteId)
-                if (trusted != null && trusted.publicKey != remoteKey) throw IOException("Trusted identity mismatch. Revoke and pair this device again.")
+                val verified = LobbyTransferFlow.verifySendPeer(
+                    identityJson = requestJson(device.baseUrl + LobbyApi.IDENTITY, "GET"),
+                    discoveredDeviceId = device.deviceId,
+                    findTrustedPeer = { LobbyIdentity.findTrustedPeer(context, it) }
+                )
+                val remoteId = verified.deviceId
+                val remoteKey = verified.publicKey
                 val prepared = files.map { item -> prepareFile(item).also { it.staged?.let(stagedFiles::add) } }
                 val totalBytes = prepared.sumOf { it.size }
                 transferId = UUID.randomUUID().toString().replace("-", "")
@@ -610,13 +608,12 @@ internal class NativeTransferClient(context: Context) {
                     resolvePeer(device)
                 }
 
-                val remoteIdentity = requestJson(targetDevice.baseUrl + LobbyApi.IDENTITY, "GET")
-                val remoteId = remoteIdentity.optString("deviceId", targetDevice.deviceId ?: targetDevice.name)
-                val remotePublicKey = remoteIdentity.getString("publicKey")
-                if (LobbyIdentityCrypto.deviceId(remotePublicKey) != remoteId) throw IOException("Benchmark peer identity is invalid")
-                val trusted = LobbyIdentity.findTrustedPeer(context, remoteId)
-                    ?: throw IOException("Pair with this device before benchmarking")
-                if (trusted.publicKey != remotePublicKey) throw IOException("Trusted identity mismatch")
+                val benchmarkPeer = LobbyTransferFlow.verifyBenchmarkPeer(
+                    identityJson = requestJson(targetDevice.baseUrl + LobbyApi.IDENTITY, "GET"),
+                    fallbackDeviceId = targetDevice.deviceId ?: targetDevice.name,
+                    findTrustedPeer = { LobbyIdentity.findTrustedPeer(context, it) }
+                )
+                val remoteId = benchmarkPeer.deviceId
 
                 val sampleBytes = payloadFileUri?.let { uri ->
                     context.contentResolver.openInputStream(uri)?.let { input ->

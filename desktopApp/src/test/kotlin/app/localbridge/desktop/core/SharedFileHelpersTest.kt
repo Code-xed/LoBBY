@@ -56,7 +56,8 @@ class SharedFileHelpersTest {
     fun `received bytes sums completed chunks capped at file size`() {
         assertEquals(0L, LobbyWire.receivedBytesForChunks(emptyList(), 100L, 250L))
         assertEquals(250L, LobbyWire.receivedBytesForChunks(listOf(0, 1, 2), 100L, 250L))
-        assertEquals(180L, LobbyWire.receivedBytesForChunks(listOf(0, 2, 9), 100L, 180L))
+        assertEquals(180L, LobbyWire.receivedBytesForChunks(listOf(0, 1, 9), 100L, 180L))
+        assertEquals(100L, LobbyWire.receivedBytesForChunks(listOf(0, 2, -1), 100L, 180L))
         assertEquals(0L, LobbyWire.receivedBytesForChunks(listOf(0), 100L, 0L))
     }
 }

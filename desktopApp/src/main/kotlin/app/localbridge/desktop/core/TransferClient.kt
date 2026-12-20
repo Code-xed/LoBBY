@@ -14,7 +14,6 @@ import app.localbridge.shared.core.LobbyBenchmarkFlow
 import app.localbridge.shared.core.LobbyBenchmarkTransport
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyHttp
-import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyPairingFlow
 import app.localbridge.shared.core.LobbyTransferFlow
 import app.localbridge.shared.core.LobbyTransferProtocol
@@ -116,18 +115,13 @@ class TransferClient(
         try {
             onProgress(SendUiState(device.name, "Checking device…"))
 
-            val remoteIdentity = requestJson(device.baseUrl + LobbyApi.IDENTITY, "GET")
-            val remoteId = remoteIdentity.getString("deviceId")
-            val remoteKey = remoteIdentity.getString("publicKey")
-            if (LobbyIdentityCrypto.deviceId(remoteKey) != remoteId ||
-                (device.deviceId != null && device.deviceId != remoteId)
-            ) {
-                throw IOException("Discovered device identity changed. Pair it again.")
-            }
-            val trusted = identityStore.findPeer(remoteId)
-            if (trusted != null && trusted.publicKey != remoteKey) {
-                throw IOException("Trusted identity mismatch. Revoke and pair this device again.")
-            }
+            val verified = LobbyTransferFlow.verifySendPeer(
+                identityJson = requestJson(device.baseUrl + LobbyApi.IDENTITY, "GET"),
+                discoveredDeviceId = device.deviceId,
+                findTrustedPeer = identityStore::findPeer
+            )
+            val remoteId = verified.deviceId
+            val remoteKey = verified.publicKey
             val savedBenchmark = if (tuning.automaticBenchmark) benchmarkStore?.find(remoteId, "send") else null
             val maxWorkers = tuning.maxConnections.coerceIn(1, 24)
             val effectiveParallelFiles = minOf(
@@ -462,18 +456,14 @@ class TransferClient(
                     device!!
                 }
 
-                val remoteIdentity = requestJson(targetDevice.baseUrl + LobbyApi.IDENTITY, "GET")
-                val remoteId = remoteIdentity.optString("deviceId", targetDevice.deviceId ?: targetDevice.name)
-                val remotePublicKey = remoteIdentity.getString("publicKey")
-                if (LobbyIdentityCrypto.deviceId(remotePublicKey) != remoteId) {
-                    throw IOException("Benchmark peer identity is invalid")
-                }
-                if (!useLoopback && targetDevice.deviceId != null && targetDevice.deviceId != remoteId) {
-                    throw IOException("Benchmark peer identity changed")
-                }
-                val trusted = identityStore.findPeer(remoteId)
-                    ?: throw IOException("Pair with this device before benchmarking")
-                if (trusted.publicKey != remotePublicKey) throw IOException("Trusted identity mismatch")
+                val benchmarkPeer = LobbyTransferFlow.verifyBenchmarkPeer(
+                    identityJson = requestJson(targetDevice.baseUrl + LobbyApi.IDENTITY, "GET"),
+                    fallbackDeviceId = targetDevice.deviceId ?: targetDevice.name,
+                    discoveredDeviceId = targetDevice.deviceId,
+                    checkDiscoveredDeviceId = !useLoopback,
+                    findTrustedPeer = identityStore::findPeer
+                )
+                val remoteId = benchmarkPeer.deviceId
 
                 val sampleBytes = payloadFile
                     ?.takeIf { it.isFile && it.canRead() }

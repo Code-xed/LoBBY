@@ -371,6 +371,7 @@ fun HomeScreen(
         if (remoteP2pActive) {
             RemoteP2pHomePanel(
                 controller = remoteP2pController,
+                progressBarStyle = progressBarStyle,
                 onCopyText = onCopyRemoteP2pText,
                 onPasteClipboard = onPasteRemoteP2pClipboard,
                 onShareText = onShareRemoteP2pText,

@@ -5,14 +5,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -25,7 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -305,6 +302,7 @@ private fun ModeSegment(
 @Composable
 fun RemoteP2pHomePanel(
     controller: RemoteP2pHomeController,
+    progressBarStyle: ProgressBarStyle = ProgressBarStyle.WORMY_LINE,
     onCopyText: (label: String, value: String) -> Unit,
     onPasteClipboard: () -> String? = { null },
     onShareText: (title: String, value: String) -> Unit = { _, _ -> },
@@ -370,18 +368,11 @@ fun RemoteP2pHomePanel(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
-                        LinearProgressIndicator(
-                            progress = { active.fraction },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(CircleShape),
-                            color = if (active.paused) {
-                                MaterialTheme.colorScheme.secondary
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                        ExpressiveProgressBar(
+                            progress = active.fraction,
+                            style = progressBarStyle,
+                            colorOverride = if (active.paused) MaterialTheme.colorScheme.secondary else null,
+                            modifier = Modifier.fillMaxWidth()
                         )
                         val statsParts = buildList {
                             add("${formatFileSize(active.bytesDone)} / ${formatFileSize(active.totalBytes)}")

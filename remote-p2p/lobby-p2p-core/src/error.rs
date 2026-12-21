@@ -29,6 +29,16 @@ pub enum P2pError {
     PairingRejected(String),
     #[error("invalid trust snapshot: {0}")]
     InvalidTrustSnapshot(String),
+    #[error("peer discovery is disabled")]
+    DiscoveryDisabled,
+    #[error("peer not found in discovery: {0}")]
+    PeerNotFound(PeerId),
+    #[error("peer discovery timed out: {0}")]
+    DiscoveryTimeout(PeerId),
+    #[error("peer discovery failed: {0}")]
+    Discovery(String),
+    #[error("invalid peer announcement: {0}")]
+    InvalidAnnouncement(String),
 }
 
 /// Convenience result type for the LoBBY direct P2P engine.

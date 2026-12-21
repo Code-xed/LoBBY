@@ -13,6 +13,7 @@ async fn bind_loopback_node() -> Arc<P2pNode> {
         trusted_peers: Vec::new(),
         bind_addrs: vec![loopback()],
         trust_state: None,
+        discovery: None,
     })
     .await
     .expect("bind loopback node")

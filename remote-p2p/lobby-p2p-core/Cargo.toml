@@ -7,5 +7,8 @@ rust-version.workspace = true
 
 [dependencies]
 iroh.workspace = true
+iroh-dns.workspace = true
+n0-future.workspace = true
+n0-mainline.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

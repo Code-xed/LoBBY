@@ -1,11 +1,12 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use lobby_p2p_core::{
-    DirectAddress as CoreDirectAddress, NodeConfig, P2pError, P2pNode as CoreNode,
-    PeerConnection as CorePeerConnection, PeerId, PingReply as CorePingReply,
-    RevokedPeer as CoreRevokedPeer, TrustSnapshot as CoreTrustSnapshot,
-    TrustedDevice as CoreTrustedDevice,
+    DhtDiscoveryConfig as CoreDhtDiscoveryConfig, DirectAddress as CoreDirectAddress, NodeConfig,
+    P2pError, P2pNode as CoreNode, PeerConnection as CorePeerConnection, PeerId,
+    PingReply as CorePingReply, RevokedPeer as CoreRevokedPeer,
+    TrustSnapshot as CoreTrustSnapshot, TrustedDevice as CoreTrustedDevice,
 };
 
 uniffi::setup_scaffolding!();
@@ -25,6 +26,8 @@ pub enum FfiError {
     Protocol(String),
     #[error("pairing error: {0}")]
     Pairing(String),
+    #[error("discovery error: {0}")]
+    Discovery(String),
 }
 
 impl From<P2pError> for FfiError {
@@ -47,6 +50,18 @@ impl From<P2pError> for FfiError {
             P2pError::InvitationExpired => Self::Pairing("invitation has expired".into()),
             P2pError::InvitationAlreadyUsed => {
                 Self::Pairing("invitation has already been used".into())
+            }
+            P2pError::DiscoveryDisabled => {
+                Self::Discovery("Mainline DHT discovery is not enabled".into())
+            }
+            P2pError::PeerNotFound(peer) => {
+                Self::Discovery(format!("peer {peer} was not found in DHT discovery"))
+            }
+            P2pError::DiscoveryTimeout(peer) => {
+                Self::Discovery(format!("DHT discovery timed out for peer {peer}"))
+            }
+            P2pError::Discovery(reason) | P2pError::InvalidAnnouncement(reason) => {
+                Self::Discovery(reason)
             }
         }
     }
@@ -89,6 +104,16 @@ pub struct TrustSnapshotInfo {
     pub consumed_invitation_nonces: Vec<String>,
 }
 
+/// Optional Mainline DHT discovery settings.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DhtDiscoveryConfigInfo {
+    pub bootstrap_nodes: Vec<String>,
+    pub publish: bool,
+    pub max_record_age_secs: u64,
+    pub resolve_timeout_secs: u64,
+    pub republish_interval_secs: u64,
+}
+
 /// Direct-only, trust-gated LoBBY P2P node.
 #[derive(uniffi::Object)]
 pub struct P2pNode {
@@ -108,36 +133,20 @@ impl P2pNode {
         trusted_peers: Vec<String>,
         bind_addrs: Vec<String>,
     ) -> Result<Arc<Self>, FfiError> {
-        let secret_key = match secret_key {
-            Some(bytes) => {
-                if bytes.len() != 32 {
-                    return Err(FfiError::InvalidInput(
-                        "secret key must be exactly 32 bytes".into(),
-                    ));
-                }
-                let mut key = [0u8; 32];
-                key.copy_from_slice(&bytes);
-                Some(key)
-            }
-            None => None,
-        };
-        let trusted_peers = trusted_peers
-            .iter()
-            .map(|peer| parse_peer_id(peer))
-            .collect::<Result<Vec<_>, _>>()?;
-        let bind_addrs = bind_addrs
-            .iter()
-            .map(|addr| parse_socket_addr(addr))
-            .collect::<Result<Vec<_>, _>>()?;
+        bind_node(secret_key, trusted_peers, bind_addrs, None).await
+    }
 
-        let config = NodeConfig {
-            secret_key,
-            trusted_peers,
-            bind_addrs,
-            trust_state: None,
-        };
-        let inner = CoreNode::bind(config).await?;
-        Ok(Arc::new(Self { inner }))
+    /// Creates and binds a direct-only endpoint with optional Mainline DHT
+    /// discovery enabled.
+    #[uniffi::constructor]
+    pub async fn new_with_discovery(
+        secret_key: Option<Vec<u8>>,
+        trusted_peers: Vec<String>,
+        bind_addrs: Vec<String>,
+        discovery: DhtDiscoveryConfigInfo,
+    ) -> Result<Arc<Self>, FfiError> {
+        let discovery = convert_discovery_config(discovery)?;
+        bind_node(secret_key, trusted_peers, bind_addrs, Some(discovery)).await
     }
 
     /// Hex-encoded Ed25519 endpoint identity of this node.
@@ -201,15 +210,7 @@ impl P2pNode {
 
     /// Returns the identity and direct socket addresses to share out of band.
     pub fn local_address(&self) -> DirectEndpointAddress {
-        let address = self.inner.local_address();
-        DirectEndpointAddress {
-            peer_id: address.peer_id.to_string(),
-            socket_addrs: address
-                .socket_addrs
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-        }
+        convert_direct_address(self.inner.local_address())
     }
 
     /// Adds a peer to the local trust allowlist.
@@ -244,6 +245,37 @@ impl P2pNode {
         let address = build_direct_address(peer_id, direct_addrs)?;
         let connection = self.inner.connect(address).await?;
         Ok(Arc::new(PeerConnection { inner: connection }))
+    }
+
+    /// Resolves a trusted peer's current direct addresses from Mainline DHT
+    /// discovery.
+    pub async fn resolve_peer(
+        &self,
+        peer_id: String,
+    ) -> Result<DirectEndpointAddress, FfiError> {
+        let peer = parse_peer_id(&peer_id)?;
+        let address = self.inner.resolve_peer(peer).await?;
+        Ok(convert_direct_address(address))
+    }
+
+    /// Establishes an authenticated direct connection to a trusted peer using
+    /// its Mainline DHT announcement.
+    pub async fn connect_peer(&self, peer_id: String) -> Result<Arc<PeerConnection>, FfiError> {
+        let peer = parse_peer_id(&peer_id)?;
+        let connection = self.inner.connect_peer(peer).await?;
+        Ok(Arc::new(PeerConnection { inner: connection }))
+    }
+
+    /// Resolves a trusted peer via Mainline DHT discovery, sends one
+    /// authenticated ping, and closes.
+    pub async fn ping_peer(
+        &self,
+        peer_id: String,
+        payload: Vec<u8>,
+    ) -> Result<PingResult, FfiError> {
+        let peer = parse_peer_id(&peer_id)?;
+        let reply = self.inner.ping_peer(peer, &payload).await?;
+        Ok(convert_ping_reply(reply))
     }
 
     /// Dials a trusted peer, sends one authenticated ping, and closes.
@@ -291,6 +323,81 @@ impl PeerConnection {
     /// Closes the QUIC connection.
     pub fn close(&self) {
         self.inner.close();
+    }
+}
+
+async fn bind_node(
+    secret_key: Option<Vec<u8>>,
+    trusted_peers: Vec<String>,
+    bind_addrs: Vec<String>,
+    discovery: Option<CoreDhtDiscoveryConfig>,
+) -> Result<Arc<P2pNode>, FfiError> {
+    let secret_key = match secret_key {
+        Some(bytes) => {
+            if bytes.len() != 32 {
+                return Err(FfiError::InvalidInput(
+                    "secret key must be exactly 32 bytes".into(),
+                ));
+            }
+            let mut key = [0u8; 32];
+            key.copy_from_slice(&bytes);
+            Some(key)
+        }
+        None => None,
+    };
+    let trusted_peers = trusted_peers
+        .iter()
+        .map(|peer| parse_peer_id(peer))
+        .collect::<Result<Vec<_>, _>>()?;
+    let bind_addrs = bind_addrs
+        .iter()
+        .map(|addr| parse_socket_addr(addr))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let config = NodeConfig {
+        secret_key,
+        trusted_peers,
+        bind_addrs,
+        trust_state: None,
+        discovery,
+    };
+    let inner = CoreNode::bind(config).await?;
+    Ok(Arc::new(P2pNode { inner }))
+}
+
+fn convert_discovery_config(
+    config: DhtDiscoveryConfigInfo,
+) -> Result<CoreDhtDiscoveryConfig, FfiError> {
+    if config.max_record_age_secs == 0
+        || config.resolve_timeout_secs == 0
+        || config.republish_interval_secs == 0
+    {
+        return Err(FfiError::InvalidInput(
+            "discovery durations must be greater than zero".into(),
+        ));
+    }
+    if config.republish_interval_secs >= config.max_record_age_secs {
+        return Err(FfiError::InvalidInput(
+            "republish interval must be shorter than max record age".into(),
+        ));
+    }
+    Ok(CoreDhtDiscoveryConfig {
+        bootstrap_nodes: config.bootstrap_nodes,
+        publish: config.publish,
+        max_record_age: Duration::from_secs(config.max_record_age_secs),
+        resolve_timeout: Duration::from_secs(config.resolve_timeout_secs),
+        republish_interval: Duration::from_secs(config.republish_interval_secs),
+    })
+}
+
+fn convert_direct_address(address: CoreDirectAddress) -> DirectEndpointAddress {
+    DirectEndpointAddress {
+        peer_id: address.peer_id.to_string(),
+        socket_addrs: address
+            .socket_addrs
+            .iter()
+            .map(ToString::to_string)
+            .collect(),
     }
 }
 

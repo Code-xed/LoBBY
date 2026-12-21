@@ -2,9 +2,11 @@
 //!
 //! This crate is the first slice of the experimental LoBBY Remote P2P engine.
 //! It establishes authenticated, direct-only Iroh/QUIC connections between
-//! explicitly trusted endpoint identities and exposes a small framed request
-//! protocol (currently ping/pong) over bidirectional streams.
+//! explicitly trusted endpoint identities, supports optional Mainline DHT
+//! discovery for trusted peers, and exposes a small framed request protocol
+//! (currently ping/pong) over bidirectional streams.
 
+mod discovery;
 mod error;
 mod node;
 mod pairing;
@@ -12,6 +14,7 @@ mod peer;
 mod protocol;
 mod trust;
 
+pub use discovery::DhtDiscoveryConfig;
 pub use error::{P2pError, Result};
 pub use node::{DirectAddress, NodeConfig, P2pNode, PeerConnection, PingReply};
 pub use peer::PeerId;

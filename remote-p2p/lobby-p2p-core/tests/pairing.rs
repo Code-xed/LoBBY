@@ -142,6 +142,7 @@ async fn identity_revocation_and_trust_snapshot_survive_restart() {
         trusted_peers: Vec::new(),
         bind_addrs: vec![loopback()],
         trust_state: Some(revoked_snapshot),
+        discovery: None,
     })
     .await
     .expect("restore node");

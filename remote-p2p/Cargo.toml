@@ -11,6 +11,9 @@ rust-version = "1.91"
 [workspace.dependencies]
 # Pinned to the API version documented and reviewed for this first slice.
 iroh = { version = "=1.0.0", default-features = false, features = ["tls-ring"] }
+iroh-dns = "1.0"
+n0-future = "0.3"
+n0-mainline = "0.7"
 thiserror = "2.0"
 tokio = { version = "1.44", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
 uniffi = { version = "=0.33.0", features = ["tokio"] }

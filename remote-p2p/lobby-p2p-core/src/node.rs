@@ -11,6 +11,7 @@ use iroh::endpoint::{
 use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey};
 use tokio::task::JoinHandle;
 
+use crate::discovery::{self, DhtDiscovery, DhtDiscoveryConfig};
 use crate::error::{P2pError, Result};
 use crate::pairing::{self, Invitation};
 use crate::peer::PeerId;
@@ -25,12 +26,16 @@ use crate::trust::{unix_now_secs, RevokedPeer, TrustSnapshot, TrustStore, Truste
 /// key bytes; when omitted a fresh identity is generated. A persisted
 /// [`TrustSnapshot`] can be supplied through `trust_state` so identity,
 /// trusted devices, revocations, and consumed invitations survive restarts.
+///
+/// Optional Mainline DHT discovery is enabled with `discovery`; when unset the
+/// node performs no address lookup and publishes no addresses.
 #[derive(Debug, Clone, Default)]
 pub struct NodeConfig {
     pub secret_key: Option<[u8; 32]>,
     pub trusted_peers: Vec<PeerId>,
     pub bind_addrs: Vec<SocketAddr>,
     pub trust_state: Option<TrustSnapshot>,
+    pub discovery: Option<DhtDiscoveryConfig>,
 }
 
 impl NodeConfig {
@@ -53,13 +58,19 @@ impl NodeConfig {
         self.trust_state = Some(trust_state);
         self
     }
+
+    /// Enables optional Mainline DHT signed direct-address discovery.
+    pub fn with_dht_discovery(mut self, discovery: DhtDiscoveryConfig) -> Self {
+        self.discovery = Some(discovery);
+        self
+    }
 }
 
 /// A peer identity plus the direct UDP socket addresses to dial.
 ///
-/// This slice exchanges direct addresses out of band via pairing invitations.
-/// Discovery (DHT, peer exchange, and NAT traversal) is intentionally not part
-/// of this stage.
+/// Direct addresses are exchanged out of band via pairing invitations, or
+/// resolved from signed Mainline DHT announcements when DHT discovery is
+/// enabled. Relay addresses are never accepted or published.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectAddress {
     pub peer_id: PeerId,
@@ -139,14 +150,17 @@ impl EndpointHooks for TrustHook {
 
 /// Direct-only Iroh/QUIC endpoint with an explicit trust allowlist.
 ///
-/// Relay transports, address lookups, and port mapping are disabled when the
-/// endpoint is built. Connections to peers that are not in the trust store
-/// are rejected both before dialing and after the TLS handshake, except for
-/// the dedicated pairing ALPN which requires a valid signed invitation.
+/// Relay transports and port mapping are always disabled. Address lookups are
+/// disabled unless optional trust-gated Mainline DHT discovery is configured;
+/// there is no relay/circuit fallback. Connections to peers that are not in
+/// the trust store are rejected both before dialing and after the TLS
+/// handshake, except for the dedicated pairing ALPN which requires a valid
+/// signed invitation.
 pub struct P2pNode {
     identity: SecretKey,
     endpoint: Endpoint,
     trust: TrustStore,
+    discovery: Option<DhtDiscovery>,
     accept_task: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -158,6 +172,7 @@ impl P2pNode {
             trusted_peers,
             bind_addrs,
             trust_state,
+            discovery: discovery_config,
         } = config;
         let trust = TrustStore::new(trusted_peers, trust_state)?;
         let secret_key = secret_key
@@ -177,6 +192,16 @@ impl P2pNode {
                 trust: trust.clone(),
             });
 
+        let discovery = match discovery_config {
+            Some(config) => {
+                let dht = discovery::build_dht(&config)?;
+                let service = DhtDiscovery::new(dht, &config, identity.clone(), trust.clone());
+                builder = builder.address_lookup(service.clone());
+                Some(service)
+            }
+            None => None,
+        };
+
         if !bind_addrs.is_empty() {
             builder = builder.clear_ip_transports();
             for bind_addr in bind_addrs {
@@ -195,6 +220,7 @@ impl P2pNode {
             identity,
             endpoint,
             trust,
+            discovery,
             accept_task: Mutex::new(None),
         });
 
@@ -336,6 +362,47 @@ impl P2pNode {
             connection,
             trust: self.trust.clone(),
         })
+    }
+
+    /// Resolves a trusted peer's current direct addresses from Mainline DHT
+    /// discovery.
+    ///
+    /// Untrusted peers are rejected before any DHT lookup is started.
+    /// Announcements must be signed, fresh, contain only direct IP addresses,
+    /// and match the requested peer identity; otherwise resolution fails
+    /// closed. Discovery is disabled unless configured on [`NodeConfig`].
+    pub async fn resolve_peer(&self, peer_id: PeerId) -> Result<DirectAddress> {
+        if !self.trust.is_trusted(peer_id) {
+            return Err(P2pError::UntrustedPeer(peer_id));
+        }
+        let discovery = self
+            .discovery
+            .as_ref()
+            .ok_or(P2pError::DiscoveryDisabled)?;
+        let address = discovery.resolve_direct(peer_id).await?;
+        if !self.trust.is_trusted(peer_id) {
+            return Err(P2pError::UntrustedPeer(peer_id));
+        }
+        Ok(address)
+    }
+
+    /// Resolves a trusted peer through Mainline DHT discovery and establishes
+    /// an authenticated direct QUIC connection.
+    pub async fn connect_peer(&self, peer_id: PeerId) -> Result<PeerConnection> {
+        if !self.trust.is_trusted(peer_id) {
+            return Err(P2pError::UntrustedPeer(peer_id));
+        }
+        let address = self.resolve_peer(peer_id).await?;
+        self.connect(address).await
+    }
+
+    /// Resolves a trusted peer through Mainline DHT discovery, performs one
+    /// authenticated ping, and closes the connection.
+    pub async fn ping_peer(&self, peer_id: PeerId, payload: &[u8]) -> Result<PingReply> {
+        let connection = self.connect_peer(peer_id).await?;
+        let reply = connection.ping(payload).await;
+        connection.close();
+        reply
     }
 
     /// Dials a trusted peer, performs one authenticated ping, and closes.

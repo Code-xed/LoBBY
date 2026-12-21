@@ -7,10 +7,12 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
 
 - **`lobby-p2p-core`** — direct-only Iroh/QUIC endpoint, trust allowlist enforced
   through Iroh endpoint hooks, signed pairing invitations, persisted trust
-  snapshots, and framed application protocols over bidirectional QUIC streams.
+  snapshots, optional trust-gated Mainline DHT discovery, and framed application
+  protocols over bidirectional QUIC streams.
 - **`lobby-p2p-ffi`** — UniFFI wrapper for identity export, invitation pairing,
-  trust snapshots, direct connections, and ping/pong plus an `uniffi-bindgen`
-  binary for generating Kotlin/Swift bindings in later integration phases.
+  trust snapshots, direct connections, discovery-backed peer resolution, and
+  ping/pong plus an `uniffi-bindgen` binary for generating Kotlin/Swift
+  bindings in later integration phases.
 
 ## Current slices
 
@@ -43,8 +45,30 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
 - `export_trust_snapshot()` / `import_trust_snapshot()` persist trusted device
   records, revocations, and consumed invitation nonces across restarts.
 
-File transfer, DHT discovery, hole punching, and Android/Desktop/iOS integration
-remain deferred to later phases.
+### Phase 3 — Mainline DHT peer discovery
+
+- Optional, opt-in `DhtDiscoveryConfig` on `NodeConfig` enables Mainline DHT
+  address lookup through `n0-mainline` BEP44 mutable items and signed pkarr
+  endpoint records (`iroh-dns`). When unset, nodes create no DHT client, publish
+  nothing, and accept only explicit direct addresses.
+- Publishing exposes signed, expiring announcements containing only direct IP
+  socket addresses; relay and custom addresses are rejected and never
+  published. Records are refreshed and re-signed on the configured interval,
+  and stale or far-future announcements fail closed.
+- `resolve_peer()`, `connect_peer()`, and `ping_peer()` check the local trust
+  allowlist before any DHT lookup and again before dialing; discovery never
+  grants access and the endpoint handshake/request gates still enforce trust.
+  Revoking a peer immediately blocks discovery-based connections.
+- Discovery records are public signed pkarr/BEP44 records keyed by endpoint
+  identity, matching Iroh's Mainline DHT model: enabling discovery exposes the
+  node's current direct IP addresses to DHT observers. It is opt-in and must not
+  carry private swarm metadata; secret-derived lookup keys and encrypted private
+  swarm records are deferred to the private swarm phase.
+- The UniFFI wrapper exposes `new_with_discovery()`, `resolve_peer()`,
+  `connect_peer()`, and `ping_peer()`.
+
+Direct-only NAT traversal, private swarm discovery, file transfer, and
+Android/Desktop/iOS integration remain deferred to later phases.
 
 ## Local commands (CI is authoritative)
 

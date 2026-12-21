@@ -172,6 +172,7 @@ async fn discovery_disabled_keeps_default_node_offline_and_fails_closed() {
     let b = bind_node(NodeConfig::default()).await;
     let b_id = b.peer_id();
     a.trust_peer(b_id);
+    b.trust_peer(a.peer_id());
 
     assert!(matches!(
         a.resolve_peer(b_id).await,

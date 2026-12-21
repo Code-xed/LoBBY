@@ -21,7 +21,8 @@ use crate::pairing::{self, Invitation};
 use crate::peer::PeerId;
 use crate::protocol::{
     self, BitfieldResponse, ChunkResponse, IncomingRequest, ManifestPageResponse, OfferAckResponse,
-    PairingResponse, ALPN, MAX_FRAME_LEN, MAX_MANIFEST_HASHES_PER_FRAME, PAIR_ALPN,
+    OfferStatusAckResponse, OfferStatusCode, PairingResponse, PeerProfilePayload, ProfileResponse,
+    ALPN, MAX_FRAME_LEN, MAX_MANIFEST_HASHES_PER_FRAME, PAIR_ALPN,
 };
 use crate::swarm::{self, SwarmDownloadReport};
 use crate::transfer::{
@@ -179,6 +180,53 @@ impl EndpointHooks for TrustHook {
 /// handshake, except for the dedicated pairing ALPN which requires a valid
 /// signed invitation.
 const MAX_PENDING_OFFERS: usize = 64;
+const MAX_OFFER_STATUS_UPDATES: usize = 128;
+
+/// Lifecycle update sent by the receiver back to the sender of an offer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfferStatus {
+    Accepted,
+    Declined,
+    Completed,
+    Cancelled,
+}
+
+impl OfferStatus {
+    fn to_code(self) -> OfferStatusCode {
+        match self {
+            Self::Accepted => OfferStatusCode::Accepted,
+            Self::Declined => OfferStatusCode::Declined,
+            Self::Completed => OfferStatusCode::Completed,
+            Self::Cancelled => OfferStatusCode::Cancelled,
+        }
+    }
+
+    fn from_code(code: OfferStatusCode) -> Self {
+        match code {
+            OfferStatusCode::Accepted => Self::Accepted,
+            OfferStatusCode::Declined => Self::Declined,
+            OfferStatusCode::Completed => Self::Completed,
+            OfferStatusCode::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
+/// Queued offer status notification received from a trusted peer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfferStatusUpdate {
+    pub peer: PeerId,
+    pub root_hash: [u8; 32],
+    pub status: OfferStatus,
+}
+
+/// Display metadata exchanged between mutually trusted peers over QUIC.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PeerProfile {
+    pub display_name: String,
+    pub avatar_id: String,
+    pub avatar_color_id: String,
+    pub platform: String,
+}
 
 /// Pending incoming file transfer offer sent by an already-trusted peer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,7 +246,9 @@ pub struct P2pNode {
     discovery: Option<DhtDiscovery>,
     connectivity: ConnectivityConfig,
     shares: ShareRegistry,
+    local_profile: Arc<Mutex<PeerProfile>>,
     pending_offers: Arc<Mutex<Vec<IncomingTransferOffer>>>,
+    offer_status_updates: Arc<Mutex<Vec<OfferStatusUpdate>>>,
     accept_task: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -269,7 +319,9 @@ impl P2pNode {
             discovery,
             connectivity,
             shares: ShareRegistry::new(),
+            local_profile: Arc::new(Mutex::new(PeerProfile::default())),
             pending_offers: Arc::new(Mutex::new(Vec::new())),
+            offer_status_updates: Arc::new(Mutex::new(Vec::new())),
             accept_task: Mutex::new(None),
         });
 
@@ -277,13 +329,17 @@ impl P2pNode {
         let accept_trust = node.trust.clone();
         let accept_identity = node.identity.clone();
         let accept_shares = node.shares.clone();
+        let accept_profile = node.local_profile.clone();
         let accept_offers = node.pending_offers.clone();
+        let accept_statuses = node.offer_status_updates.clone();
         let accept_task = tokio::spawn(accept_loop(
             accept_endpoint,
             accept_trust,
             accept_identity,
             accept_shares,
+            accept_profile,
             accept_offers,
+            accept_statuses,
         ));
         match node.accept_task.lock() {
             Ok(mut slot) => *slot = Some(accept_task),
@@ -417,6 +473,22 @@ impl P2pNode {
     /// Drains all pending incoming transfer offers sent by trusted peers.
     pub fn take_pending_offers(&self) -> Vec<IncomingTransferOffer> {
         let Ok(mut queue) = self.pending_offers.lock() else {
+            return Vec::new();
+        };
+        std::mem::take(&mut *queue)
+    }
+
+    /// Updates the display metadata returned to trusted peers on profile requests.
+    pub fn set_local_profile(&self, profile: PeerProfile) {
+        if let Ok(mut slot) = self.local_profile.lock() {
+            *slot = profile;
+        }
+    }
+
+    /// Drains offer status updates (Accepted / Declined / Completed / Cancelled)
+    /// sent back by receivers.
+    pub fn take_offer_status_updates(&self) -> Vec<OfferStatusUpdate> {
+        let Ok(mut queue) = self.offer_status_updates.lock() else {
             return Vec::new();
         };
         std::mem::take(&mut *queue)
@@ -1270,6 +1342,69 @@ impl PeerConnection {
             .await
     }
 
+    /// Notifies the sender of an offer about its lifecycle state.
+    pub async fn send_offer_status(
+        &self,
+        root_hash: [u8; 32],
+        status: OfferStatus,
+    ) -> Result<()> {
+        let remote = self.remote_peer_id();
+        if !self.trust.is_trusted(remote) {
+            return Err(P2pError::UntrustedPeer(remote));
+        }
+        let request = protocol::encode_transfer_offer_status(&root_hash, status.to_code())?;
+        let (mut send, mut recv) = self
+            .connection
+            .open_bi()
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        send.write_all(&request)
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        send.finish()
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        let response_frame = recv
+            .read_to_end(MAX_FRAME_LEN)
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        match protocol::decode_transfer_offer_status_ack(&response_frame)? {
+            OfferStatusAckResponse::Accepted => Ok(()),
+            OfferStatusAckResponse::Error(message) => Err(P2pError::Transfer(message)),
+        }
+    }
+
+    /// Fetches the trusted peer's display name, avatar, color, and platform.
+    pub async fn fetch_peer_profile(&self) -> Result<PeerProfile> {
+        let remote = self.remote_peer_id();
+        if !self.trust.is_trusted(remote) {
+            return Err(P2pError::UntrustedPeer(remote));
+        }
+        let request = protocol::encode_profile_request()?;
+        let (mut send, mut recv) = self
+            .connection
+            .open_bi()
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        send.write_all(&request)
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        send.finish()
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        let response_frame = recv
+            .read_to_end(MAX_FRAME_LEN)
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        match protocol::decode_profile_response(&response_frame)? {
+            ProfileResponse::Profile(profile) => Ok(PeerProfile {
+                display_name: profile.display_name,
+                avatar_id: profile.avatar_id,
+                avatar_color_id: profile.avatar_color_id,
+                platform: profile.platform,
+            }),
+            ProfileResponse::Error(message) => Err(P2pError::Protocol(message)),
+        }
+    }
+
     /// Closes the QUIC connection.
     pub fn close(&self) {
         self.connection.close(0u32.into(), b"closed by local peer");
@@ -1281,7 +1416,9 @@ async fn accept_loop(
     trust: TrustStore,
     identity: SecretKey,
     shares: ShareRegistry,
+    local_profile: Arc<Mutex<PeerProfile>>,
     pending_offers: Arc<Mutex<Vec<IncomingTransferOffer>>>,
+    offer_status_updates: Arc<Mutex<Vec<OfferStatusUpdate>>>,
 ) {
     while let Some(incoming) = endpoint.accept().await {
         let Ok(accepting) = incoming.accept() else {
@@ -1290,7 +1427,9 @@ async fn accept_loop(
         let handler_trust = trust.clone();
         let handler_identity = identity.clone();
         let handler_shares = shares.clone();
+        let handler_profile = local_profile.clone();
         let handler_offers = pending_offers.clone();
+        let handler_statuses = offer_status_updates.clone();
         tokio::spawn(async move {
             let Ok(connection) = accepting.await else {
                 return;
@@ -1304,8 +1443,15 @@ async fn accept_loop(
                 connection.close(1u32.into(), b"peer is not trusted");
                 return;
             }
-            handle_incoming_connection(connection, handler_trust, handler_shares, handler_offers)
-                .await;
+            handle_incoming_connection(
+                connection,
+                handler_trust,
+                handler_shares,
+                handler_profile,
+                handler_offers,
+                handler_statuses,
+            )
+            .await;
         });
     }
 }
@@ -1374,7 +1520,9 @@ async fn handle_incoming_connection(
     connection: Connection,
     trust: TrustStore,
     shares: ShareRegistry,
+    local_profile: Arc<Mutex<PeerProfile>>,
     pending_offers: Arc<Mutex<Vec<IncomingTransferOffer>>>,
+    offer_status_updates: Arc<Mutex<Vec<OfferStatusUpdate>>>,
 ) {
     let remote = PeerId::from_endpoint_id(connection.remote_id());
     loop {
@@ -1496,6 +1644,37 @@ async fn handle_incoming_connection(
                 }
                 None => protocol::encode_error_response("requested manifest is not shared"),
             },
+            Ok(IncomingRequest::OfferStatus { root_hash, status }) => {
+                if let Ok(mut queue) = offer_status_updates.lock() {
+                    if queue.len() >= MAX_OFFER_STATUS_UPDATES {
+                        queue.remove(0);
+                    }
+                    queue.push(OfferStatusUpdate {
+                        peer: remote,
+                        root_hash,
+                        status: OfferStatus::from_code(status),
+                    });
+                    protocol::encode_transfer_offer_status_ack()
+                } else {
+                    protocol::encode_error_response("status queue unavailable")
+                }
+            }
+            Ok(IncomingRequest::Profile) => {
+                let snapshot = local_profile
+                    .lock()
+                    .map(|p| p.clone())
+                    .unwrap_or_default();
+                let payload = PeerProfilePayload {
+                    display_name: snapshot.display_name,
+                    avatar_id: snapshot.avatar_id,
+                    avatar_color_id: snapshot.avatar_color_id,
+                    platform: snapshot.platform,
+                };
+                match protocol::encode_profile_response(&payload) {
+                    Ok(frame) => frame,
+                    Err(err) => protocol::encode_error_response(&err.to_string()),
+                }
+            }
             Err(err) => protocol::encode_error_response(&err.to_string()),
         };
 

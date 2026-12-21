@@ -9,7 +9,8 @@ use lobby_p2p_core::{
     DhtDiscoveryConfig as CoreDhtDiscoveryConfig, DirectAddress as CoreDirectAddress,
     DownloadReport as CoreDownloadReport, FileManifest as CoreFileManifest,
     IncomingTransferOffer as CoreIncomingTransferOffer, InvitationInfo as CoreInvitationInfo,
-    NodeConfig, P2pError, P2pNode as CoreNode, PeerConnection as CorePeerConnection, PeerId,
+    NodeConfig, OfferStatus as CoreOfferStatus, P2pError, P2pNode as CoreNode,
+    PeerConnection as CorePeerConnection, PeerId, PeerProfile as CorePeerProfile,
     PingReply as CorePingReply, RevokedPeer as CoreRevokedPeer,
     SwarmDownloadReport as CoreSwarmDownloadReport, TransferHandle as CoreTransferHandle,
     TransferProgress as CoreTransferProgress, TrustSnapshot as CoreTrustSnapshot,
@@ -104,6 +105,40 @@ pub struct IncomingTransferOfferInfo {
     pub file_size: u64,
     pub chunk_size: u32,
     pub chunk_count: u32,
+}
+
+/// Lifecycle state reported by a receiver back to the offer sender.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OfferStatusKind {
+    Accepted,
+    Declined,
+    Completed,
+    Cancelled,
+}
+
+/// Offer lifecycle update received from a trusted peer.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OfferStatusUpdateInfo {
+    pub peer_id: String,
+    pub root_hash_hex: String,
+    pub status: OfferStatusKind,
+}
+
+/// Display metadata exchanged between mutually trusted peers.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PeerProfileInfo {
+    pub display_name: String,
+    pub avatar_id: String,
+    pub avatar_color_id: String,
+    pub platform: String,
+}
+
+/// Summary of one file currently registered in this node's share allowlist.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SharedFileInfo {
+    pub root_hash_hex: String,
+    pub file_name: String,
+    pub file_size: u64,
 }
 
 /// Verified metadata extracted from a signed pairing invitation token.
@@ -613,6 +648,42 @@ impl P2pNode {
         Ok(self.inner.unshare_file(root_hash))
     }
 
+    /// Lists all files currently registered in this node's share allowlist.
+    pub fn shared_files(&self) -> Vec<SharedFileInfo> {
+        self.inner
+            .shared_files()
+            .into_iter()
+            .map(|manifest| SharedFileInfo {
+                root_hash_hex: encode_hex(&manifest.root_hash),
+                file_name: manifest.file_name,
+                file_size: manifest.file_size,
+            })
+            .collect()
+    }
+
+    /// Updates local display metadata returned to trusted peers.
+    pub fn set_local_profile(&self, profile: PeerProfileInfo) {
+        self.inner.set_local_profile(CorePeerProfile {
+            display_name: profile.display_name,
+            avatar_id: profile.avatar_id,
+            avatar_color_id: profile.avatar_color_id,
+            platform: profile.platform,
+        });
+    }
+
+    /// Drains offer status updates reported by trusted receivers.
+    pub fn take_offer_status_updates(&self) -> Vec<OfferStatusUpdateInfo> {
+        self.inner
+            .take_offer_status_updates()
+            .into_iter()
+            .map(|update| OfferStatusUpdateInfo {
+                peer_id: update.peer.to_string(),
+                root_hash_hex: encode_hex(&update.root_hash),
+                status: convert_offer_status(update.status),
+            })
+            .collect()
+    }
+
     /// Drains pending incoming transfer offers sent by trusted peers.
     pub fn take_pending_offers(&self) -> Vec<IncomingTransferOfferInfo> {
         self.inner
@@ -758,6 +829,30 @@ impl PeerConnection {
         Ok(convert_download_report(report))
     }
 
+    /// Sends an offer lifecycle status update back to the offer sender.
+    pub async fn send_offer_status(
+        &self,
+        root_hash_hex: String,
+        status: OfferStatusKind,
+    ) -> Result<(), FfiError> {
+        let root_hash = parse_hash_32(&root_hash_hex)?;
+        self.inner
+            .send_offer_status(root_hash, convert_offer_status_kind(status))
+            .await?;
+        Ok(())
+    }
+
+    /// Fetches this trusted peer's display name, avatar, color, and platform.
+    pub async fn fetch_peer_profile(&self) -> Result<PeerProfileInfo, FfiError> {
+        let profile = self.inner.fetch_peer_profile().await?;
+        Ok(PeerProfileInfo {
+            display_name: profile.display_name,
+            avatar_id: profile.avatar_id,
+            avatar_color_id: profile.avatar_color_id,
+            platform: profile.platform,
+        })
+    }
+
     /// Closes the QUIC connection.
     pub fn close(&self) {
         self.inner.close();
@@ -803,6 +898,24 @@ async fn bind_node(
     };
     let inner = CoreNode::bind(config).await?;
     Ok(Arc::new(P2pNode { inner }))
+}
+
+fn convert_offer_status(status: CoreOfferStatus) -> OfferStatusKind {
+    match status {
+        CoreOfferStatus::Accepted => OfferStatusKind::Accepted,
+        CoreOfferStatus::Declined => OfferStatusKind::Declined,
+        CoreOfferStatus::Completed => OfferStatusKind::Completed,
+        CoreOfferStatus::Cancelled => OfferStatusKind::Cancelled,
+    }
+}
+
+fn convert_offer_status_kind(status: OfferStatusKind) -> CoreOfferStatus {
+    match status {
+        OfferStatusKind::Accepted => CoreOfferStatus::Accepted,
+        OfferStatusKind::Declined => CoreOfferStatus::Declined,
+        OfferStatusKind::Completed => CoreOfferStatus::Completed,
+        OfferStatusKind::Cancelled => CoreOfferStatus::Cancelled,
+    }
 }
 
 fn convert_address_class(class: CoreAddressClass) -> AddressClass {

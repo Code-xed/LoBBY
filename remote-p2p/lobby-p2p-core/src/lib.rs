@@ -24,7 +24,8 @@ pub use connectivity::{
 pub use discovery::DhtDiscoveryConfig;
 pub use error::{P2pError, Result};
 pub use node::{
-    DirectAddress, IncomingTransferOffer, NodeConfig, P2pNode, PeerConnection, PingReply,
+    DirectAddress, IncomingTransferOffer, NodeConfig, OfferStatus, OfferStatusUpdate, P2pNode,
+    PeerConnection, PeerProfile, PingReply,
 };
 pub use pairing::{inspect_invitation, InvitationInfo};
 pub use peer::PeerId;

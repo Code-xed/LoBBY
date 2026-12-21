@@ -28,14 +28,48 @@ const KIND_TRANSFER_OFFER: u8 = 10;
 const KIND_TRANSFER_OFFER_ACK: u8 = 11;
 const KIND_MANIFEST_REQUEST: u8 = 12;
 const KIND_MANIFEST_RESPONSE: u8 = 13;
+const KIND_TRANSFER_OFFER_STATUS: u8 = 14;
+const KIND_TRANSFER_OFFER_STATUS_ACK: u8 = 15;
+const KIND_PROFILE_REQUEST: u8 = 16;
+const KIND_PROFILE_RESPONSE: u8 = 17;
 
 const HASH_LEN: usize = 32;
 const SIGNATURE_LEN: usize = 64;
 const CHUNK_HEADER_LEN: usize = HASH_LEN + 4;
 const OFFER_FIXED_LEN: usize = HASH_LEN + 8 + 4 + 4 + 2;
+const OFFER_STATUS_LEN: usize = HASH_LEN + 1;
 const MANIFEST_REQ_LEN: usize = HASH_LEN + 4 + 4;
 const MANIFEST_RESP_HEADER_LEN: usize = HASH_LEN + 4 + 4 + 1;
+const MAX_PROFILE_FIELD_LEN: usize = 96;
 pub(crate) const MAX_MANIFEST_HASHES_PER_FRAME: u32 = 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OfferStatusCode {
+    Accepted = 1,
+    Declined = 2,
+    Completed = 3,
+    Cancelled = 4,
+}
+
+impl OfferStatusCode {
+    fn from_u8(value: u8) -> Result<Self> {
+        match value {
+            1 => Ok(Self::Accepted),
+            2 => Ok(Self::Declined),
+            3 => Ok(Self::Completed),
+            4 => Ok(Self::Cancelled),
+            other => Err(P2pError::Protocol(format!("invalid offer status {other}"))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PeerProfilePayload {
+    pub(crate) display_name: String,
+    pub(crate) avatar_id: String,
+    pub(crate) avatar_color_id: String,
+    pub(crate) platform: String,
+}
 
 pub(crate) enum IncomingRequest<'a> {
     Ping(&'a [u8]),
@@ -58,6 +92,21 @@ pub(crate) enum IncomingRequest<'a> {
         start_chunk: u32,
         count: u32,
     },
+    OfferStatus {
+        root_hash: [u8; 32],
+        status: OfferStatusCode,
+    },
+    Profile,
+}
+
+pub(crate) enum OfferStatusAckResponse {
+    Accepted,
+    Error(String),
+}
+
+pub(crate) enum ProfileResponse {
+    Profile(PeerProfilePayload),
+    Error(String),
 }
 
 pub(crate) enum OfferAckResponse {
@@ -253,6 +302,21 @@ pub(crate) fn decode_incoming_request(frame: &[u8]) -> Result<IncomingRequest<'_
                 count,
             })
         }
+        KIND_TRANSFER_OFFER_STATUS => {
+            if payload.len() != OFFER_STATUS_LEN {
+                return Err(P2pError::Protocol("offer status invalid length".into()));
+            }
+            let mut root_hash = [0u8; 32];
+            root_hash.copy_from_slice(&payload[..32]);
+            let status = OfferStatusCode::from_u8(payload[32])?;
+            Ok(IncomingRequest::OfferStatus { root_hash, status })
+        }
+        KIND_PROFILE_REQUEST => {
+            if !payload.is_empty() {
+                return Err(P2pError::Protocol("profile request must be empty".into()));
+            }
+            Ok(IncomingRequest::Profile)
+        }
         other => Err(P2pError::Protocol(format!(
             "unexpected request kind {other}"
         ))),
@@ -388,6 +452,107 @@ pub(crate) fn decode_manifest_response(frame: &[u8]) -> Result<ManifestPageRespo
         )),
         other => Err(P2pError::Protocol(format!(
             "unexpected manifest response kind {other}"
+        ))),
+    }
+}
+
+pub(crate) fn encode_transfer_offer_status(
+    root_hash: &[u8; 32],
+    status: OfferStatusCode,
+) -> Result<Vec<u8>> {
+    let mut payload = Vec::with_capacity(OFFER_STATUS_LEN);
+    payload.extend_from_slice(root_hash);
+    payload.push(status as u8);
+    encode_frame(KIND_TRANSFER_OFFER_STATUS, &payload)
+}
+
+pub(crate) fn encode_transfer_offer_status_ack() -> Vec<u8> {
+    encode_frame(KIND_TRANSFER_OFFER_STATUS_ACK, &[]).unwrap_or_default()
+}
+
+pub(crate) fn decode_transfer_offer_status_ack(frame: &[u8]) -> Result<OfferStatusAckResponse> {
+    let (kind, payload) = decode_frame(frame)?;
+    match kind {
+        KIND_TRANSFER_OFFER_STATUS_ACK => Ok(OfferStatusAckResponse::Accepted),
+        KIND_ERROR => Ok(OfferStatusAckResponse::Error(
+            String::from_utf8_lossy(payload).into_owned(),
+        )),
+        other => Err(P2pError::Protocol(format!(
+            "unexpected offer status ack kind {other}"
+        ))),
+    }
+}
+
+pub(crate) fn encode_profile_request() -> Result<Vec<u8>> {
+    encode_frame(KIND_PROFILE_REQUEST, &[])
+}
+
+fn push_len_string(out: &mut Vec<u8>, value: &str) -> Result<()> {
+    let clipped = value
+        .char_indices()
+        .take_while(|(idx, ch)| idx + ch.len_utf8() <= MAX_PROFILE_FIELD_LEN)
+        .last()
+        .map(|(idx, ch)| &value[..idx + ch.len_utf8()])
+        .unwrap_or("");
+    let bytes = clipped.as_bytes();
+    let len = u8::try_from(bytes.len())
+        .map_err(|_| P2pError::Protocol("profile field too long".into()))?;
+    out.push(len);
+    out.extend_from_slice(bytes);
+    Ok(())
+}
+
+fn read_len_string(payload: &[u8], offset: &mut usize) -> Result<String> {
+    let len = *payload
+        .get(*offset)
+        .ok_or_else(|| P2pError::Protocol("profile payload truncated".into()))?
+        as usize;
+    *offset += 1;
+    let end = offset
+        .checked_add(len)
+        .ok_or_else(|| P2pError::Protocol("profile field overflow".into()))?;
+    let slice = payload
+        .get(*offset..end)
+        .ok_or_else(|| P2pError::Protocol("profile field truncated".into()))?;
+    *offset = end;
+    let text = std::str::from_utf8(slice)
+        .map_err(|_| P2pError::Protocol("profile field is not UTF-8".into()))?;
+    Ok(text.to_string())
+}
+
+pub(crate) fn encode_profile_response(profile: &PeerProfilePayload) -> Result<Vec<u8>> {
+    let mut payload = Vec::with_capacity(64);
+    push_len_string(&mut payload, &profile.display_name)?;
+    push_len_string(&mut payload, &profile.avatar_id)?;
+    push_len_string(&mut payload, &profile.avatar_color_id)?;
+    push_len_string(&mut payload, &profile.platform)?;
+    encode_frame(KIND_PROFILE_RESPONSE, &payload)
+}
+
+pub(crate) fn decode_profile_response(frame: &[u8]) -> Result<ProfileResponse> {
+    let (kind, payload) = decode_frame(frame)?;
+    match kind {
+        KIND_PROFILE_RESPONSE => {
+            let mut offset = 0usize;
+            let display_name = read_len_string(payload, &mut offset)?;
+            let avatar_id = read_len_string(payload, &mut offset)?;
+            let avatar_color_id = read_len_string(payload, &mut offset)?;
+            let platform = read_len_string(payload, &mut offset)?;
+            if offset != payload.len() {
+                return Err(P2pError::Protocol("profile payload has trailing bytes".into()));
+            }
+            Ok(ProfileResponse::Profile(PeerProfilePayload {
+                display_name,
+                avatar_id,
+                avatar_color_id,
+                platform,
+            }))
+        }
+        KIND_ERROR => Ok(ProfileResponse::Error(
+            String::from_utf8_lossy(payload).into_owned(),
+        )),
+        other => Err(P2pError::Protocol(format!(
+            "unexpected profile response kind {other}"
         ))),
     }
 }
@@ -611,5 +776,40 @@ mod tests {
             decode_ping_request(&truncated),
             Err(P2pError::Protocol(_))
         ));
+    }
+
+    #[test]
+    fn offer_status_and_profile_round_trip() {
+        let hash = [7u8; 32];
+        let req = encode_transfer_offer_status(&hash, OfferStatusCode::Completed).expect("encode");
+        match decode_incoming_request(&req).expect("decode") {
+            IncomingRequest::OfferStatus { root_hash, status } => {
+                assert_eq!(root_hash, hash);
+                assert_eq!(status, OfferStatusCode::Completed);
+            }
+            _ => panic!("expected offer status request"),
+        }
+        let ack = encode_transfer_offer_status_ack();
+        assert!(matches!(
+            decode_transfer_offer_status_ack(&ack).expect("decode ack"),
+            OfferStatusAckResponse::Accepted
+        ));
+
+        let profile_req = encode_profile_request().expect("encode profile req");
+        assert!(matches!(
+            decode_incoming_request(&profile_req).expect("decode profile req"),
+            IncomingRequest::Profile
+        ));
+        let sample = PeerProfilePayload {
+            display_name: "Pixel".into(),
+            avatar_id: "cat".into(),
+            avatar_color_id: "mint".into(),
+            platform: "android".into(),
+        };
+        let profile_resp = encode_profile_response(&sample).expect("encode profile resp");
+        match decode_profile_response(&profile_resp).expect("decode profile resp") {
+            ProfileResponse::Profile(got) => assert_eq!(got, sample),
+            ProfileResponse::Error(err) => panic!("unexpected profile error: {err}"),
+        }
     }
 }

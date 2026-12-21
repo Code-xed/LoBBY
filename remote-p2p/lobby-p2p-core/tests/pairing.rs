@@ -157,7 +157,10 @@ async fn identity_revocation_and_trust_snapshot_survive_restart() {
         }
         Err(error) => Err(error),
     };
-    assert!(blocked.is_err(), "a restored revocation must reject the revoked peer");
+    assert!(
+        blocked.is_err(),
+        "a restored revocation must reject the revoked peer"
+    );
 
     restored.trust_peer(joiner_id);
     assert!(restored.is_trusted(joiner_id));

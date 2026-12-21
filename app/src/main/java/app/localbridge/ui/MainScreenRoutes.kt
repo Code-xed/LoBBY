@@ -31,8 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.verticalScroll
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -118,23 +116,12 @@ internal fun MainScreenRoutes(
     }
     val remoteP2pScope = rememberCoroutineScope()
     var remoteP2pQrPayload by remember { mutableStateOf<List<String>?>(null) }
-    var pendingRemoteP2pSendPeerId by remember { mutableStateOf<String?>(null) }
-    val remoteP2pFilePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            remoteP2pScope.launch { remoteP2pHomeController.sharePickedUri(uri) }
-        }
+    val remoteP2pRecipients = if (remoteP2pHomeController.available) {
+        remoteP2pHomeController.state.trustedPeers.map { it.toDiscoveredDevice() }
+    } else {
+        emptyList()
     }
-    val remoteP2pSendToPeerPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        val peerId = pendingRemoteP2pSendPeerId
-        pendingRemoteP2pSendPeerId = null
-        if (uri != null && peerId != null) {
-            remoteP2pScope.launch { remoteP2pHomeController.sendPickedUriToPeer(uri, peerId) }
-        }
-    }
+    val allRecipients = discoveryStorage.nearbyDevices + remoteP2pRecipients
     remoteP2pHomeController.state.incomingOffers.firstOrNull()?.let { offer ->
         val shortSender = if (offer.senderPeerId.length <= 12) {
             offer.senderPeerId
@@ -327,9 +314,10 @@ internal fun MainScreenRoutes(
                         url = discoveryStorage.url,
                         pairingRequests = transfer.pairingRequests,
                         incomingTransfers = transfer.incomingTransfers,
-                        nearbyDevices = discoveryStorage.nearbyDevices,
+                        nearbyDevices = allRecipients,
                         isTrustedDevice = { device ->
-                            device.deviceId?.let { LobbyIdentity.findTrustedPeer(context, it) != null } == true
+                            device.host.startsWith("remotep2p://") ||
+                                device.deviceId?.let { LobbyIdentity.findTrustedPeer(context, it) != null } == true
                         },
                         progressBarStyle = appearance.progressBarStyle,
                         historyEntries = transfer.historyEntries,
@@ -403,11 +391,6 @@ internal fun MainScreenRoutes(
                         onSelectHistoryEntry = { entry -> transfer.selectedHistoryTransferId = entry.id },
                         onDeleteHistoryEntry = { entry -> transfer.deleteHistoryEntry(entry) },
                         remoteP2pController = remoteP2pHomeController,
-                        onPickRemoteP2pFile = { remoteP2pFilePicker.launch(arrayOf("*/*")) },
-                        onPickRemoteP2pFileToPeer = { peerId ->
-                            pendingRemoteP2pSendPeerId = peerId
-                            remoteP2pSendToPeerPicker.launch(arrayOf("*/*"))
-                        },
                         onCopyRemoteP2pText = { label, value ->
                             AndroidPlatformHelpers.copyToClipboard(context, label, value)
                             discoveryStorage.status = "$label copied"
@@ -487,7 +470,40 @@ internal fun MainScreenRoutes(
                             transfer.syncQueueStatus()
                         },
                         onPairDevice = beginDevicePairing,
-                        onStartTransfer = { target -> transfer.startTransfer(target, runOnUi) },
+                        onStartTransfer = { target ->
+                            if (target.host.startsWith("remotep2p://")) {
+                                val peerId = target.host.removePrefix("remotep2p://")
+                                val queued = transfer.selectedFiles.toList()
+                                if (queued.isEmpty()) {
+                                    transfer.transferStatus = "Select files to send first"
+                                } else {
+                                    remoteP2pScope.launch {
+                                        remoteP2pHomeController.ensureRunning()
+                                        var sentCount = 0
+                                        var failedMsg: String? = null
+                                        for (item in queued) {
+                                            transfer.transferStatus =
+                                                "Offering ${item.name} (${sentCount + 1}/${queued.size}) via Direct P2P…"
+                                            remoteP2pHomeController.sendPickedUriToPeer(item.uri, peerId)
+                                            val err = remoteP2pHomeController.state.lastError
+                                            if (err != null) {
+                                                failedMsg = err
+                                                break
+                                            }
+                                            sentCount++
+                                        }
+                                        transfer.transferStatus = if (failedMsg != null) {
+                                            "Direct P2P offer failed: $failedMsg"
+                                        } else {
+                                            transfer.clearSelectedFiles()
+                                            "Sent $sentCount file offer${if (sentCount == 1) "" else "s"} to ${target.name}"
+                                        }
+                                    }
+                                }
+                            } else {
+                                transfer.startTransfer(target, runOnUi)
+                            }
+                        },
                         onCancelTransfer = {
                             transfer.transferOperation?.cancel()
                             transfer.transferStatus = "Cancelling transfer…"
@@ -567,9 +583,10 @@ internal fun MainScreenRoutes(
                             }
                             TransferPerformance.save(context, transfer.performanceProfile, updated)
                         },
-                        nearbyDevices = discoveryStorage.nearbyDevices,
+                        nearbyDevices = allRecipients,
                         isTrustedDevice = { device ->
-                            device.deviceId?.let { LobbyIdentity.findTrustedPeer(context, it) != null } == true
+                            device.host.startsWith("remotep2p://") ||
+                                device.deviceId?.let { LobbyIdentity.findTrustedPeer(context, it) != null } == true
                         },
                         benchmarkLoopback = transfer.benchmarkLoopback,
                         benchmarkDevice = transfer.benchmarkDevice,

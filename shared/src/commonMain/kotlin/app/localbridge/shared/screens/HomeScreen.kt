@@ -25,7 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -135,8 +137,6 @@ fun HomeScreen(
     onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit = { _, _ -> },
     onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit = {},
     remoteP2pController: RemoteP2pHomeController = UnavailableRemoteP2pHomeController,
-    onPickRemoteP2pFile: () -> Unit = {},
-    onPickRemoteP2pFileToPeer: (peerId: String) -> Unit = {},
     onCopyRemoteP2pText: (label: String, value: String) -> Unit = { _, _ -> },
     onPasteRemoteP2pClipboard: () -> String? = { null },
     onShareRemoteP2pText: (title: String, value: String) -> Unit = { _, _ -> },
@@ -144,6 +144,7 @@ fun HomeScreen(
     onRemoteP2pPeerPaired: (String) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
+    val sheetScope = rememberCoroutineScope()
     var showDeviceListSheet by remember { mutableStateOf(false) }
     var activePeerSheetDevice by remember { mutableStateOf<DiscoveredDevice?>(null) }
     val remoteP2pActive = remoteP2pController.available &&
@@ -320,8 +321,7 @@ fun HomeScreen(
         if (remoteP2pActive) {
             RemoteP2pHomePanel(
                 controller = remoteP2pController,
-                onPickFileToSendToPeer = onPickRemoteP2pFileToPeer,
-                onPickFileToShare = onPickRemoteP2pFile,
+                onOpenPeerOptions = { peer -> activePeerSheetDevice = peer },
                 onCopyText = onCopyRemoteP2pText,
                 onPasteClipboard = onPasteRemoteP2pClipboard,
                 onShareText = onShareRemoteP2pText,
@@ -595,7 +595,11 @@ fun HomeScreen(
                                 Column(Modifier.weight(1f)) {
                                     Text(device.name.removePrefix("LoBBY-"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                     Text(
-                                        "${device.platform.label} · ${device.host}:${device.port}",
+                                        when {
+                                            device.host.startsWith("remotep2p://") -> "Direct P2P · paired"
+                                            device.host.startsWith("p2p://") -> "Wi-Fi Direct · ${device.platform.label}"
+                                            else -> "${device.platform.label} · ${device.host}:${device.port}"
+                                        },
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontFamily = JetBrainsMonoFamily(),
                                         fontSize = 11.sp
@@ -622,7 +626,8 @@ fun HomeScreen(
     }
 
     activePeerSheetDevice?.let { peer ->
-        val trusted = isTrustedDevice(peer)
+        val isRemoteP2pPeer = peer.host.startsWith("remotep2p://")
+        val trusted = isRemoteP2pPeer || isTrustedDevice(peer)
         val isWifiDirectPending = peer.host.startsWith("p2p://")
         LobbySheet(onDismissRequest = { activePeerSheetDevice = null }) {
             val closeSheet = LocalSheetClose.current
@@ -648,8 +653,11 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        if (isWifiDirectPending) "Wi-Fi Direct peer · ${peer.platform.label}"
-                        else "${peer.platform.label} · ${peer.host}:${peer.port}",
+                        when {
+                            isRemoteP2pPeer -> "Direct P2P peer · Relay-free QUIC"
+                            isWifiDirectPending -> "Wi-Fi Direct peer · ${peer.platform.label}"
+                            else -> "${peer.platform.label} · ${peer.host}:${peer.port}"
+                        },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontFamily = JetBrainsMonoFamily(),
                         fontSize = 12.sp
@@ -669,7 +677,44 @@ fun HomeScreen(
                 }
             }
 
-            if (isWifiDirectPending) {
+            if (isRemoteP2pPeer) {
+                val rawPeerId = peer.host.removePrefix("remotep2p://")
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LobbyPrimaryButton(
+                        text = "Send files",
+                        icon = PhosphorIcons.Bold.PaperPlaneTilt,
+                        onClick = {
+                            closeSheet()
+                            onSelectDevice(peer)
+                        }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LobbyOutlinedButton(
+                            onClick = {
+                                feedback.selection()
+                                closeSheet()
+                                sheetScope.launch { remoteP2pController.pingPeer(rawPeerId) }
+                            },
+                            enabled = remoteP2pController.state.running,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Ping", fontWeight = FontWeight.SemiBold)
+                        }
+                        LobbyOutlinedButton(
+                            onClick = {
+                                feedback.selection()
+                                closeSheet()
+                                sheetScope.launch { remoteP2pController.revokePeer(rawPeerId) }
+                            },
+                            destructive = true,
+                            enabled = remoteP2pController.state.running,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Remove", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            } else if (isWifiDirectPending) {
                 LobbyPrimaryButton(
                     text = "Connect Wi-Fi Direct",
                     icon = PhosphorIcons.Bold.WifiHigh,

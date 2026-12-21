@@ -9,11 +9,11 @@ use lobby_p2p_core::{
     DhtDiscoveryConfig as CoreDhtDiscoveryConfig, DirectAddress as CoreDirectAddress,
     DownloadReport as CoreDownloadReport, FileManifest as CoreFileManifest,
     IncomingTransferOffer as CoreIncomingTransferOffer, InvitationInfo as CoreInvitationInfo,
-    NodeConfig, P2pError, P2pNode as CoreNode,
-    PeerConnection as CorePeerConnection, PeerId, PingReply as CorePingReply,
-    RevokedPeer as CoreRevokedPeer, SwarmDownloadReport as CoreSwarmDownloadReport,
-    TransferHandle as CoreTransferHandle, TransferProgress as CoreTransferProgress,
-    TrustSnapshot as CoreTrustSnapshot, TrustedDevice as CoreTrustedDevice,
+    NodeConfig, P2pError, P2pNode as CoreNode, PeerConnection as CorePeerConnection, PeerId,
+    PingReply as CorePingReply, RevokedPeer as CoreRevokedPeer,
+    SwarmDownloadReport as CoreSwarmDownloadReport, TransferHandle as CoreTransferHandle,
+    TransferProgress as CoreTransferProgress, TrustSnapshot as CoreTrustSnapshot,
+    TrustedDevice as CoreTrustedDevice,
 };
 
 uniffi::setup_scaffolding!();

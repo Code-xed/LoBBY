@@ -836,8 +836,8 @@ impl PeerConnection {
         let resumed_chunks = completed.iter().filter(|done| **done).count();
         let mut downloaded_chunks = 0usize;
 
-        for (index, done) in completed.iter_mut().enumerate() {
-            if *done {
+        for index in 0..completed.len() {
+            if completed[index] {
                 continue;
             }
             let chunk_index = u32::try_from(index)
@@ -845,7 +845,7 @@ impl PeerConnection {
             let data = self.fetch_chunk(manifest.root_hash, chunk_index).await?;
             let offset = transfer::verify_chunk_data(manifest, chunk_index, &data)?;
             transfer::write_verified_chunk(&mut part_file, offset, &data)?;
-            *done = true;
+            completed[index] = true;
             downloaded_chunks += 1;
             transfer::save_partial_bitmap(&state_path, &manifest.root_hash, &completed)?;
         }

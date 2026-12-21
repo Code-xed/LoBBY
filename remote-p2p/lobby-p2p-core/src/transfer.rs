@@ -112,7 +112,9 @@ impl FileManifest {
     pub fn verify(&self) -> Result<()> {
         validate_chunk_size(self.chunk_size)?;
         if sanitize_file_name(&self.file_name)? != self.file_name {
-            return Err(P2pError::Integrity("manifest file name is not sanitized".into()));
+            return Err(P2pError::Integrity(
+                "manifest file name is not sanitized".into(),
+            ));
         }
         let expected_chunks = compute_chunk_count(self.file_size, self.chunk_size)?;
         if self.chunk_hashes.len() != expected_chunks {
@@ -203,7 +205,9 @@ impl FileManifest {
             .strip_prefix(MANIFEST_PREFIX)
             .ok_or_else(|| P2pError::Integrity("unrecognized file manifest prefix".into()))?;
         if encoded.len() > MAX_MANIFEST_TOKEN_LEN {
-            return Err(P2pError::Integrity("file manifest token is too large".into()));
+            return Err(P2pError::Integrity(
+                "file manifest token is too large".into(),
+            ));
         }
         let bytes = decode_hex(encoded)?;
         Self::decode(&bytes)
@@ -560,7 +564,14 @@ fn encode_manifest_body(
     Ok(out)
 }
 
-type DecodedManifestBody = (PeerId, String, u64, u32, [u8; HASH_LEN], Vec<[u8; HASH_LEN]>);
+type DecodedManifestBody = (
+    PeerId,
+    String,
+    u64,
+    u32,
+    [u8; HASH_LEN],
+    Vec<[u8; HASH_LEN]>,
+);
 
 fn decode_manifest_body(body: &[u8]) -> Result<DecodedManifestBody> {
     let mut cursor = 0usize;
@@ -622,7 +633,14 @@ fn decode_manifest_body(body: &[u8]) -> Result<DecodedManifestBody> {
     if cursor != body.len() {
         return Err(P2pError::Integrity("manifest has trailing bytes".into()));
     }
-    Ok((owner, file_name, file_size, chunk_size, root_hash, chunk_hashes))
+    Ok((
+        owner,
+        file_name,
+        file_size,
+        chunk_size,
+        root_hash,
+        chunk_hashes,
+    ))
 }
 
 fn decode_hex(value: &str) -> Result<Vec<u8>> {

@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -18,7 +19,10 @@ use crate::discovery::{self, DhtDiscovery, DhtDiscoveryConfig};
 use crate::error::{P2pError, Result};
 use crate::pairing::{self, Invitation};
 use crate::peer::PeerId;
-use crate::protocol::{self, PairingResponse, ALPN, MAX_FRAME_LEN, PAIR_ALPN};
+use crate::protocol::{
+    self, ChunkResponse, IncomingRequest, PairingResponse, ALPN, MAX_FRAME_LEN, PAIR_ALPN,
+};
+use crate::transfer::{self, DownloadReport, FileManifest, ShareRegistry, DEFAULT_CHUNK_SIZE};
 use crate::trust::{unix_now_secs, RevokedPeer, TrustSnapshot, TrustStore, TrustedDevice};
 
 /// Configuration for a [`P2pNode`].
@@ -176,6 +180,7 @@ pub struct P2pNode {
     trust: TrustStore,
     discovery: Option<DhtDiscovery>,
     connectivity: ConnectivityConfig,
+    shares: ShareRegistry,
     accept_task: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -245,13 +250,20 @@ impl P2pNode {
             trust,
             discovery,
             connectivity,
+            shares: ShareRegistry::new(),
             accept_task: Mutex::new(None),
         });
 
         let accept_endpoint = node.endpoint.clone();
         let accept_trust = node.trust.clone();
         let accept_identity = node.identity.clone();
-        let accept_task = tokio::spawn(accept_loop(accept_endpoint, accept_trust, accept_identity));
+        let accept_shares = node.shares.clone();
+        let accept_task = tokio::spawn(accept_loop(
+            accept_endpoint,
+            accept_trust,
+            accept_identity,
+            accept_shares,
+        ));
         match node.accept_task.lock() {
             Ok(mut slot) => *slot = Some(accept_task),
             Err(_) => {
@@ -334,6 +346,24 @@ impl P2pNode {
             .await;
         connection.close(0u32.into(), b"pairing complete");
         result
+    }
+
+    /// Adds a local file to this node's explicit share allowlist and returns
+    /// its signed BLAKE3 manifest.
+    pub fn share_file(&self, path: &Path) -> Result<FileManifest> {
+        let manifest = FileManifest::sign_file(&self.identity, path, DEFAULT_CHUNK_SIZE)?;
+        self.shares.add(path.to_path_buf(), manifest.clone())?;
+        Ok(manifest)
+    }
+
+    /// Removes a file from the explicit share allowlist.
+    pub fn unshare_file(&self, root_hash: [u8; 32]) -> bool {
+        self.shares.remove(&root_hash)
+    }
+
+    /// Lists all manifests currently shared by this node.
+    pub fn shared_files(&self) -> Vec<FileManifest> {
+        self.shares.list()
     }
 
     /// Adds a peer to the allowlist and clears any revocation record.
@@ -738,19 +768,122 @@ impl PeerConnection {
         }
     }
 
+    /// Fetches a single raw chunk of an explicitly shared file over this
+    /// authenticated direct connection.
+    pub async fn fetch_chunk(&self, root_hash: [u8; 32], chunk_index: u32) -> Result<Vec<u8>> {
+        let remote = self.remote_peer_id();
+        if !self.trust.is_trusted(remote) {
+            return Err(P2pError::UntrustedPeer(remote));
+        }
+
+        let request = protocol::encode_chunk_request(&root_hash, chunk_index)?;
+        let (mut send, mut recv) = self
+            .connection
+            .open_bi()
+            .await
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+        send.write_all(&request)
+            .await
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+        send.finish()
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+
+        let response_frame = recv
+            .read_to_end(MAX_FRAME_LEN)
+            .await
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+        match protocol::decode_chunk_response(&response_frame)? {
+            ChunkResponse::Chunk {
+                root_hash: got_hash,
+                chunk_index: got_index,
+                data,
+            } => {
+                if got_hash != root_hash || got_index != chunk_index {
+                    return Err(P2pError::Integrity(
+                        "peer returned a mismatched chunk header".into(),
+                    ));
+                }
+                Ok(data)
+            }
+            ChunkResponse::Error(message) => Err(P2pError::Transfer(message)),
+        }
+    }
+
+    /// Downloads and verifies a signed single-source file manifest, resuming
+    /// from any verified chunks recorded in the sibling `.lobby-state` file.
+    pub async fn download_file(
+        &self,
+        manifest: &FileManifest,
+        output_path: &Path,
+    ) -> Result<DownloadReport> {
+        manifest.verify()?;
+        let remote = self.remote_peer_id();
+        if !self.trust.is_trusted(remote) {
+            return Err(P2pError::UntrustedPeer(remote));
+        }
+        if remote != manifest.owner {
+            return Err(P2pError::IdentityMismatch {
+                expected: manifest.owner,
+                actual: remote,
+            });
+        }
+
+        let part_path = transfer::partial_file_path(output_path);
+        let state_path = transfer::partial_state_path(output_path);
+        let mut completed = transfer::load_partial_bitmap(&state_path, &part_path, manifest);
+        let mut part_file = transfer::prepare_partial_file(&part_path, manifest.file_size)?;
+        let total_chunks = manifest.chunk_count();
+        let resumed_chunks = completed.iter().filter(|done| **done).count();
+        let mut downloaded_chunks = 0usize;
+
+        for (index, done) in completed.iter_mut().enumerate() {
+            if *done {
+                continue;
+            }
+            let chunk_index = u32::try_from(index)
+                .map_err(|_| P2pError::Transfer("chunk index overflow".into()))?;
+            let data = self.fetch_chunk(manifest.root_hash, chunk_index).await?;
+            let offset = transfer::verify_chunk_data(manifest, chunk_index, &data)?;
+            transfer::write_verified_chunk(&mut part_file, offset, &data)?;
+            *done = true;
+            downloaded_chunks += 1;
+            transfer::save_partial_bitmap(&state_path, &manifest.root_hash, &completed)?;
+        }
+        part_file
+            .sync_data()
+            .map_err(|err| P2pError::Transfer(format!("failed to flush partial file: {err}")))?;
+        drop(part_file);
+
+        transfer::verify_and_finalize_file(&part_path, &state_path, output_path, manifest)?;
+        Ok(DownloadReport {
+            output_path: output_path.to_path_buf(),
+            root_hash: manifest.root_hash,
+            file_size: manifest.file_size,
+            total_chunks,
+            resumed_chunks,
+            downloaded_chunks,
+        })
+    }
+
     /// Closes the QUIC connection.
     pub fn close(&self) {
         self.connection.close(0u32.into(), b"closed by local peer");
     }
 }
 
-async fn accept_loop(endpoint: Endpoint, trust: TrustStore, identity: SecretKey) {
+async fn accept_loop(
+    endpoint: Endpoint,
+    trust: TrustStore,
+    identity: SecretKey,
+    shares: ShareRegistry,
+) {
     while let Some(incoming) = endpoint.accept().await {
         let Ok(accepting) = incoming.accept() else {
             continue;
         };
         let handler_trust = trust.clone();
         let handler_identity = identity.clone();
+        let handler_shares = shares.clone();
         tokio::spawn(async move {
             let Ok(connection) = accepting.await else {
                 return;
@@ -764,7 +897,7 @@ async fn accept_loop(endpoint: Endpoint, trust: TrustStore, identity: SecretKey)
                 connection.close(1u32.into(), b"peer is not trusted");
                 return;
             }
-            handle_incoming_connection(connection, handler_trust).await;
+            handle_incoming_connection(connection, handler_trust, handler_shares).await;
         });
     }
 }
@@ -829,7 +962,11 @@ fn complete_server_pairing(
     Ok(acceptance)
 }
 
-async fn handle_incoming_connection(connection: Connection, trust: TrustStore) {
+async fn handle_incoming_connection(
+    connection: Connection,
+    trust: TrustStore,
+    shares: ShareRegistry,
+) {
     let remote = PeerId::from_endpoint_id(connection.remote_id());
     loop {
         let (mut send, mut recv) = match connection.accept_bi().await {
@@ -854,9 +991,19 @@ async fn handle_incoming_connection(connection: Connection, trust: TrustStore) {
             }
         };
 
-        let response = match protocol::decode_ping_request(&request_frame) {
-            Ok(payload) => match protocol::encode_pong_response(payload) {
+        let response = match protocol::decode_incoming_request(&request_frame) {
+            Ok(IncomingRequest::Ping(payload)) => match protocol::encode_pong_response(payload) {
                 Ok(frame) => frame,
+                Err(err) => protocol::encode_error_response(&err.to_string()),
+            },
+            Ok(IncomingRequest::Chunk {
+                root_hash,
+                chunk_index,
+            }) => match shares.read_chunk(&root_hash, chunk_index) {
+                Ok(data) => match protocol::encode_chunk_response(&root_hash, chunk_index, &data) {
+                    Ok(frame) => frame,
+                    Err(err) => protocol::encode_error_response(&err.to_string()),
+                },
                 Err(err) => protocol::encode_error_response(&err.to_string()),
             },
             Err(err) => protocol::encode_error_response(&err.to_string()),

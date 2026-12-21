@@ -263,7 +263,7 @@ fn invalid_invitation(message: &str) -> P2pError {
     P2pError::InvalidInvitation(message.into())
 }
 
-fn encode_hex(bytes: &[u8]) -> String {
+pub(crate) fn encode_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {

@@ -9,6 +9,7 @@ license = "Apache-2.0"
 rust-version = "1.91"
 
 [workspace.dependencies]
+blake3 = "1.8"
 # Pinned to the API version documented and reviewed for this first slice.
 iroh = { version = "=1.0.0", default-features = false, features = ["tls-ring", "portmapper"] }
 iroh-dns = "1.0"

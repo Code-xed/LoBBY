@@ -1,7 +1,7 @@
 # Remote P2P (experimental)
 
 LoBBY Remote P2P is an experimental, relay-free direct transport branch targeting
-the architecture in `P2P-DRAFT.md`. The draft defines 8 phases; Phases 1–4 are
+the architecture in `P2P-DRAFT.md`. The draft defines 8 phases; Phases 1–5 are
 implemented. It lives in `remote-p2p/` as a separate Rust workspace and is not
 wired into the Android, desktop, or shared KMP builds yet.
 
@@ -98,6 +98,27 @@ wired into the Android, desktop, or shared KMP builds yet.
   across separate ISPs/cellular networks remains required to measure success
   rates.
 
+### Phase 5 — single-source resumable BLAKE3 file transfer
+
+- **Signed content-addressed manifests:** `FileManifest` uses `blake3` (avoiding
+  unstable `iroh-blobs` release churn) to hash every 32 KiB chunk plus the full
+  file root hash, signed with the owner's Ed25519 key (`lobby-file-v1:<hex>`).
+  File names are sanitized to safe basenames (no separators or `..`).
+- **Explicit share allowlist:** `ShareRegistry` serves only files registered
+  via `P2pNode::share_file()`. Remote peers never receive arbitrary filesystem
+  access. Sender re-hashes every chunk before serving and rejects modified
+  files fail closed.
+- **Chunked framed protocol:** adds `KIND_CHUNK_REQUEST` and
+  `KIND_CHUNK_RESPONSE` on the existing authenticated `lobby-p2p/1` stream
+  format within the existing `64 KiB` frame ceiling. Trust is rechecked on
+  every chunk request.
+- **Resumable verified downloads:** writes verified chunks into a sibling
+  `.lobby-part` file with an atomic `.lobby-state` bitmap, skips verified
+  chunks on resume, re-hashes the whole file against `root_hash`, and
+  atomically renames into place only after verification succeeds.
+- **UniFFI exposure:** `share_file()`, `unshare_file()`, and
+  `PeerConnection::download_file()` are available in `lobby-p2p-ffi`.
+
 ## Verification
 
 `.github/workflows/remote-p2p.yml` runs formatting, Clippy, and workspace tests
@@ -120,7 +141,6 @@ on GitHub Actions. Core integration tests bind loopback endpoints and verify:
 
 ## Deferred
 
-- Single-source resumable BLAKE3 transfers (Phase 5)
 - Private swarm discovery, encrypted swarm metadata, and multi-source swarms (Phase 6)
 - Android/Windows/iOS native library packaging and KMP APIs (Phase 7)
 - Public plugin API (Phase 8)

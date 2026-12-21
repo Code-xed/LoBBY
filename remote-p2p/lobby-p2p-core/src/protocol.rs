@@ -20,9 +20,30 @@ const KIND_PONG: u8 = 2;
 const KIND_ERROR: u8 = 3;
 const KIND_PAIR_REQUEST: u8 = 4;
 const KIND_PAIR_RESPONSE: u8 = 5;
+const KIND_CHUNK_REQUEST: u8 = 6;
+const KIND_CHUNK_RESPONSE: u8 = 7;
+
+const CHUNK_HEADER_LEN: usize = 32 + 4;
+
+pub(crate) enum IncomingRequest<'a> {
+    Ping(&'a [u8]),
+    Chunk {
+        root_hash: [u8; 32],
+        chunk_index: u32,
+    },
+}
 
 pub(crate) enum Response {
     Pong(Vec<u8>),
+    Error(String),
+}
+
+pub(crate) enum ChunkResponse {
+    Chunk {
+        root_hash: [u8; 32],
+        chunk_index: u32,
+        data: Vec<u8>,
+    },
     Error(String),
 }
 
@@ -95,6 +116,84 @@ pub(crate) fn decode_pair_response(frame: &[u8]) -> Result<PairingResponse> {
         )),
         other => Err(P2pError::Protocol(format!(
             "unexpected pairing response kind {other}"
+        ))),
+    }
+}
+
+pub(crate) fn decode_incoming_request(frame: &[u8]) -> Result<IncomingRequest<'_>> {
+    let (kind, payload) = decode_frame(frame)?;
+    match kind {
+        KIND_PING => Ok(IncomingRequest::Ping(payload)),
+        KIND_CHUNK_REQUEST => {
+            if payload.len() != CHUNK_HEADER_LEN {
+                return Err(P2pError::Protocol(format!(
+                    "chunk request must be {CHUNK_HEADER_LEN} bytes, got {}",
+                    payload.len()
+                )));
+            }
+            let mut root_hash = [0u8; 32];
+            root_hash.copy_from_slice(&payload[..32]);
+            let chunk_index =
+                u32::from_be_bytes([payload[32], payload[33], payload[34], payload[35]]);
+            Ok(IncomingRequest::Chunk {
+                root_hash,
+                chunk_index,
+            })
+        }
+        other => Err(P2pError::Protocol(format!(
+            "unexpected request kind {other}"
+        ))),
+    }
+}
+
+pub(crate) fn encode_chunk_request(root_hash: &[u8; 32], chunk_index: u32) -> Result<Vec<u8>> {
+    let mut payload = Vec::with_capacity(CHUNK_HEADER_LEN);
+    payload.extend_from_slice(root_hash);
+    payload.extend_from_slice(&chunk_index.to_be_bytes());
+    encode_frame(KIND_CHUNK_REQUEST, &payload)
+}
+
+pub(crate) fn encode_chunk_response(
+    root_hash: &[u8; 32],
+    chunk_index: u32,
+    data: &[u8],
+) -> Result<Vec<u8>> {
+    if data.len() > MAX_PAYLOAD_LEN - CHUNK_HEADER_LEN {
+        return Err(P2pError::Protocol(format!(
+            "chunk data of {} bytes exceeds limit of {} bytes",
+            data.len(),
+            MAX_PAYLOAD_LEN - CHUNK_HEADER_LEN
+        )));
+    }
+    let mut payload = Vec::with_capacity(CHUNK_HEADER_LEN + data.len());
+    payload.extend_from_slice(root_hash);
+    payload.extend_from_slice(&chunk_index.to_be_bytes());
+    payload.extend_from_slice(data);
+    encode_frame(KIND_CHUNK_RESPONSE, &payload)
+}
+
+pub(crate) fn decode_chunk_response(frame: &[u8]) -> Result<ChunkResponse> {
+    let (kind, payload) = decode_frame(frame)?;
+    match kind {
+        KIND_CHUNK_RESPONSE => {
+            if payload.len() < CHUNK_HEADER_LEN {
+                return Err(P2pError::Protocol("chunk response is truncated".into()));
+            }
+            let mut root_hash = [0u8; 32];
+            root_hash.copy_from_slice(&payload[..32]);
+            let chunk_index =
+                u32::from_be_bytes([payload[32], payload[33], payload[34], payload[35]]);
+            Ok(ChunkResponse::Chunk {
+                root_hash,
+                chunk_index,
+                data: payload[CHUNK_HEADER_LEN..].to_vec(),
+            })
+        }
+        KIND_ERROR => Ok(ChunkResponse::Error(
+            String::from_utf8_lossy(payload).into_owned(),
+        )),
+        other => Err(P2pError::Protocol(format!(
+            "unexpected chunk response kind {other}"
         ))),
     }
 }

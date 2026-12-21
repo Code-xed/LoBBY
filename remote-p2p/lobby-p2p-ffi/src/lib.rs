@@ -6,7 +6,8 @@ use lobby_p2p_core::{
     AddressClass as CoreAddressClass, ClassifiedAddress as CoreClassifiedAddress,
     ConnectivityAttempt as CoreConnectivityAttempt, ConnectivityConfig as CoreConnectivityConfig,
     ConnectivityReport as CoreConnectivityReport, DhtDiscoveryConfig as CoreDhtDiscoveryConfig,
-    DirectAddress as CoreDirectAddress, NodeConfig, P2pError, P2pNode as CoreNode,
+    DirectAddress as CoreDirectAddress, DownloadReport as CoreDownloadReport,
+    FileManifest as CoreFileManifest, NodeConfig, P2pError, P2pNode as CoreNode,
     PeerConnection as CorePeerConnection, PeerId, PingReply as CorePingReply,
     RevokedPeer as CoreRevokedPeer, TrustSnapshot as CoreTrustSnapshot,
     TrustedDevice as CoreTrustedDevice,
@@ -31,6 +32,8 @@ pub enum FfiError {
     Pairing(String),
     #[error("discovery error: {0}")]
     Discovery(String),
+    #[error("transfer error: {0}")]
+    Transfer(String),
 }
 
 impl From<P2pError> for FfiError {
@@ -67,6 +70,7 @@ impl From<P2pError> for FfiError {
             P2pError::Discovery(reason) | P2pError::InvalidAnnouncement(reason) => {
                 Self::Discovery(reason)
             }
+            P2pError::Integrity(reason) | P2pError::Transfer(reason) => Self::Transfer(reason),
         }
     }
 }
@@ -163,6 +167,17 @@ pub struct ConnectivityReportInfo {
     pub selected_class: AddressClass,
     pub rounds_attempted: u32,
     pub attempts: Vec<ConnectivityAttemptInfo>,
+}
+
+/// Summary returned after a verified, finalized direct file download.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DownloadReportInfo {
+    pub output_path: String,
+    pub root_hash_hex: String,
+    pub file_size: u64,
+    pub total_chunks: u64,
+    pub resumed_chunks: u64,
+    pub downloaded_chunks: u64,
 }
 
 /// Connected peer handle paired with its direct traversal report.
@@ -430,6 +445,18 @@ impl P2pNode {
         Ok(convert_ping_reply(reply))
     }
 
+    /// Shares a local file explicitly and returns its signed manifest token.
+    pub fn share_file(&self, path: String) -> Result<String, FfiError> {
+        let manifest = self.inner.share_file(std::path::Path::new(&path))?;
+        Ok(manifest.to_token()?)
+    }
+
+    /// Stops sharing a file identified by its 64-character hex BLAKE3 root hash.
+    pub fn unshare_file(&self, root_hash_hex: String) -> Result<bool, FfiError> {
+        let root_hash = parse_hash_32(&root_hash_hex)?;
+        Ok(self.inner.unshare_file(root_hash))
+    }
+
     /// Closes the endpoint and accepts no further connections.
     pub async fn close(&self) {
         self.inner.close().await;
@@ -458,6 +485,21 @@ impl PeerConnection {
     pub async fn ping(&self, payload: Vec<u8>) -> Result<PingResult, FfiError> {
         let reply = self.inner.ping(&payload).await?;
         Ok(convert_ping_reply(reply))
+    }
+
+    /// Downloads and verifies a signed manifest token, resuming from verified
+    /// chunks if a partial `.lobby-part` and `.lobby-state` already exist.
+    pub async fn download_file(
+        &self,
+        manifest_token: String,
+        output_path: String,
+    ) -> Result<DownloadReportInfo, FfiError> {
+        let manifest = CoreFileManifest::from_token(&manifest_token)?;
+        let report = self
+            .inner
+            .download_file(&manifest, std::path::Path::new(&output_path))
+            .await?;
+        Ok(convert_download_report(report))
     }
 
     /// Closes the QUIC connection.
@@ -560,6 +602,37 @@ fn convert_connectivity_attempt(attempt: CoreConnectivityAttempt) -> Connectivit
         duration_micros: u64::try_from(attempt.duration.as_micros()).unwrap_or(u64::MAX),
         error: attempt.error,
     }
+}
+
+fn convert_download_report(report: CoreDownloadReport) -> DownloadReportInfo {
+    let root_hash_hex = report
+        .root_hash
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    DownloadReportInfo {
+        output_path: report.output_path.to_string_lossy().into_owned(),
+        root_hash_hex,
+        file_size: report.file_size,
+        total_chunks: report.total_chunks as u64,
+        resumed_chunks: report.resumed_chunks as u64,
+        downloaded_chunks: report.downloaded_chunks as u64,
+    }
+}
+
+fn parse_hash_32(value: &str) -> Result<[u8; 32], FfiError> {
+    if value.len() != 64 {
+        return Err(FfiError::InvalidInput(
+            "BLAKE3 root hash must be 64 hex characters".into(),
+        ));
+    }
+    let mut out = [0u8; 32];
+    for (index, slot) in out.iter_mut().enumerate() {
+        let pair = &value[index * 2..index * 2 + 2];
+        *slot = u8::from_str_radix(pair, 16)
+            .map_err(|_| FfiError::InvalidInput("root hash must be valid hex".into()))?;
+    }
+    Ok(out)
 }
 
 fn convert_discovery_config(

@@ -83,8 +83,23 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
 - UniFFI exposes `new_with_nat_traversal()`, `candidate_addresses()`,
   `connect_with_report()`, and `connect_peer_with_report()`.
 
-Private swarm discovery, resumable BLAKE3 file transfer, and
-Android/Desktop/iOS integration remain deferred to Phases 5–8.
+### Phase 5 — single-source resumable BLAKE3 file transfer
+
+- `FileManifest` signs sanitized basenames, file size, 32 KiB chunk size,
+  BLAKE3 root hash, and per-chunk BLAKE3 hashes with the owner's Ed25519 key
+  (`lobby-file-v1:<hex>`).
+- `ShareRegistry` restricts serving strictly to explicitly shared files and
+  re-verifies chunk hashes on read.
+- Adds bounded `KIND_CHUNK_REQUEST` / `KIND_CHUNK_RESPONSE` frames inside
+  `lobby-p2p/1`, with trust rechecked on every chunk request.
+- Resumable downloads persist a `.lobby-part` file and atomic `.lobby-state`
+  bitmap, skip already-verified chunks, and verify the full-file BLAKE3 root
+  hash before renaming to the destination.
+- UniFFI exposes `share_file()`, `unshare_file()`, and
+  `PeerConnection::download_file()`.
+
+Private swarm discovery, multi-source swarms, and Android/Desktop/iOS
+integration remain deferred to Phases 6–8.
 
 ## Local commands (CI is authoritative)
 

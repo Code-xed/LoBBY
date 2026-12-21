@@ -41,6 +41,10 @@ pub enum P2pError {
     InvalidAnnouncement(String),
     #[error("no direct route available: {0}")]
     NoDirectRoute(String),
+    #[error("integrity verification failed: {0}")]
+    Integrity(String),
+    #[error("transfer error: {0}")]
+    Transfer(String),
 }
 
 /// Convenience result type for the LoBBY direct P2P engine.

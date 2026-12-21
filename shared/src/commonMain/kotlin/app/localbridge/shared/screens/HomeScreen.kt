@@ -100,6 +100,7 @@ fun HomeScreen(
     hasUnseenHistory: Boolean,
     onDecidePairing: (nonce: String, accept: Boolean) -> Unit,
     onDecideTransfer: (id: String, accept: Boolean) -> Unit,
+    onSetTransferPaused: (id: String, pause: Boolean) -> Unit = { _, _ -> },
     onOpenUrl: (String) -> Unit,
     onShowQr: () -> Unit,
     onCopyUrl: (String) -> Unit,
@@ -219,6 +220,7 @@ fun HomeScreen(
                         request = request,
                         progressBarStyle = progressBarStyle,
                         onDecideTransfer = onDecideTransfer,
+                        onTogglePause = onSetTransferPaused,
                         onPreviewFile = { file ->
                             historyEntries.firstOrNull { it.name == file.name }?.let { onOpenHistoryEntry(it, false) }
                         },

@@ -304,6 +304,14 @@ data class IncomingTransferInfo(
         get() = if (totalBytes <= 0L) 0f else (receivedBytes.toFloat() / totalBytes).coerceIn(0f, 1f)
 }
 
+/** Lightweight UI summary of a persisted, resumable outgoing transfer. */
+data class ResumableSendUi(
+    val transferId: String,
+    val receiverName: String,
+    val fileCount: Int,
+    val totalBytes: Long
+)
+
 data class TransferProgress(
     val status: String,
     val transferredBytes: Long = 0L,

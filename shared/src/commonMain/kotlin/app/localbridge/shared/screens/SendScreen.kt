@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -17,14 +18,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.ProgressBarStyle
+import app.localbridge.shared.ResumableSendUi
 import app.localbridge.shared.SendPhase
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TransferProgress
+import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
@@ -69,6 +73,10 @@ fun SendScreen(
     onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit,
     onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit,
     onDecideTransfer: (String, Boolean) -> Unit = { _, _ -> },
+    onSetTransferPaused: (String, Boolean) -> Unit = { _, _ -> },
+    resumableSends: List<ResumableSendUi> = emptyList(),
+    onResumeSend: (String) -> Unit = {},
+    onDiscardResumableSend: (String) -> Unit = {},
     onOpenHistory: () -> Unit = {},
     transferAccentColor: Color? = null,
     transferPaused: Boolean = false,
@@ -163,6 +171,7 @@ fun SendScreen(
                         request = request,
                         progressBarStyle = progressBarStyle,
                         onDecideTransfer = onDecideTransfer,
+                        onTogglePause = onSetTransferPaused,
                         onPreviewFile = { file ->
                             historyEntries.firstOrNull { it.name == file.name }?.let { onOpenHistoryEntry(it, false) }
                         },
@@ -173,6 +182,45 @@ fun SendScreen(
                             historyEntries.firstOrNull { it.name == file.name }?.let { onDeleteHistoryEntry(it) }
                         }
                     )
+                }
+            }
+        }
+    }
+
+    AnimatedVisibility(visible = !sending && resumableSends.isNotEmpty()) {
+        LobbySection(title = "Interrupted transfers", accent = MaterialTheme.colorScheme.secondary) {
+            resumableSends.forEachIndexed { index, item ->
+                LobbyGroupItem(index = index, count = resumableSends.size) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "To ${item.receiverName.removePrefix("LoBBY-")}",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${item.fileCount} file(s) · ${formatFileSize(item.totalBytes)}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                        TextButton(onClick = { onDiscardResumableSend(item.transferId) }) {
+                            Text("Discard", fontSize = 12.sp)
+                        }
+                        LobbyPrimaryButton(
+                            text = "Resume",
+                            compact = true,
+                            onClick = { onResumeSend(item.transferId) }
+                        )
+                    }
                 }
             }
         }

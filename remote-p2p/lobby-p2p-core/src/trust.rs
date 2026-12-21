@@ -173,11 +173,7 @@ impl TrustStore {
             version: TRUST_SNAPSHOT_VERSION,
             trusted_devices: state.trusted.values().cloned().collect(),
             revoked_peers: state.revoked.values().cloned().collect(),
-            consumed_invitation_nonces: state
-                .consumed_invitation_nonces
-                .iter()
-                .copied()
-                .collect(),
+            consumed_invitation_nonces: state.consumed_invitation_nonces.iter().copied().collect(),
         })
     }
 

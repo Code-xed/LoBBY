@@ -157,7 +157,9 @@ impl P2pNode {
 
     /// Creates a signed, single-use pairing invitation valid for `ttl_secs`.
     pub fn create_invitation_with_ttl(&self, ttl_secs: u64) -> Result<String, FfiError> {
-        Ok(self.inner.create_invitation_with_ttl(std::time::Duration::from_secs(ttl_secs))?)
+        Ok(self
+            .inner
+            .create_invitation_with_ttl(std::time::Duration::from_secs(ttl_secs))?)
     }
 
     /// Pairs with the device that signed `token` and returns its trusted record.

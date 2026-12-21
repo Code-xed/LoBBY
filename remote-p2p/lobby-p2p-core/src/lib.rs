@@ -16,4 +16,4 @@ pub use error::{P2pError, Result};
 pub use node::{DirectAddress, NodeConfig, P2pNode, PeerConnection, PingReply};
 pub use peer::PeerId;
 pub use protocol::{ALPN, MAX_PAYLOAD_LEN, PAIR_ALPN};
-pub use trust::{RevokedPeer, TRUST_SNAPSHOT_VERSION, TrustSnapshot, TrustedDevice};
+pub use trust::{RevokedPeer, TrustSnapshot, TrustedDevice, TRUST_SNAPSHOT_VERSION};

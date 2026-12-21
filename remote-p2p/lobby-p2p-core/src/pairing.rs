@@ -194,9 +194,7 @@ fn encode_invitation_body(
     Ok(body)
 }
 
-fn parse_invitation_body(
-    body: &[u8],
-) -> Result<(PeerId, Vec<SocketAddr>, [u8; NONCE_LEN], u64)> {
+fn parse_invitation_body(body: &[u8]) -> Result<(PeerId, Vec<SocketAddr>, [u8; NONCE_LEN], u64)> {
     let mut reader = Reader::new(body);
     if reader.take(INVITATION_MAGIC.len()) != Some(INVITATION_MAGIC.as_slice()) {
         return Err(invalid_invitation("invalid invitation magic"));

@@ -73,10 +73,6 @@ impl DirectAddress {
             socket_addrs,
         }
     }
-
-    fn to_endpoint_addr(&self) -> Result<EndpointAddr> {
-        build_endpoint_addr(self.peer_id, &self.socket_addrs)
-    }
 }
 
 fn build_endpoint_addr(peer_id: PeerId, socket_addrs: &[SocketAddr]) -> Result<EndpointAddr> {

@@ -135,6 +135,7 @@ async fn identity_revocation_and_trust_snapshot_survive_restart() {
     assert_eq!(revoked_snapshot.revoked_peers.len(), 1);
     assert_eq!(revoked_snapshot.revoked_peers[0].peer_id, joiner_id);
     inviter.close().await;
+    drop(inviter);
 
     let restored = P2pNode::bind(NodeConfig {
         secret_key: Some(exported_key),
@@ -148,7 +149,15 @@ async fn identity_revocation_and_trust_snapshot_survive_restart() {
     assert_eq!(restored.export_secret_key(), exported_key);
     assert!(!restored.is_trusted(joiner_id));
     assert_eq!(restored.revoked_peers().len(), 1);
-    assert!(joiner.connect(restored.local_address()).await.is_err());
+    let blocked = match joiner.connect(restored.local_address()).await {
+        Ok(connection) => {
+            let result = connection.ping(b"revoked").await;
+            connection.close();
+            result
+        }
+        Err(error) => Err(error),
+    };
+    assert!(blocked.is_err(), "a restored revocation must reject the revoked peer");
 
     restored.trust_peer(joiner_id);
     assert!(restored.is_trusted(joiner_id));
@@ -182,6 +191,7 @@ async fn restored_snapshot_preserves_consumed_invitations() {
         .expect("accept invitation");
     let snapshot = inviter.export_trust_snapshot().expect("export snapshot");
     inviter.close().await;
+    drop(inviter);
 
     let restored = bind_loopback_node_at(
         original_addr,

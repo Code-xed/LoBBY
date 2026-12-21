@@ -54,6 +54,8 @@
 
 Every [GitHub Release](https://github.com/Code-xed/LoBBY/releases) ships the Android APK, Windows MSI, Linux DEB, and Linux RPM together from the same commit and version. Download the latest packages from the [releases page](https://github.com/Code-xed/LoBBY/releases/latest) or the [LoBBY website](https://code-xed.github.io/LoBBY/).
 
+[![Get it on Orion Store](https://raw.githubusercontent.com/RookieEnough/Orion-Store/main/assets/orion-badge.png)](https://rookieenough.github.io/Orion-Data/app/?id=lobby)
+
 ## Preview
 
 Android app screenshots — the Windows and Linux desktop clients share the same Compose Multiplatform design system and core transfer workflow.
@@ -202,11 +204,11 @@ Yes. LoBBY is open source under the Apache-2.0 license.
 
 | Layer | Technologies Used |
 |---|---|
-| **Shared UI, state & protocol (`:shared`)** | Compose Multiplatform `1.7.3`, Kotlin `2.0.21` (Android, Desktop JVM, and iOS targets), Phosphor Icons `1.0.0`, shared transfer protocol and crypto, W3C DTCG design tokens + TailwindThemeMaker CSS/JSON |
+| **Shared UI, state & protocol (`:shared`)** | Compose Multiplatform `1.7.3`, Kotlin `2.0.21` (`commonMain` UI/state/design tokens for Android, Desktop JVM & iOS + `jvmSharedMain` shared protocol, crypto, pairing, transfer, benchmark & WebDAV core for Android and Desktop), Phosphor Icons `1.0.0`, W3C DTCG design tokens + TailwindThemeMaker CSS/JSON |
 | **Android app (`:app`)** | Package `com.codexed.lobby` (`com.codexed.lobby.debug` for side-by-side debug builds), minSdk `26`, targetSdk `35`, Java `17`, Android Keystore P-256 ECDH + AES-GCM, NSD/mDNS (`_lobby._tcp.`), NanoHTTPD `2.3.1`, ZXing `3.5.3`, `SoundPool`, `VibrationEffect` |
-| **Desktop app (`:desktopApp`)** | Compose Desktop JVM client for Windows and Linux with mDNS discovery, pairing, encrypted transfers, notifications, history, profile/avatars, throughput benchmark, tray lifecycle, drag-and-drop sending, and bundled WebDAV/browser UI with optional auth and TLS |
+| **Desktop app (`:desktopApp`)** | Compose Desktop JVM client for Windows and Linux with modularized UI (`LobbyDesktopUi`, `DevicesScreen`, `TransfersScreen`, `SettingsScreen`, `DesktopChrome`, `DesktopDialogs`), shared `Lobby*` components, mDNS discovery, pairing, encrypted transfers, notifications, history, profile/avatars, throughput benchmark, tray lifecycle, drag-and-drop sending, and bundled WebDAV/browser UI with optional auth and TLS |
 | **Browser interface (`WebDAV-UI/`)** | React `18.3.1`, TypeScript `5.6.3`, Tailwind CSS `3.4.17`, Vite `5.4.11`, Lucide icons `0.460.0` |
-| **CI / Delivery** | GitHub Actions: `android-build.yml` for signed Android builds, `desktop.yml` for Windows/Linux packaging and smoke tests, `branch-ci.yml` for Android validation, and `release.yml` for complete Android/Windows/Linux releases |
+| **CI / Delivery** | GitHub Actions: `android-build.yml` for signed Android builds, `desktop.yml` for Windows/Linux tests and release packaging, `branch-ci.yml` for Android validation, `shared-ios.yml` for iOS `:shared` compilation (`macos-15`), and `release.yml` for complete Android/Windows/Linux releases |
 
 ## Documentation
 

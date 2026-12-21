@@ -164,11 +164,14 @@ object LobbyTransferFlow {
             minOf(4_000L, 300L * (1L shl (attempt - 1).coerceAtMost(10)))
         },
         errorDetailMaxChars: Int? = 300,
-        sleep: (Long) -> Unit = { Thread.sleep(it) }
+        sleep: (Long) -> Unit = { Thread.sleep(it) },
+        onReceiverPaused: () -> Unit = {}
     ) {
         val path = LobbyApi.transferChunk(transferId, fileIndex, chunkIndex)
         val encryptedLength = LobbyCrypto.encryptedLength(length)
         var attempt = 0
+        var pausedWaitMs = 0L
+        val maxPausedWaitMs = 10L * 60L * 1_000L
         var lastError: Exception? = null
         while (attempt < maxAttempts) {
             if (isCancelled()) throw InterruptedException("Transfer cancelled")
@@ -217,6 +220,18 @@ object LobbyTransferFlow {
                         connection.errorStream?.bufferedReader()?.use { it.readText() }
                     } catch (_: Exception) {
                         null
+                    }
+                    if (code == 409 && detail?.contains("paused", ignoreCase = true) == true && pausedWaitMs < maxPausedWaitMs) {
+                        if (attemptBytes > 0L) onBytesDelta(-attemptBytes)
+                        attempt--
+                        pausedWaitMs += 1_000L
+                        onReceiverPaused()
+                        try {
+                            sleep(1_000L)
+                        } catch (_: InterruptedException) {
+                            throw InterruptedException("Transfer cancelled")
+                        }
+                        continue
                     }
                     val trimmed = detail?.takeIf { it.isNotBlank() }?.let { text ->
                         errorDetailMaxChars?.let { limit -> text.take(limit) } ?: text

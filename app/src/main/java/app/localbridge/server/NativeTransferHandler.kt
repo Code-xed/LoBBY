@@ -23,6 +23,7 @@ import app.localbridge.shared.core.LobbyPairingProtocol
 import app.localbridge.shared.core.LobbyProtocolJson
 import app.localbridge.shared.core.LobbyRequestAuth
 import app.localbridge.shared.core.LobbyRoutes
+import app.localbridge.shared.core.LobbySessionCheckpoint
 import app.localbridge.shared.core.LobbyTransferProtocol
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.formatFileSize
@@ -426,9 +427,28 @@ internal class NativeTransferHandler(
         return request.state
     }
 
+    fun setTransferPaused(id: String, paused: Boolean): String {
+        val transfer = incomingTransfers[id] ?: return "expired"
+        synchronized(transfer) {
+            if (paused) {
+                if (transfer.state !in setOf("accepted", "receiving")) return transfer.state
+                transfer.state = "paused"
+                transfer.speedBytesPerSecond = 0.0
+            } else {
+                if (transfer.state != "paused") return transfer.state
+                transfer.state = "receiving"
+                transfer.lastSpeedBytes = transfer.completedBytes.get()
+                transfer.lastSpeedAtNanos = System.nanoTime()
+            }
+            persistIncomingTransfer(transfer)
+        }
+        onTransferChanged?.invoke()
+        return transfer.state
+    }
+
     fun pendingTransfers(): List<IncomingTransferInfo> {
         val native = incomingTransfers.values
-            .filter { it.state in setOf("pending", "accepted", "receiving") }
+            .filter { LobbySessionCheckpoint.isActiveOrPausedState(it.state) }
             .map { transfer ->
                 val perFile = transfer.info.files.mapIndexed { index, fileInfo ->
                     val incomingFile = transfer.files.getOrNull(index) ?: return@mapIndexed 0L
@@ -508,7 +528,10 @@ internal class NativeTransferHandler(
         // Register the request before reading its body. Cancellation/finalization uses
         // the same monitor, so it cannot remove the session directory under an upload.
         synchronized(transfer) {
-            if (transfer.state !in setOf("accepted", "receiving") || transfer.finalizing.get()) {
+            if (transfer.state == "paused") {
+                return errorResponse(Response.Status.CONFLICT, "Transfer is paused")
+            }
+            if (!LobbySessionCheckpoint.isAcceptingChunksState(transfer.state) || transfer.finalizing.get()) {
                 return errorResponse(Response.Status.CONFLICT, "Transfer is not accepting chunks")
             }
             if (!file.inFlightChunks.add(chunkIndex)) {
@@ -762,6 +785,11 @@ internal class NativeTransferHandler(
     private fun transferStatus(path: String): Response {
         val id = path.removePrefix("${LobbyApi.ROOT}/transfers/")
         val transfer = incomingTransfers[id] ?: return errorResponse(Response.Status.NOT_FOUND, "Transfer not found")
+        val completedChunks = if (transfer.files.isNotEmpty()) {
+            transfer.files.map { it.completedChunks.toList() }
+        } else {
+            null
+        }
         return jsonResponse(
             LobbyProtocolJson.transferStatusJson(
                 status = transfer.state,
@@ -770,14 +798,15 @@ internal class NativeTransferHandler(
                 fileCount = transfer.info.files.size,
                 receiverDeviceId = ownIdentity().deviceId,
                 receiverEphemeralPublicKey = transfer.receiverEphemeralPublicKey,
-                receiverEphemeralSignature = transfer.receiverEphemeralSignature
+                receiverEphemeralSignature = transfer.receiverEphemeralSignature,
+                completedChunks = completedChunks
             )
         )
     }
 
     @Synchronized
     private fun persistIncomingTransfer(transfer: IncomingTransfer) {
-        if (transfer.state in setOf("completed", "declined", "cancelled", "failed")) {
+        if (!LobbySessionCheckpoint.isActiveOrPausedState(transfer.state)) {
             incomingSessionFolder(transfer.info.id).deleteRecursively()
             return
         }
@@ -785,12 +814,16 @@ internal class NativeTransferHandler(
         if (!folder.exists() && !folder.mkdirs()) return
         val fileArray = JSONArray()
         transfer.info.files.forEachIndexed { index, fileInfo ->
-            val completed = transfer.files.getOrNull(index)?.completedChunks.orEmpty()
+            val incomingFile = transfer.files.getOrNull(index)
+            val completed = incomingFile?.completedChunks.orEmpty()
             fileArray.put(
                 JSONObject()
                     .put("name", fileInfo.name)
                     .put("size", fileInfo.size)
                     .put("mime", fileInfo.mimeType)
+                    .apply {
+                        incomingFile?.temp?.absolutePath?.let { put("tempPath", it) }
+                    }
                     .put("completed", JSONArray().apply { completed.sorted().forEach { put(it) } })
             )
         }
@@ -805,33 +838,31 @@ internal class NativeTransferHandler(
             .put("receiverEphemeralSignature", transfer.receiverEphemeralSignature)
             .put("totalBytes", transfer.info.totalBytes)
             .put("createdAt", transfer.info.createdAt)
+            .put("updatedAt", System.currentTimeMillis())
             .put("state", transfer.state)
             .put("files", fileArray)
-        val temp = File(folder, "session.json.tmp")
-        val target = File(folder, "session.json")
-        try {
-            temp.writeText(manifest.toString(), Charsets.UTF_8)
-            if (!temp.renameTo(target)) {
-                target.delete()
-                if (!temp.renameTo(target)) temp.delete()
-            }
-        } catch (_: Exception) {
-            temp.delete()
-        }
+        LobbySessionCheckpoint.writeAtomic(
+            File(folder, LobbySessionCheckpoint.INCOMING_MANIFEST_FILE),
+            manifest.toString()
+        )
     }
 
     private fun restoreIncomingTransfers() {
         val root = File(context.filesDir, "lobby-incoming")
         if (!root.exists()) return
+        LobbySessionCheckpoint.cleanupOrphanedSessions(
+            rootDir = root,
+            manifestFileName = LobbySessionCheckpoint.INCOMING_MANIFEST_FILE
+        )
         root.listFiles()?.filter { it.isDirectory }?.forEach { folder ->
             try {
-                val manifestFile = File(folder, "session.json")
+                val manifestFile = File(folder, LobbySessionCheckpoint.INCOMING_MANIFEST_FILE)
                 if (!manifestFile.isFile) return@forEach
                 val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
                 val id = manifest.getString("id")
                 if (!LobbyRoutes.TRANSFER_ID.matches(id)) return@forEach
                 val state = manifest.optString("state", "pending")
-                if (state !in setOf("pending", "accepted", "receiving")) {
+                if (!LobbySessionCheckpoint.isActiveOrPausedState(state)) {
                     folder.deleteRecursively()
                     return@forEach
                 }
@@ -844,7 +875,13 @@ internal class NativeTransferHandler(
                     val name = app.localbridge.shared.sanitizeIncomingFileName(item.getString("name"))
                     val size = item.getLong("size")
                     val mime = item.optString("mime", "application/octet-stream")
-                    val temp = File(folder, "file-$index.part")
+                    val savedTempPath = item.optString("tempPath", "")
+                    val temp = if (savedTempPath.isNotBlank()) {
+                        File(savedTempPath).takeIf { it.isFile }
+                            ?: File(folder, "file-$index.part")
+                    } else {
+                        File(folder, "file-$index.part")
+                    }
                     val completed = ConcurrentHashMap.newKeySet<Int>()
                     val completedArray = item.optJSONArray("completed") ?: JSONArray()
                     for (chunkIndex in 0 until completedArray.length()) {

@@ -75,6 +75,7 @@ fun IncomingTransferCard(
     progressBarStyle: ProgressBarStyle,
     modifier: Modifier = Modifier,
     onDecideTransfer: ((id: String, accept: Boolean) -> Unit)? = null,
+    onTogglePause: ((id: String, pause: Boolean) -> Unit)? = null,
     onPreviewFile: ((TransferFileInfo) -> Unit)? = null,
     onShareFile: ((TransferFileInfo) -> Unit)? = null,
     onDeleteFile: ((TransferFileInfo) -> Unit)? = null
@@ -85,8 +86,9 @@ fun IncomingTransferCard(
         (request.receivedBytes.toFloat() / request.totalBytes).coerceIn(0f, 1f)
     } else 0f
 
+    val isPaused = request.status == "paused"
     val avatarState = when (request.status) {
-        "pending" -> AvatarState.Waiting
+        "pending", "paused" -> AvatarState.Waiting
         "completed" -> AvatarState.Done
         "failed", "declined" -> AvatarState.Error
         else -> AvatarState.Transferring(receivedFraction)
@@ -153,6 +155,7 @@ fun IncomingTransferCard(
                         color = when (request.status) {
                             "completed" -> MaterialTheme.colorScheme.tertiaryContainer
                             "failed", "declined" -> MaterialTheme.colorScheme.errorContainer
+                            "paused" -> MaterialTheme.colorScheme.surfaceContainerHigh
                             else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
                         }
                     ) {
@@ -163,6 +166,7 @@ fun IncomingTransferCard(
                             color = when (request.status) {
                                 "completed" -> MaterialTheme.colorScheme.onTertiaryContainer
                                 "failed", "declined" -> MaterialTheme.colorScheme.onErrorContainer
+                                "paused" -> MaterialTheme.colorScheme.onSurfaceVariant
                                 else -> MaterialTheme.colorScheme.onPrimaryContainer
                             },
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -185,14 +189,14 @@ fun IncomingTransferCard(
             if (request.status != "pending" && request.status != "completed") {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = formatSpeed(request.speedBytesPerSecond),
-                        color = senderColor,
+                        text = if (isPaused) "Paused" else formatSpeed(request.speedBytesPerSecond),
+                        color = if (isPaused) MaterialTheme.colorScheme.onSurfaceVariant else senderColor,
                         fontFamily = JetBrainsMonoFamily(),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = request.etaSeconds?.let { "${formatDuration(it)} left" } ?: "ETA…",
+                        text = if (isPaused) "Tap Resume" else request.etaSeconds?.let { "${formatDuration(it)} left" } ?: "ETA…",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontFamily = JetBrainsMonoFamily(),
                         fontSize = 10.sp
@@ -232,6 +236,18 @@ fun IncomingTransferCard(
                 colorOverride = senderColor,
                 modifier = Modifier.fillMaxWidth()
             )
+            if (onTogglePause != null && request.status in setOf("accepted", "receiving", "paused")) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    LobbyOutlinedButton(
+                        onClick = { onTogglePause(request.id, !isPaused) }
+                    ) {
+                        Text(if (isPaused) "Resume" else "Pause", fontSize = 12.sp)
+                    }
+                }
+            }
 
             // Segmented tabs inside the same container
             if (request.files.size > 1) {

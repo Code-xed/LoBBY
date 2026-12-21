@@ -1,6 +1,8 @@
 package app.localbridge.shared.history
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,8 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.JetBrainsMonoFamily
@@ -52,12 +57,14 @@ import app.localbridge.shared.components.SheetHeader
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.design.lobbyPressable
+import app.localbridge.shared.design.tonal
 import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.formatFileSize
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.ArrowLeft
+import com.adamglin.phosphoricons.bold.ArrowRight
 import com.adamglin.phosphoricons.bold.File
 import com.adamglin.phosphoricons.bold.Image
 import com.adamglin.phosphoricons.bold.MusicNote
@@ -159,53 +166,12 @@ fun HistoryScreen(
                 )
             }
         } else {
-            itemsIndexed(filtered, key = { idx, e -> "${e.id}_${e.name}_$idx" }) { index, entry ->
-                val icon = mimeIconFor(entry.mimeType, entry.name)
-                LobbyGroupItem(
-                    index = index,
-                    count = filtered.size,
+            itemsIndexed(filtered, key = { idx, e -> "${e.id}_${e.name}_$idx" }) { _, entry ->
+                HistoryFileCard(
+                    entry = entry,
+                    timestampText = formatTimestamp(entry.timestamp),
                     onClick = { detailEntry = entry }
-                ) {
-                    Row(
-                        Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            Modifier
-                                .size(40.dp)
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(entry.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium, maxLines = 1)
-                            val dirLabel = if (entry.direction == "out") "To ${entry.sender}" else "From ${entry.sender}"
-                            Text(
-                                "$dirLabel · ${formatFileSize(entry.size)}",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontFamily = JetBrainsMonoFamily(),
-                                fontSize = 11.sp
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (entry.status == "completed") MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-                            ) {
-                                Text(
-                                    entry.status,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (entry.status == "completed") MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(formatTimestamp(entry.timestamp), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
+                )
             }
         }
 
@@ -313,6 +279,169 @@ private fun HistoryHeaderActionPill(
             )
         }
     }
+}
+
+@Composable
+internal fun HistoryFileCard(
+    entry: TransferHistoryEntry,
+    timestampText: String,
+    onClick: () -> Unit
+) {
+    val spec = LocalLobbyThemeSpec.current
+    val cs = MaterialTheme.colorScheme
+    val isDark = spec.isDark
+    val icon = mimeIconFor(entry.mimeType, entry.name)
+    val iconAccent = fileTypeAccent(
+        mimeType = entry.mimeType,
+        name = entry.name,
+        imageAccent = cs.tertiary,
+        docAccent = cs.primary,
+        fallback = cs.primary
+    )
+    val iconTonal = tonal(iconAccent, dark = isDark)
+
+    val isOutgoing = entry.direction == "out"
+    val directionAccent = if (isOutgoing) cs.primary else cs.tertiary
+    val directionTonal = tonal(directionAccent, dark = isDark)
+
+    val isCompleted = entry.status.equals("completed", ignoreCase = true)
+    val completedTonal = tonal(cs.tertiary, dark = isDark)
+
+    val cardShape = RoundedCornerShape(spec.shapes.cardRadiusDp.coerceAtLeast(18f).dp)
+    val cardSurface = lerp(cs.surfaceContainer, cs.tertiary, if (isDark) 0.04f else 0.03f)
+    val cardBorderColor = lerp(
+        cs.outlineVariant,
+        cs.tertiary,
+        if (isDark) 0.08f else 0.14f
+    ).copy(alpha = if (isDark) 0.45f else 0.65f)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .lobbyPressable(shape = cardShape, onClick = onClick)
+            .let {
+                if (spec.isGlass) {
+                    it.lobbyGlassSurface(cardShape, spec, cardSurface, fillAlpha = spec.elevatedFillAlpha)
+                } else {
+                    it
+                }
+            },
+        shape = cardShape,
+        color = if (spec.isGlass) Color.Transparent else cardSurface,
+        contentColor = cs.onSurface,
+        border = BorderStroke(spec.borders.cardStrokeDp.coerceAtLeast(0.85f).dp, cardBorderColor),
+        shadowElevation = if (isDark || spec.isGlass) 0.dp else spec.shadows.cardElevationDp.coerceAtLeast(1.5f).dp
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(iconTonal.container, RoundedCornerShape(12.dp))
+                    .border(0.75.dp, iconTonal.content.copy(alpha = 0.20f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTonal.content,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = entry.name,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = PhosphorIcons.Bold.ArrowRight,
+                        contentDescription = null,
+                        tint = directionTonal.content,
+                        modifier = Modifier
+                            .size(11.dp)
+                            .graphicsLayer { rotationZ = if (isOutgoing) -45f else 135f }
+                    )
+                    Text(
+                        text = if (isOutgoing) "To" else "From",
+                        color = directionTonal.content,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "${entry.sender} · ${formatFileSize(entry.size)}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = JetBrainsMonoFamily(),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (isCompleted) completedTonal.container else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(
+                        0.75.dp,
+                        if (isCompleted) completedTonal.content.copy(alpha = 0.22f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+                ) {
+                    Text(
+                        text = entry.status.replaceFirstChar { it.uppercaseChar() },
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.5.dp),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isCompleted) completedTonal.content else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    text = timestampText,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+private fun fileTypeAccent(
+    mimeType: String,
+    name: String,
+    imageAccent: Color,
+    docAccent: Color,
+    fallback: Color
+): Color = when {
+    mimeType.startsWith("image/") || name.endsWith(".png", true) || name.endsWith(".jpg", true) ||
+        name.endsWith(".jpeg", true) || name.endsWith(".webp", true) || name.endsWith(".gif", true) ||
+        name.endsWith(".heic", true) -> imageAccent
+    mimeType == "application/vnd.android.package-archive" || name.endsWith(".apk", true) ||
+        mimeType == "application/pdf" || name.endsWith(".pdf", true) ||
+        mimeType.startsWith("text/") || name.endsWith(".txt", true) || name.endsWith(".md", true) ||
+        name.endsWith(".doc", true) || name.endsWith(".docx", true) ||
+        name.endsWith(".xls", true) || name.endsWith(".xlsx", true) ||
+        name.endsWith(".ppt", true) || name.endsWith(".pptx", true) -> docAccent
+    mimeType.startsWith("audio/") || name.endsWith(".mp3", true) ||
+        name.endsWith(".flac", true) || name.endsWith(".wav", true) ||
+        name.endsWith(".m4a", true) || name.endsWith(".ogg", true) -> Color(0xFF8B5CF6)
+    mimeType.startsWith("video/") || name.endsWith(".mp4", true) ||
+        name.endsWith(".mkv", true) || name.endsWith(".webm", true) ||
+        name.endsWith(".mov", true) -> Color(0xFF0EA5E9)
+    else -> fallback
 }
 
 private fun mimeIconFor(mimeType: String, name: String) = when {

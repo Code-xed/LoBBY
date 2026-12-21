@@ -25,7 +25,9 @@ import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.PairBenchmark
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TrustedPeerInfo
+import app.localbridge.shared.core.LobbyOutgoingStore
 import app.localbridge.shared.core.LobbyPorts
+import app.localbridge.shared.core.OutgoingCheckpoint
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.screens.PairingRequestUi
 import java.io.File
@@ -48,6 +50,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
     private val historyStore = HistoryStore(root)
     private val identityStore = IdentityStore(root)
     private val benchmarkStore = BenchmarkStore(root)
+    private val outgoingStore = LobbyOutgoingStore(File(root, "outgoing-checkpoints"))
     private val discovery = DesktopDiscoveryPort()
 
     var settings by mutableStateOf(settingsStore.load())
@@ -109,6 +112,8 @@ class DesktopController(root: File = AppPaths.dataDir) {
     private var server: TransferServer? = null
     @Volatile private var sendStateCache: SendUiState? = null
     var sendState by mutableStateOf<SendUiState?>(null)
+        private set
+    var resumableSends by mutableStateOf(outgoingStore.loadAll())
         private set
 
     @Volatile private var historyDirty = true
@@ -364,6 +369,17 @@ class DesktopController(root: File = AppPaths.dataDir) {
         refresh()
     }
 
+    fun setTransferPaused(id: String, paused: Boolean) {
+        val result = server?.setTransferPaused(id, paused) ?: "expired"
+        notice = when (result) {
+            "paused" -> "Transfer paused"
+            "receiving", "accepted" -> "Transfer resumed"
+            "expired" -> "Transfer is no longer active"
+            else -> result
+        }
+        refresh()
+    }
+
     fun pairDevice(device: DiscoveredDevice) {
         if (busyDeviceKey != null) return
         val key = deviceKey(device)
@@ -435,7 +451,8 @@ class DesktopController(root: File = AppPaths.dataDir) {
                     settings.avatarId,
                     settings.avatarColorId,
                     settings.transferTuning(),
-                    benchmarkStore
+                    benchmarkStore,
+                    outgoingStore
                 ).send(
                     device = device,
                     files = selected,
@@ -461,6 +478,7 @@ class DesktopController(root: File = AppPaths.dataDir) {
                 }
                 historyDirty = true
                 ui {
+                    resumableSends = outgoingStore.loadAll()
                     notice = "Sent ${outcome.files.size} file(s) to ${device.name.removePrefix("LoBBY-")}"
                     DesktopNotifier.notify(
                         "Transfer complete",
@@ -470,11 +488,85 @@ class DesktopController(root: File = AppPaths.dataDir) {
                 }
             } catch (error: Exception) {
                 ui {
+                    resumableSends = outgoingStore.loadAll()
                     notice = if (sendCancel.get()) "Transfer cancelled" else error.message ?: "Transfer failed"
                     sending = false
                 }
             }
         }, "LoBBY-send").start()
+    }
+
+    fun resumeSend(checkpoint: OutgoingCheckpoint) {
+        if (sending) {
+            notice = "A transfer is already running"
+            return
+        }
+        sending = true
+        sendCancel.set(false)
+        sendPaused.set(false)
+        sendStateCache = SendUiState(
+            deviceName = checkpoint.receiverName,
+            status = "Resuming…",
+            totalBytes = checkpoint.totalBytes,
+            files = checkpoint.files.map { SendFileUi(it.name, it.size) }
+        )
+        navigate(DesktopSection.TRANSFERS)
+        Thread({
+            try {
+                val outcome = TransferClient(
+                    identityStore,
+                    settings.deviceName,
+                    settings.avatarId,
+                    settings.avatarColorId,
+                    settings.transferTuning(),
+                    benchmarkStore,
+                    outgoingStore
+                ).resume(
+                    checkpoint = checkpoint,
+                    onProgress = { state -> sendStateCache = state },
+                    isPaused = { sendPaused.get() },
+                    isCancelled = { sendCancel.get() }
+                )
+                val now = System.currentTimeMillis()
+                outcome.files.forEach { file ->
+                    historyStore.add(
+                        TransferHistoryEntry(
+                            id = outcome.transferId,
+                            name = file.name,
+                            sender = checkpoint.receiverName.removePrefix("LoBBY-"),
+                            size = file.length(),
+                            mimeType = mimeTypeOf(file),
+                            timestamp = now,
+                            status = "completed",
+                            uri = file.absolutePath,
+                            direction = "out"
+                        )
+                    )
+                }
+                historyDirty = true
+                ui {
+                    resumableSends = outgoingStore.loadAll()
+                    notice = "Resumed and sent ${outcome.files.size} file(s)"
+                    DesktopNotifier.notify(
+                        "Transfer complete",
+                        "Sent ${outcome.files.size} file(s) to ${checkpoint.receiverName.removePrefix("LoBBY-")}"
+                    )
+                    sending = false
+                }
+            } catch (error: Exception) {
+                ui {
+                    resumableSends = outgoingStore.loadAll()
+                    notice = if (sendCancel.get()) "Transfer cancelled" else error.message ?: "Resume failed"
+                    sending = false
+                }
+            }
+        }, "LoBBY-resume").start()
+    }
+
+    fun discardResumableSend(transferId: String) {
+        outgoingStore.remove(transferId)
+        resumableSends = outgoingStore.loadAll()
+        notice = "Discarded saved transfer"
     }
 
     fun pauseSend() {

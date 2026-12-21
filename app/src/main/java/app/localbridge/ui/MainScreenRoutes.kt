@@ -169,6 +169,9 @@ internal fun MainScreenRoutes(
                         onDecideTransfer = { id, accept ->
                             discoveryStorage.status = transfer.decideTransfer(id, accept)
                         },
+                        onSetTransferPaused = { id, pause ->
+                            discoveryStorage.status = transfer.setTransferPaused(id, pause)
+                        },
                         onOpenUrl = { targetUrl ->
                             if (!AndroidPlatformHelpers.openExternalUrl(context, targetUrl)) {
                                 discoveryStorage.status = "No browser available to open the link"
@@ -298,6 +301,25 @@ internal fun MainScreenRoutes(
                         onDeleteHistoryEntry = { entry -> transfer.deleteHistoryEntry(entry) },
                         onDecideTransfer = { id, accept ->
                             discoveryStorage.status = transfer.decideTransfer(id, accept)
+                        },
+                        onSetTransferPaused = { id, pause ->
+                            discoveryStorage.status = transfer.setTransferPaused(id, pause)
+                        },
+                        resumableSends = transfer.resumableSends.map {
+                            app.localbridge.shared.ResumableSendUi(
+                                transferId = it.transferId,
+                                receiverName = it.receiverName,
+                                fileCount = it.files.size,
+                                totalBytes = it.totalBytes
+                            )
+                        },
+                        onResumeSend = { transferId ->
+                            transfer.resumableSends.firstOrNull { it.transferId == transferId }?.let { checkpoint ->
+                                transfer.resumeTransfer(checkpoint, runOnUi)
+                            }
+                        },
+                        onDiscardResumableSend = { transferId ->
+                            transfer.discardResumableSend(transferId)
                         },
                         onOpenHistory = {
                             transfer.markHistorySeen()

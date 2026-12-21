@@ -293,13 +293,28 @@ impl P2pNode {
 
     /// Local direct addresses bound by the endpoint.
     ///
-    /// Exchange this record with a peer out of band before calling
-    /// [`P2pNode::connect`] or [`P2pNode::ping`].
+    /// Returns ordered, routable direct candidate addresses when available,
+    /// falling back to raw bound sockets so callers can still inspect the port.
     pub fn local_address(&self) -> DirectAddress {
+        let advertised = self.advertised_socket_addrs();
+        let socket_addrs = if advertised.is_empty() {
+            self.endpoint.bound_sockets()
+        } else {
+            advertised
+        };
         DirectAddress {
             peer_id: self.peer_id(),
-            socket_addrs: self.endpoint.bound_sockets(),
+            socket_addrs,
         }
+    }
+
+    fn advertised_socket_addrs(&self) -> Vec<SocketAddr> {
+        let mut addrs = self.endpoint.bound_sockets();
+        addrs.extend(self.endpoint.addr().ip_addrs().copied());
+        connectivity::order_direct_candidates(&addrs)
+            .into_iter()
+            .map(|candidate| candidate.socket_addr)
+            .collect()
     }
 
     /// Direct candidate addresses classified and ordered by reachability.
@@ -319,7 +334,19 @@ impl P2pNode {
 
     /// Creates a signed, single-use pairing invitation valid for `ttl`.
     pub fn create_invitation_with_ttl(&self, ttl: Duration) -> Result<String> {
-        Invitation::create(&self.identity, self.endpoint.bound_sockets(), ttl)
+        Invitation::create(&self.identity, self.advertised_socket_addrs(), ttl)
+    }
+
+    /// Creates a signed invitation combining caller-supplied interface
+    /// addresses (e.g. Android Wi-Fi/IPv6 IPs) with this node's candidates.
+    /// Unspecified, multicast, and port-0 addresses are always filtered out.
+    pub fn create_invitation_with_addrs(
+        &self,
+        mut socket_addrs: Vec<SocketAddr>,
+        ttl: Duration,
+    ) -> Result<String> {
+        socket_addrs.extend(self.advertised_socket_addrs());
+        Invitation::create(&self.identity, socket_addrs, ttl)
     }
 
     /// Pairs with the device that signed `token` over an authenticated direct

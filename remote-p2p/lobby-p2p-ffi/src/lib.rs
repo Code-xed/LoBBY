@@ -3,11 +3,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lobby_p2p_core::{
-    AddressClass as CoreAddressClass, ClassifiedAddress as CoreClassifiedAddress,
-    ConnectivityAttempt as CoreConnectivityAttempt, ConnectivityConfig as CoreConnectivityConfig,
-    ConnectivityReport as CoreConnectivityReport, DhtDiscoveryConfig as CoreDhtDiscoveryConfig,
-    DirectAddress as CoreDirectAddress, DownloadReport as CoreDownloadReport,
-    FileManifest as CoreFileManifest, NodeConfig, P2pError, P2pNode as CoreNode,
+    inspect_invitation as core_inspect_invitation, AddressClass as CoreAddressClass,
+    ClassifiedAddress as CoreClassifiedAddress, ConnectivityAttempt as CoreConnectivityAttempt,
+    ConnectivityConfig as CoreConnectivityConfig, ConnectivityReport as CoreConnectivityReport,
+    DhtDiscoveryConfig as CoreDhtDiscoveryConfig, DirectAddress as CoreDirectAddress,
+    DownloadReport as CoreDownloadReport, FileManifest as CoreFileManifest,
+    InvitationInfo as CoreInvitationInfo, NodeConfig, P2pError, P2pNode as CoreNode,
     PeerConnection as CorePeerConnection, PeerId, PingReply as CorePingReply,
     RevokedPeer as CoreRevokedPeer, SwarmDownloadReport as CoreSwarmDownloadReport,
     TrustSnapshot as CoreTrustSnapshot, TrustedDevice as CoreTrustedDevice,
@@ -90,6 +91,48 @@ pub struct DirectEndpointAddress {
 pub struct PingResult {
     pub payload: Vec<u8>,
     pub round_trip_micros: u64,
+}
+
+/// Verified metadata extracted from a signed pairing invitation token.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct InvitationInfo {
+    pub inviter_peer_id: String,
+    pub socket_addrs: Vec<String>,
+    pub expires_at_unix_secs: u64,
+}
+
+/// Verified metadata extracted from a signed file manifest token.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ManifestInfo {
+    pub owner_peer_id: String,
+    pub file_name: String,
+    pub file_size: u64,
+    pub root_hash_hex: String,
+    pub total_chunks: u64,
+}
+
+/// Verifies and decodes a pairing invitation token without initiating pairing.
+#[uniffi::export]
+pub fn inspect_invitation(token: String) -> Result<InvitationInfo, FfiError> {
+    let info: CoreInvitationInfo = core_inspect_invitation(&token)?;
+    Ok(InvitationInfo {
+        inviter_peer_id: info.inviter.to_string(),
+        socket_addrs: info.socket_addrs.iter().map(ToString::to_string).collect(),
+        expires_at_unix_secs: info.expires_at_unix_secs,
+    })
+}
+
+/// Verifies and decodes a signed file manifest token before downloading.
+#[uniffi::export]
+pub fn inspect_manifest(token: String) -> Result<ManifestInfo, FfiError> {
+    let manifest = CoreFileManifest::from_token(&token)?;
+    Ok(ManifestInfo {
+        owner_peer_id: manifest.owner.to_string(),
+        file_name: manifest.file_name,
+        file_size: manifest.file_size,
+        root_hash_hex: encode_hex(&manifest.root_hash),
+        total_chunks: manifest.chunk_hashes.len() as u64,
+    })
 }
 
 /// A trusted device with its pairing timestamp.
@@ -321,6 +364,22 @@ impl P2pNode {
         Ok(self
             .inner
             .create_invitation_with_ttl(std::time::Duration::from_secs(ttl_secs))?)
+    }
+
+    /// Creates a signed invitation combining caller-supplied interface
+    /// addresses with this node's routable candidates.
+    pub fn create_invitation_with_addrs(
+        &self,
+        socket_addrs: Vec<String>,
+        ttl_secs: u64,
+    ) -> Result<String, FfiError> {
+        let parsed = socket_addrs
+            .iter()
+            .map(|addr| parse_socket_addr(addr))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self
+            .inner
+            .create_invitation_with_addrs(parsed, Duration::from_secs(ttl_secs))?)
     }
 
     /// Pairs with the device that signed `token` and returns its trusted record.

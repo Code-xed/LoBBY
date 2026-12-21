@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use lobby_p2p_core::{NodeConfig, P2pError, P2pNode, TRUST_SNAPSHOT_VERSION};
+use lobby_p2p_core::{inspect_invitation, NodeConfig, P2pError, P2pNode, TRUST_SNAPSHOT_VERSION};
 
 fn loopback() -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], 0))
@@ -229,4 +229,32 @@ async fn restored_snapshot_preserves_consumed_invitations() {
     joiner.close().await;
     third.close().await;
     restored.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invitation_filters_unspecified_addrs_and_inspects_metadata() {
+    let inviter = bind_loopback_node().await;
+    let port = inviter.local_address().socket_addrs[0].port();
+    let lan_addr = SocketAddr::from(([192, 168, 1, 42], port));
+    let token = inviter
+        .create_invitation_with_addrs(
+            vec![
+                SocketAddr::from(([0, 0, 0, 0], port)),
+                SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 0], port)),
+                lan_addr,
+            ],
+            Duration::from_secs(60),
+        )
+        .expect("create invitation with explicit addrs");
+    let info = inspect_invitation(&token).expect("inspect invitation");
+    assert_eq!(info.inviter, inviter.peer_id());
+    assert!(info.socket_addrs.contains(&lan_addr));
+    assert!(
+        info.socket_addrs
+            .iter()
+            .all(|addr| !addr.ip().is_unspecified() && addr.port() != 0),
+        "invitation must never contain unspecified addresses: {:?}",
+        info.socket_addrs
+    );
+    inviter.close().await;
 }

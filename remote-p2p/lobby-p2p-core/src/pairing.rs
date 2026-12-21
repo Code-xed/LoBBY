@@ -21,6 +21,24 @@ const NONCE_LEN: usize = 32;
 const SIGNATURE_LEN: usize = Signature::LENGTH;
 const ACCEPTANCE_BODY_LEN: usize = ACCEPTANCE_MAGIC.len() + 1 + 32 + 32 + NONCE_LEN + 8;
 
+/// Public metadata verified from a signed pairing invitation token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvitationInfo {
+    pub inviter: PeerId,
+    pub socket_addrs: Vec<SocketAddr>,
+    pub expires_at_unix_secs: u64,
+}
+
+/// Parses and signature-checks a pairing invitation token without pairing.
+pub fn inspect_invitation(token: &str) -> Result<InvitationInfo> {
+    let invitation = Invitation::parse(token)?;
+    Ok(InvitationInfo {
+        inviter: invitation.inviter,
+        socket_addrs: invitation.socket_addrs,
+        expires_at_unix_secs: invitation.expires_at_unix_secs,
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Invitation {
     pub(crate) inviter: PeerId,
@@ -35,9 +53,14 @@ impl Invitation {
         socket_addrs: Vec<SocketAddr>,
         ttl: Duration,
     ) -> Result<String> {
+        let socket_addrs: Vec<SocketAddr> =
+            crate::connectivity::order_direct_candidates(&socket_addrs)
+                .into_iter()
+                .map(|candidate| candidate.socket_addr)
+                .collect();
         if socket_addrs.is_empty() {
             return Err(P2pError::InvalidAddress(
-                "at least one direct socket address is required".into(),
+                "at least one routable direct socket address is required".into(),
             ));
         }
         let inviter = PeerId::from_endpoint_id(secret_key.public());

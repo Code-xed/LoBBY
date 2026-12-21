@@ -7,15 +7,22 @@ import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.localbridge.p2p.ffi.ConnectivityConfigInfo
+import app.localbridge.p2p.ffi.DhtDiscoveryConfigInfo
 import app.localbridge.p2p.ffi.P2pNode
 import app.localbridge.p2p.ffi.PeerConnection
 import app.localbridge.p2p.ffi.RevokedPeerInfo
 import app.localbridge.p2p.ffi.TrustSnapshotInfo
 import app.localbridge.p2p.ffi.TrustedDeviceInfo
+import app.localbridge.p2p.ffi.inspectInvitation
+import app.localbridge.p2p.ffi.inspectManifest
 import app.localbridge.shared.RemoteP2pHomeController
+import app.localbridge.shared.RemoteP2pManifestPreview
 import app.localbridge.shared.RemoteP2pPeerUi
 import app.localbridge.shared.RemoteP2pUiState
 import java.io.File
+import java.net.Inet6Address
+import java.net.NetworkInterface
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -25,8 +32,10 @@ import org.json.JSONObject
 
 /**
  * Android Home controller backed directly by the bundled Rust `lobby_p2p_ffi`
- * node. Identity keys and trust snapshots are persisted in app-private storage;
- * all trust, revocation, manifest, and no-relay checks remain in Rust.
+ * node. Gathers real device interface addresses so invitations never contain
+ * `0.0.0.0`, remembers paired peers' direct addresses automatically, enables
+ * optional Mainline DHT + UPnP for cross-network discovery, and saves received
+ * files under their verified manifest filename.
  */
 class AndroidRemoteP2pHomeController(
     private val context: Context
@@ -38,6 +47,8 @@ class AndroidRemoteP2pHomeController(
 
     @Volatile
     private var node: P2pNode? = null
+
+    private val peerAddresses = mutableMapOf<String, List<String>>()
 
     private val storageDir: File
         get() = File(context.filesDir, "remote_p2p").apply { mkdirs() }
@@ -51,47 +62,90 @@ class AndroidRemoteP2pHomeController(
     private val shareCacheDir: File
         get() = File(context.cacheDir, "remote_p2p_shares").apply { mkdirs() }
 
+    override fun setInternetDiscovery(enabled: Boolean) {
+        state = state.copy(
+            internetDiscoveryEnabled = enabled,
+            status = if (state.running) {
+                "Restart node to apply discovery change"
+            } else {
+                state.status
+            }
+        )
+    }
+
     override suspend fun toggleNode() {
-        if (node != null) {
-            stopNode()
-        } else {
-            startNode()
-        }
+        if (node != null) stopNode() else startNode()
     }
 
     private suspend fun startNode() {
+        val wantInternet = state.internetDiscoveryEnabled
         state = state.copy(busy = true, lastError = null, status = "Starting Direct P2P node…")
         try {
             val started = withContext(Dispatchers.IO) {
                 val existingKey = identityKeyFile.takeIf { it.isFile && it.length() == 32L }?.readBytes()
-                val created = P2pNode.bindDirect(existingKey, emptyList(), emptyList())
+                val loaded = loadPersistedState()
+                peerAddresses.clear()
+                peerAddresses.putAll(loaded.second)
+
+                var dhtActive = false
+                val created = if (wantInternet) {
+                    try {
+                        val discovery = DhtDiscoveryConfigInfo(
+                            bootstrapNodes = emptyList(),
+                            publish = true,
+                            maxRecordAgeSecs = 1800uL,
+                            resolveTimeoutSecs = 10uL,
+                            republishIntervalSecs = 600uL
+                        )
+                        val connectivity = ConnectivityConfigInfo(
+                            enablePortmapper = true,
+                            holePunchAttempts = 4u,
+                            holePunchIntervalMs = 250uL,
+                            attemptTimeoutMs = 2000uL,
+                            totalTimeoutMs = 8000uL
+                        )
+                        P2pNode.newWithNatTraversal(
+                            existingKey,
+                            emptyList(),
+                            emptyList(),
+                            discovery,
+                            connectivity
+                        ).also { dhtActive = true }
+                    } catch (_: Throwable) {
+                        P2pNode.bindDirect(existingKey, emptyList(), emptyList())
+                    }
+                } else {
+                    P2pNode.bindDirect(existingKey, emptyList(), emptyList())
+                }
+
                 if (existingKey == null) {
                     identityKeyFile.writeBytes(created.exportSecretKey())
                 }
-                loadTrustSnapshot()?.let { snapshot ->
-                    created.importTrustSnapshot(snapshot)
-                }
-                val addr = created.localAddress()
-                val peers = created.trustedDevices().map {
-                    RemoteP2pPeerUi(peerId = it.peerId, pairedAtUnixSecs = it.pairedAtUnixSecs.toLong())
-                }
-                Triple(created, addr, peers)
+                loaded.first?.let { created.importTrustSnapshot(it) }
+
+                val rawAddr = created.localAddress()
+                val advertised = collectReachableSocketAddrs(rawAddr.socketAddrs)
+                val peers = buildPeerList(created)
+                Triple(created, Pair(rawAddr.peerId, advertised), Pair(peers, dhtActive))
             }
-            val (created, addr, peers) = started
+            val (created, idAndAddrs, peersAndDht) = started
             node = created
+            val (peerId, addrs) = idAndAddrs
+            val (peers, dhtActive) = peersAndDht
+            val modeLabel = if (dhtActive) "DHT + UPnP active" else "Direct LAN/IP"
             state = state.copy(
                 running = true,
                 busy = false,
-                peerId = addr.peerId,
-                listenAddrs = addr.socketAddrs,
+                peerId = peerId,
+                listenAddrs = addrs,
                 trustedPeers = peers,
-                status = "Direct P2P live · ${peers.size} trusted ${if (peers.size == 1) "peer" else "peers"}",
+                status = "Live · $modeLabel · ${peers.size} paired",
                 lastError = null
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
-            fail("Failed to start P2P node", failure)
+            fail("Failed to start node", failure)
         }
     }
 
@@ -100,54 +154,69 @@ class AndroidRemoteP2pHomeController(
         state = state.copy(busy = true, status = "Stopping Direct P2P node…")
         try {
             withContext(Dispatchers.IO) {
-                persistTrustSnapshot(active)
+                persistState(active)
                 active.shutdown()
             }
         } catch (_: Throwable) {
-            // Best effort shutdown.
+            // Best-effort cleanup.
         } finally {
             node = null
             state = state.copy(
                 running = false,
                 busy = false,
-                status = "Direct P2P offline · Tap Start node",
+                status = "Offline · Tap Start node",
                 lastError = null
             )
         }
     }
 
-    override suspend fun createInvitation() {
-        val active = requireRunningNode() ?: return
-        state = state.copy(busy = true, lastError = null, status = "Creating signed invitation…")
-        try {
-            val token = withContext(Dispatchers.IO) { active.createInvitation() }
+    override suspend fun createInvitation(): String? {
+        val active = requireRunningNode() ?: return null
+        state = state.copy(busy = true, lastError = null, status = "Creating invite…")
+        return try {
+            val (token, addrs) = withContext(Dispatchers.IO) {
+                val bound = active.localAddress().socketAddrs
+                val reachable = collectReachableSocketAddrs(bound)
+                val generated = if (reachable.isNotEmpty()) {
+                    active.createInvitationWithAddrs(reachable, 600uL)
+                } else {
+                    active.createInvitation()
+                }
+                Pair(generated, reachable)
+            }
             state = state.copy(
                 busy = false,
+                listenAddrs = addrs.ifEmpty { state.listenAddrs },
                 lastInvitation = token,
-                status = "Single-use invitation ready · Share it with your other device"
+                status = "Invite ready (${addrs.size} direct ${if (addrs.size == 1) "addr" else "addrs"})"
             )
+            token
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
-            fail("Failed to create invitation", failure)
+            fail("Could not create invite", failure)
+            null
         }
     }
 
     override suspend fun acceptInvitation(token: String) {
         val active = requireRunningNode() ?: return
-        state = state.copy(busy = true, lastError = null, status = "Pairing over direct QUIC…")
+        val trimmed = token.trim()
+        state = state.copy(busy = true, lastError = null, status = "Pairing directly…")
         try {
             val peers = withContext(Dispatchers.IO) {
-                active.acceptInvitation(token.trim())
-                persistTrustSnapshot(active)
-                active.trustedDevices().map {
-                    RemoteP2pPeerUi(peerId = it.peerId, pairedAtUnixSecs = it.pairedAtUnixSecs.toLong())
+                val inviteInfo = inspectInvitation(trimmed)
+                active.acceptInvitation(trimmed)
+                if (inviteInfo.socketAddrs.isNotEmpty()) {
+                    peerAddresses[inviteInfo.inviterPeerId] = inviteInfo.socketAddrs
                 }
+                persistState(active)
+                buildPeerList(active)
             }
             state = state.copy(
                 busy = false,
                 trustedPeers = peers,
-                status = "Paired successfully · ${peers.size} trusted ${if (peers.size == 1) "peer" else "peers"}"
+                status = "Paired · ${peers.size} trusted ${if (peers.size == 1) "device" else "devices"}"
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -156,18 +225,14 @@ class AndroidRemoteP2pHomeController(
         }
     }
 
-    override suspend fun pingPeer(peerId: String, directAddrs: List<String>) {
+    override suspend fun pingPeer(peerId: String) {
         val active = requireRunningNode() ?: return
-        if (directAddrs.isEmpty()) {
-            state = state.copy(lastError = "Add the peer's direct IP:port first", status = "Missing peer address")
-            return
-        }
-        state = state.copy(busy = true, lastError = null, status = "Pinging peer directly…")
+        state = state.copy(busy = true, lastError = null, status = "Pinging peer…")
         try {
             val reply = withContext(Dispatchers.IO) {
                 var conn: PeerConnection? = null
                 try {
-                    val opened = active.connect(peerId, directAddrs)
+                    val opened = connectSmart(active, peerId)
                     conn = opened
                     val isDirect = opened.isDirect()
                     val pong = opened.ping("lobby-ping".encodeToByteArray())
@@ -180,13 +245,15 @@ class AndroidRemoteP2pHomeController(
                 }
             }
             val (isDirect, rttMicros) = reply
-            val peerLine = if (isDirect) "Direct · ${rttMicros} µs" else "Non-direct path rejected"
+            val ms = rttMicros.toLong() / 1000.0
+            val formattedRtt = if (rttMicros < 1000uL) "${rttMicros} µs" else String.format("%.1f ms", ms)
+            val peerLine = if (isDirect) "Direct · $formattedRtt" else "Non-direct rejected"
             state = state.copy(
                 busy = false,
                 trustedPeers = state.trustedPeers.map {
                     if (it.peerId == peerId) it.copy(lastStatus = peerLine) else it
                 },
-                status = "Ping reply: $peerLine"
+                status = "Ping: $peerLine"
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -197,30 +264,29 @@ class AndroidRemoteP2pHomeController(
 
     override suspend fun revokePeer(peerId: String) {
         val active = requireRunningNode() ?: return
-        state = state.copy(busy = true, lastError = null, status = "Revoking peer…")
+        state = state.copy(busy = true, lastError = null, status = "Revoking device…")
         try {
             val peers = withContext(Dispatchers.IO) {
                 active.revokePeer(peerId)
-                persistTrustSnapshot(active)
-                active.trustedDevices().map {
-                    RemoteP2pPeerUi(peerId = it.peerId, pairedAtUnixSecs = it.pairedAtUnixSecs.toLong())
-                }
+                peerAddresses.remove(peerId)
+                persistState(active)
+                buildPeerList(active)
             }
             state = state.copy(
                 busy = false,
                 trustedPeers = peers,
-                status = "Peer revoked and blocked immediately"
+                status = "Device revoked"
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
-            fail("Failed to revoke peer", failure)
+            fail("Revoke failed", failure)
         }
     }
 
     suspend fun sharePickedUri(uri: Uri) {
         val active = requireRunningNode() ?: return
-        state = state.copy(busy = true, lastError = null, status = "Hashing & signing file manifest…")
+        state = state.copy(busy = true, lastError = null, status = "Preparing signed manifest…")
         try {
             val result = withContext(Dispatchers.IO) {
                 val safeName = sanitizeFileName(queryDisplayName(uri) ?: "shared-file.bin")
@@ -237,35 +303,57 @@ class AndroidRemoteP2pHomeController(
             state = state.copy(
                 busy = false,
                 lastManifest = token,
-                status = "Sharing $safeName · Send manifest token to a paired peer"
+                lastSharedFileName = safeName,
+                status = "Ready to share $safeName"
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
-            fail("Failed to share file", failure)
+            fail("Share failed", failure)
         }
     }
 
-    override suspend fun downloadFromManifest(
-        token: String,
-        peerId: String,
-        directAddrs: List<String>
-    ) {
-        val active = requireRunningNode() ?: return
-        if (directAddrs.isEmpty()) {
-            state = state.copy(lastError = "Add the sender's direct IP:port first", status = "Missing peer address")
+    override fun previewManifest(token: String) {
+        val trimmed = token.trim()
+        if (!trimmed.startsWith("lobby-file-v1:")) {
+            state = state.copy(pendingManifest = null)
             return
         }
-        state = state.copy(busy = true, lastError = null, status = "Downloading & verifying with BLAKE3…")
+        try {
+            val info = inspectManifest(trimmed)
+            state = state.copy(
+                pendingManifest = RemoteP2pManifestPreview(
+                    token = trimmed,
+                    ownerPeerId = info.ownerPeerId,
+                    fileName = info.fileName,
+                    fileSize = info.fileSize.toLong(),
+                    totalChunks = info.totalChunks.toLong()
+                ),
+                lastError = null
+            )
+        } catch (failure: Throwable) {
+            state = state.copy(
+                pendingManifest = null,
+                lastError = "Invalid manifest: ${failure.message ?: "check token"}"
+            )
+        }
+    }
+
+    override suspend fun downloadManifest(token: String) {
+        val active = requireRunningNode() ?: return
+        val trimmed = token.trim()
+        state = state.copy(busy = true, lastError = null, status = "Downloading & verifying…")
         try {
             val report = withContext(Dispatchers.IO) {
+                val info = inspectManifest(trimmed)
                 val outDir = resolveDownloadDir()
-                val placeholder = File(outDir, "p2p-${System.currentTimeMillis()}.bin")
+                val safeName = sanitizeFileName(info.fileName)
+                val target = File(outDir, safeName)
                 var conn: PeerConnection? = null
                 try {
-                    val opened = active.connect(peerId, directAddrs)
+                    val opened = connectSmart(active, info.ownerPeerId)
                     conn = opened
-                    opened.downloadFile(token.trim(), placeholder.absolutePath)
+                    opened.downloadFile(trimmed, target.absolutePath)
                 } finally {
                     try {
                         conn?.closeConnection()
@@ -273,9 +361,10 @@ class AndroidRemoteP2pHomeController(
                     }
                 }
             }
+            val savedName = File(report.outputPath).name
             state = state.copy(
                 busy = false,
-                status = "Verified ${report.fileSize} B (${report.downloadedChunks}/${report.totalChunks} chunks) → ${File(report.outputPath).name}"
+                status = "Saved $savedName (${app.localbridge.shared.formatFileSize(report.fileSize.toLong())}, verified)"
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -284,22 +373,86 @@ class AndroidRemoteP2pHomeController(
         }
     }
 
+    override fun clearPendingManifest() {
+        state = state.copy(pendingManifest = null)
+    }
+
     override fun release() {
         val active = node ?: return
         node = null
         runBlocking(Dispatchers.IO) {
             try {
-                persistTrustSnapshot(active)
+                persistState(active)
                 active.shutdown()
             } catch (_: Throwable) {
             }
         }
     }
 
+    private suspend fun connectSmart(active: P2pNode, peerId: String): PeerConnection {
+        val known = peerAddresses[peerId].orEmpty()
+        if (known.isNotEmpty()) {
+            try {
+                return active.connect(peerId, known)
+            } catch (directErr: Throwable) {
+                if (!state.internetDiscoveryEnabled) throw directErr
+            }
+        }
+        return active.connectPeer(peerId)
+    }
+
+    private fun buildPeerList(active: P2pNode): List<RemoteP2pPeerUi> =
+        active.trustedDevices().map { device ->
+            RemoteP2pPeerUi(
+                peerId = device.peerId,
+                pairedAtUnixSecs = device.pairedAtUnixSecs.toLong(),
+                knownAddrs = peerAddresses[device.peerId].orEmpty()
+            )
+        }
+
+    private fun collectReachableSocketAddrs(boundSockets: List<String>): List<String> {
+        val ports = linkedSetOf<Int>()
+        val candidates = linkedSetOf<String>()
+
+        for (raw in boundSockets) {
+            val port = raw.substringAfterLast(':', "").toIntOrNull() ?: continue
+            if (port in 1..65535) ports += port
+            val host = raw.substringBeforeLast(':').trim('[', ']')
+            if (host != "0.0.0.0" && host != "::" && !host.startsWith("127.")) {
+                candidates += raw
+            }
+        }
+
+        if (ports.isNotEmpty()) {
+            try {
+                val ifaces = NetworkInterface.getNetworkInterfaces()
+                while (ifaces != null && ifaces.hasMoreElements()) {
+                    val iface = ifaces.nextElement()
+                    if (!iface.isUp || iface.isLoopback) continue
+                    val addrs = iface.inetAddresses
+                    while (addrs.hasMoreElements()) {
+                        val addr = addrs.nextElement()
+                        if (addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isMulticastAddress) {
+                            continue
+                        }
+                        if (addr is Inet6Address && addr.isLinkLocalAddress) continue
+                        val rawHost = addr.hostAddress?.substringBefore('%') ?: continue
+                        for (port in ports) {
+                            candidates += if (addr is Inet6Address) "[$rawHost]:$port" else "$rawHost:$port"
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Keep whatever Iroh reported.
+            }
+        }
+        return candidates.toList()
+    }
+
     private fun requireRunningNode(): P2pNode? {
         val active = node
         if (active == null) {
-            state = state.copy(lastError = "Start the Direct P2P node first", status = "Node is offline")
+            state = state.copy(lastError = "Tap Start node first", status = "Node is offline")
         }
         return active
     }
@@ -313,7 +466,7 @@ class AndroidRemoteP2pHomeController(
         )
     }
 
-    private fun persistTrustSnapshot(active: P2pNode) {
+    private fun persistState(active: P2pNode) {
         val snapshot = active.exportTrustSnapshot()
         val json = JSONObject().apply {
             put("version", snapshot.version.toInt())
@@ -347,12 +500,20 @@ class AndroidRemoteP2pHomeController(
                     snapshot.consumedInvitationNonces.forEach { put(it) }
                 }
             )
+            put(
+                "peerAddrs",
+                JSONObject().apply {
+                    peerAddresses.forEach { (peer, addrs) ->
+                        put(peer, JSONArray(addrs))
+                    }
+                }
+            )
         }
         trustSnapshotFile.writeText(json.toString())
     }
 
-    private fun loadTrustSnapshot(): TrustSnapshotInfo? {
-        if (!trustSnapshotFile.isFile) return null
+    private fun loadPersistedState(): Pair<TrustSnapshotInfo?, Map<String, List<String>>> {
+        if (!trustSnapshotFile.isFile) return Pair(null, emptyMap())
         return try {
             val json = JSONObject(trustSnapshotFile.readText())
             val trusted = mutableListOf<TrustedDeviceInfo>()
@@ -381,14 +542,28 @@ class AndroidRemoteP2pHomeController(
                     nonces += arr.getString(i)
                 }
             }
-            TrustSnapshotInfo(
-                version = json.optInt("version", 1).toUInt(),
-                trustedDevices = trusted,
-                revokedPeers = revoked,
-                consumedInvitationNonces = nonces
+            val addrMap = mutableMapOf<String, List<String>>()
+            json.optJSONObject("peerAddrs")?.let { obj ->
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val arr = obj.optJSONArray(key) ?: continue
+                    val list = mutableListOf<String>()
+                    for (i in 0 until arr.length()) list += arr.getString(i)
+                    if (list.isNotEmpty()) addrMap[key] = list
+                }
+            }
+            Pair(
+                TrustSnapshotInfo(
+                    version = json.optInt("version", 1).toUInt(),
+                    trustedDevices = trusted,
+                    revokedPeers = revoked,
+                    consumedInvitationNonces = nonces
+                ),
+                addrMap
             )
         } catch (_: Throwable) {
-            null
+            Pair(null, emptyMap())
         }
     }
 

@@ -136,7 +136,10 @@ fun HomeScreen(
     onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit = {},
     remoteP2pController: RemoteP2pHomeController = UnavailableRemoteP2pHomeController,
     onPickRemoteP2pFile: () -> Unit = {},
-    onCopyRemoteP2pText: (label: String, value: String) -> Unit = { _, _ -> }
+    onCopyRemoteP2pText: (label: String, value: String) -> Unit = { _, _ -> },
+    onPasteRemoteP2pClipboard: () -> String? = { null },
+    onShareRemoteP2pText: (title: String, value: String) -> Unit = { _, _ -> },
+    onShowRemoteP2pQr: (title: String, subtitle: String, token: String) -> Unit = { _, _, _ -> }
 ) {
     val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
@@ -316,7 +319,10 @@ fun HomeScreen(
             RemoteP2pHomePanel(
                 controller = remoteP2pController,
                 onPickFileToShare = onPickRemoteP2pFile,
-                onCopyText = onCopyRemoteP2pText
+                onCopyText = onCopyRemoteP2pText,
+                onPasteClipboard = onPasteRemoteP2pClipboard,
+                onShareText = onShareRemoteP2pText,
+                onShowQrToken = onShowRemoteP2pQr
             )
         } else if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
             CircuitFlashRadar(

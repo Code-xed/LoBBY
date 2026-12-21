@@ -1,8 +1,19 @@
 package app.localbridge.ui
 
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.StatFs
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.asImageBitmap
+import app.localbridge.shared.components.LobbyDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -104,12 +115,74 @@ internal fun MainScreenRoutes(
         AndroidRemoteP2pHomeController(context.applicationContext)
     }
     val remoteP2pScope = rememberCoroutineScope()
+    var remoteP2pQrPayload by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     val remoteP2pFilePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             remoteP2pScope.launch { remoteP2pHomeController.sharePickedUri(uri) }
         }
+    }
+    remoteP2pQrPayload?.let { (title, subtitle, token) ->
+        val qrBitmap = remember(token) {
+            if (token.length <= 2200) {
+                runCatching { AndroidPlatformHelpers.createQrBitmap(token) }.getOrNull()
+            } else {
+                null
+            }
+        }
+        LobbyDialog(
+            onDismissRequest = { remoteP2pQrPayload = null },
+            title = { Text(title) },
+            text = {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = subtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (qrBitmap != null) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = title,
+                            modifier = Modifier.size(220.dp)
+                        )
+                    } else {
+                        Text(
+                            text = "This token is too large for a QR code. Use Share or Copy instead.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, title)
+                            putExtra(Intent.EXTRA_TEXT, token)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, title))
+                    }
+                ) {
+                    Text("Share")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        AndroidPlatformHelpers.copyToClipboard(context, title, token)
+                        discoveryStorage.status = "$title copied"
+                        remoteP2pQrPayload = null
+                    }
+                ) {
+                    Text("Copy")
+                }
+            }
+        )
     }
     DisposableEffect(remoteP2pHomeController) {
         onDispose { remoteP2pHomeController.release() }
@@ -269,6 +342,22 @@ internal fun MainScreenRoutes(
                         onCopyRemoteP2pText = { label, value ->
                             AndroidPlatformHelpers.copyToClipboard(context, label, value)
                             discoveryStorage.status = "$label copied"
+                        },
+                        onPasteRemoteP2pClipboard = {
+                            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            manager?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                                ?.coerceToText(context)?.toString()
+                        },
+                        onShareRemoteP2pText = { title, value ->
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, title)
+                                putExtra(Intent.EXTRA_TEXT, value)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, title))
+                        },
+                        onShowRemoteP2pQr = { title, subtitle, token ->
+                            remoteP2pQrPayload = Triple(title, subtitle, token)
                         }
                     )
                 }

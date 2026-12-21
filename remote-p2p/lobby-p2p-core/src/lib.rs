@@ -24,6 +24,7 @@ pub use connectivity::{
 pub use discovery::DhtDiscoveryConfig;
 pub use error::{P2pError, Result};
 pub use node::{DirectAddress, NodeConfig, P2pNode, PeerConnection, PingReply};
+pub use pairing::{inspect_invitation, InvitationInfo};
 pub use peer::PeerId;
 pub use protocol::{ALPN, MAX_PAYLOAD_LEN, PAIR_ALPN};
 pub use swarm::{

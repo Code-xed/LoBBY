@@ -13,18 +13,15 @@ class AndroidRemoteP2pHomeController(
     override val available: Boolean = false
     override val state: RemoteP2pUiState = UnavailableRemoteP2pHomeController.state
 
+    override fun setInternetDiscovery(enabled: Boolean) = Unit
     override suspend fun toggleNode() = Unit
-    override suspend fun createInvitation() = Unit
+    override suspend fun createInvitation(): String? = null
     override suspend fun acceptInvitation(token: String) = Unit
-    override suspend fun pingPeer(peerId: String, directAddrs: List<String>) = Unit
+    override suspend fun pingPeer(peerId: String) = Unit
     override suspend fun revokePeer(peerId: String) = Unit
-    override suspend fun downloadFromManifest(
-        token: String,
-        peerId: String,
-        directAddrs: List<String>
-    ) = Unit
-
+    override fun previewManifest(token: String) = Unit
+    override suspend fun downloadManifest(token: String) = Unit
+    override fun clearPendingManifest() = Unit
     suspend fun sharePickedUri(@Suppress("UNUSED_PARAMETER") uri: Uri) = Unit
-
     override fun release() = Unit
 }

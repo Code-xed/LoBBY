@@ -83,7 +83,7 @@ async fn multi_source_swarm_downloads_across_two_peers_and_seeds() {
         .expect("bitfield from c");
     assert_eq!(seeded_bits, vec![true; 5]);
     let report_d = node_d
-        .download_from_swarm(&manifest, &dest_d, &[conn_cd.clone()], false)
+        .download_from_swarm(&manifest, &dest_d, std::slice::from_ref(&conn_cd), false)
         .await
         .expect("d downloads from c");
     assert_eq!(report_d.downloaded_chunks, 5);

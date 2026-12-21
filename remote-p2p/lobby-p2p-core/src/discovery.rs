@@ -214,9 +214,8 @@ impl Inner {
             return Err(P2pError::UntrustedPeer(peer_id));
         }
 
-        let lookup = self
-            .dht
-            .get_mutable_most_recent(&peer_id.to_bytes(), None);
+        let key = peer_id.to_bytes();
+        let lookup = self.dht.get_mutable_most_recent(&key, None);
         let item = match tokio::time::timeout(self.resolve_timeout, lookup).await {
             Ok(Ok(Some(item))) => item,
             Ok(Ok(None)) => return Err(P2pError::PeerNotFound(peer_id)),
@@ -228,12 +227,7 @@ impl Inner {
             Err(_) => return Err(P2pError::DiscoveryTimeout(peer_id)),
         };
 
-        decode_announcement(
-            &item,
-            peer_id,
-            unix_now_micros(),
-            self.max_record_age,
-        )
+        decode_announcement(&item, peer_id, unix_now_micros(), self.max_record_age)
     }
 }
 
@@ -254,7 +248,12 @@ impl AddressLookup for DhtDiscovery {
 
         let dht = self.inner.dht.clone();
         let republish_interval = self.inner.republish_interval;
-        let handle = tokio::spawn(publish_loop(dht, identity, socket_addrs, republish_interval));
+        let handle = tokio::spawn(publish_loop(
+            dht,
+            identity,
+            socket_addrs,
+            republish_interval,
+        ));
 
         match self.inner.publish_task.lock() {
             Ok(mut slot) => {
@@ -269,7 +268,7 @@ impl AddressLookup for DhtDiscovery {
     fn resolve(
         &self,
         endpoint_id: EndpointId,
-    ) -> Option<BoxStream<Result<LookupItem, LookupError>>> {
+    ) -> Option<BoxStream<std::result::Result<LookupItem, LookupError>>> {
         let discovery = self.clone();
         let peer_id = PeerId::from_endpoint_id(endpoint_id);
         let stream = n0_future::stream::once_future(async move {
@@ -318,8 +317,13 @@ async fn publish_loop(
 }
 
 fn announcement_item(identity: &SecretKey, socket_addrs: &[SocketAddr]) -> Option<MutableItem> {
-    let direct_data =
-        EndpointData::new(socket_addrs.iter().copied().map(TransportAddr::Ip).collect());
+    let direct_data = EndpointData::new(
+        socket_addrs
+            .iter()
+            .copied()
+            .map(TransportAddr::Ip)
+            .collect(),
+    );
     let info = EndpointInfo::from_parts(identity.public(), direct_data);
     let packet = info
         .to_pkarr_signed_packet(identity, ANNOUNCEMENT_TTL_SECS)
@@ -338,8 +342,13 @@ fn signed_packet_to_mutable_item(packet: &SignedPacket) -> MutableItem {
 }
 
 fn lookup_item_from_address(address: DirectAddress) -> LookupItem {
-    let data =
-        EndpointData::new(address.socket_addrs.into_iter().map(TransportAddr::Ip).collect());
+    let data = EndpointData::new(
+        address
+            .socket_addrs
+            .into_iter()
+            .map(TransportAddr::Ip)
+            .collect(),
+    );
     let info = EndpointInfo::from_parts(address.peer_id.as_endpoint_id(), data);
     LookupItem::new(info, PROVENANCE, None)
 }
@@ -485,13 +494,9 @@ mod tests {
             &identity,
             EndpointData::new(vec![TransportAddr::Ip(direct_addr(4000))]),
         );
-        let resolved = decode_announcement(
-            &item,
-            expected,
-            unix_now_micros(),
-            Duration::from_secs(60),
-        )
-        .expect("valid announcement");
+        let resolved =
+            decode_announcement(&item, expected, unix_now_micros(), Duration::from_secs(60))
+                .expect("valid announcement");
         assert_eq!(resolved.peer_id, expected);
         assert_eq!(resolved.socket_addrs, vec![direct_addr(4000)]);
     }
@@ -508,13 +513,9 @@ mod tests {
                 TransportAddr::Relay(relay),
             ]),
         );
-        let error = decode_announcement(
-            &item,
-            expected,
-            unix_now_micros(),
-            Duration::from_secs(60),
-        )
-        .expect_err("relay announcement must be rejected");
+        let error =
+            decode_announcement(&item, expected, unix_now_micros(), Duration::from_secs(60))
+                .expect_err("relay announcement must be rejected");
         assert!(matches!(error, P2pError::InvalidAnnouncement(_)));
     }
 
@@ -559,34 +560,30 @@ mod tests {
             i64::try_from(now).expect("timestamp fits i64"),
             None,
         );
-        let error = decode_announcement(
-            &malformed,
-            expected,
-            now,
-            Duration::from_secs(60),
-        )
-        .expect_err("malformed announcement must be rejected");
+        let error = decode_announcement(&malformed, expected, now, Duration::from_secs(60))
+            .expect_err("malformed announcement must be rejected");
         assert!(matches!(error, P2pError::InvalidAnnouncement(_)));
 
         let item = valid_item(
             &identity,
             EndpointData::new(vec![TransportAddr::Ip(direct_addr(4000))]),
         );
-        let wrong = decode_announcement(
-            &item,
-            peer_id(&other),
-            now,
-            Duration::from_secs(60),
-        )
-        .expect_err("wrong identity announcement must be rejected");
+        let wrong = decode_announcement(&item, peer_id(&other), now, Duration::from_secs(60))
+            .expect_err("wrong identity announcement must be rejected");
         assert!(matches!(wrong, P2pError::IdentityMismatch { .. }));
     }
 
     #[test]
     fn unusable_direct_addresses_are_rejected() {
         assert!(!is_valid_direct_addr(direct_addr(0)));
-        assert!(!is_valid_direct_addr(SocketAddr::from(([0, 0, 0, 0], 4000))));
-        assert!(!is_valid_direct_addr(SocketAddr::from(([224, 0, 0, 1], 4000))));
+        assert!(!is_valid_direct_addr(SocketAddr::from((
+            [0, 0, 0, 0],
+            4000
+        ))));
+        assert!(!is_valid_direct_addr(SocketAddr::from((
+            [224, 0, 0, 1],
+            4000
+        ))));
         assert!(is_valid_direct_addr(direct_addr(4000)));
     }
 

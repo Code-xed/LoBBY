@@ -375,10 +375,7 @@ impl P2pNode {
         if !self.trust.is_trusted(peer_id) {
             return Err(P2pError::UntrustedPeer(peer_id));
         }
-        let discovery = self
-            .discovery
-            .as_ref()
-            .ok_or(P2pError::DiscoveryDisabled)?;
+        let discovery = self.discovery.as_ref().ok_or(P2pError::DiscoveryDisabled)?;
         let address = discovery.resolve_direct(peer_id).await?;
         if !self.trust.is_trusted(peer_id) {
             return Err(P2pError::UntrustedPeer(peer_id));

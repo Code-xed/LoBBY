@@ -4,9 +4,7 @@ use std::time::Duration;
 
 use iroh::address_lookup::{EndpointData, EndpointInfo};
 use iroh::{SecretKey, TransportAddr};
-use lobby_p2p_core::{
-    DhtDiscoveryConfig, DirectAddress, NodeConfig, P2pError, P2pNode, PeerId,
-};
+use lobby_p2p_core::{DhtDiscoveryConfig, DirectAddress, NodeConfig, P2pError, P2pNode, PeerId};
 use n0_mainline::{DhtBuilder, MutableItem, Testnet};
 use tokio::time::{sleep, timeout, Instant};
 

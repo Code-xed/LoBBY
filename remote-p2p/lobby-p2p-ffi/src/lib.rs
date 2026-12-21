@@ -5,8 +5,8 @@ use std::time::Duration;
 use lobby_p2p_core::{
     DhtDiscoveryConfig as CoreDhtDiscoveryConfig, DirectAddress as CoreDirectAddress, NodeConfig,
     P2pError, P2pNode as CoreNode, PeerConnection as CorePeerConnection, PeerId,
-    PingReply as CorePingReply, RevokedPeer as CoreRevokedPeer,
-    TrustSnapshot as CoreTrustSnapshot, TrustedDevice as CoreTrustedDevice,
+    PingReply as CorePingReply, RevokedPeer as CoreRevokedPeer, TrustSnapshot as CoreTrustSnapshot,
+    TrustedDevice as CoreTrustedDevice,
 };
 
 uniffi::setup_scaffolding!();
@@ -249,10 +249,7 @@ impl P2pNode {
 
     /// Resolves a trusted peer's current direct addresses from Mainline DHT
     /// discovery.
-    pub async fn resolve_peer(
-        &self,
-        peer_id: String,
-    ) -> Result<DirectEndpointAddress, FfiError> {
+    pub async fn resolve_peer(&self, peer_id: String) -> Result<DirectEndpointAddress, FfiError> {
         let peer = parse_peer_id(&peer_id)?;
         let address = self.inner.resolve_peer(peer).await?;
         Ok(convert_direct_address(address))

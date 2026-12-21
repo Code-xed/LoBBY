@@ -136,7 +136,7 @@ if (experimentalRemoteP2p) {
     tasks.named("compileTestKotlin") {
         dependsOn(remoteP2pGenerateBindings)
     }
-    tasks.named("test") {
+    tasks.test {
         dependsOn(remoteP2pHostCargo, remoteP2pGenerateBindings)
         systemProperty("lobby.p2p.native.dir", remoteP2pHostLibrary.asFile.absolutePath)
     }

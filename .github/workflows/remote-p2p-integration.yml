@@ -120,6 +120,17 @@ jobs:
           done
           find app/build/generated/remoteP2p/kotlin -name '*.kt' -print
 
+      - name: Prepare opt-in debug APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk LoBBY-remote-p2p-debug.apk
+
+      - name: Upload opt-in debug APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          path: LoBBY-remote-p2p-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publish failure details
         if: failure()
         shell: bash

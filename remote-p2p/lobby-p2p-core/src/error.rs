@@ -10,10 +10,7 @@ pub enum P2pError {
     #[error("peer is not trusted: {0}")]
     UntrustedPeer(PeerId),
     #[error("peer identity mismatch: expected {expected}, got {actual}")]
-    IdentityMismatch {
-        expected: PeerId,
-        actual: PeerId,
-    },
+    IdentityMismatch { expected: PeerId, actual: PeerId },
     #[error("endpoint error: {0}")]
     Endpoint(String),
     #[error("connection error: {0}")]

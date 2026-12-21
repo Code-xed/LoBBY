@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use lobby_p2p_core::{DirectAddress, MAX_PAYLOAD_LEN, NodeConfig, P2pError, P2pNode, PeerId};
+use lobby_p2p_core::{DirectAddress, NodeConfig, P2pError, P2pNode, PeerId, MAX_PAYLOAD_LEN};
 
 fn loopback() -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], 0))
@@ -37,9 +37,15 @@ async fn trusted_peers_connect_directly_and_ping() {
 
     let reply = connection.ping(b"hello lobby").await.expect("first ping");
     assert_eq!(reply.payload.as_slice(), b"hello lobby".as_slice());
-    assert!(connection.is_direct(), "loopback connection must use a direct IP path");
+    assert!(
+        connection.is_direct(),
+        "loopback connection must use a direct IP path"
+    );
 
-    let second = connection.ping(b"second request").await.expect("second ping");
+    let second = connection
+        .ping(b"second request")
+        .await
+        .expect("second ping");
     assert_eq!(second.payload.as_slice(), b"second request".as_slice());
 
     connection.close();
@@ -74,7 +80,10 @@ async fn untrusted_incoming_handshake_is_rejected() {
         Ok(connection) => connection.ping(b"should not be served").await,
         Err(error) => Err(error),
     };
-    assert!(outcome.is_err(), "an untrusted incoming peer must not get an accepted session");
+    assert!(
+        outcome.is_err(),
+        "an untrusted incoming peer must not get an accepted session"
+    );
 
     client.close().await;
     server.close().await;
@@ -87,7 +96,10 @@ async fn revoking_a_peer_blocks_existing_connection_and_reconnect() {
     let address = b.local_address();
 
     let connection = a.connect(address.clone()).await.expect("initial connect");
-    let before = connection.ping(b"before").await.expect("ping before revoke");
+    let before = connection
+        .ping(b"before")
+        .await
+        .expect("ping before revoke");
     assert_eq!(before.payload.as_slice(), b"before".as_slice());
 
     a.revoke_peer(b_id);
@@ -104,7 +116,10 @@ async fn revoking_a_peer_blocks_existing_connection_and_reconnect() {
 
     a.trust_peer(b_id);
     let reconnected = a.connect(address).await.expect("reconnect after re-trust");
-    let again = reconnected.ping(b"again").await.expect("ping after re-trust");
+    let again = reconnected
+        .ping(b"again")
+        .await
+        .expect("ping after re-trust");
     assert_eq!(again.payload.as_slice(), b"again".as_slice());
 
     connection.close();
@@ -118,7 +133,10 @@ async fn receiving_peer_revocation_stops_existing_connection() {
     let (a, b) = bind_mutually_trusted_nodes().await;
     let connection = b.connect(a.local_address()).await.expect("connect");
 
-    let before = connection.ping(b"before").await.expect("ping before revoke");
+    let before = connection
+        .ping(b"before")
+        .await
+        .expect("ping before revoke");
     assert_eq!(before.payload.as_slice(), b"before".as_slice());
 
     // Revoke only on the receiving side; the dialing side still trusts `a`.
@@ -137,8 +155,7 @@ async fn dialing_a_different_identity_at_the_same_address_fails() {
     let c = bind_loopback_node().await;
 
     a.trust_peer(c.peer_id());
-    let wrong_identity_address =
-        DirectAddress::new(c.peer_id(), b.local_address().socket_addrs);
+    let wrong_identity_address = DirectAddress::new(c.peer_id(), b.local_address().socket_addrs);
 
     assert!(
         a.connect(wrong_identity_address).await.is_err(),
@@ -156,7 +173,10 @@ async fn oversized_payload_is_rejected_without_breaking_connection() {
     let connection = a.connect(b.local_address()).await.expect("connect");
     let oversized = [0u8; MAX_PAYLOAD_LEN + 1];
 
-    assert!(matches!(connection.ping(&oversized).await, Err(P2pError::Protocol(_))));
+    assert!(matches!(
+        connection.ping(&oversized).await,
+        Err(P2pError::Protocol(_))
+    ));
     let reply = connection.ping(b"still alive").await.expect("small ping");
     assert_eq!(reply.payload.as_slice(), b"still alive".as_slice());
 

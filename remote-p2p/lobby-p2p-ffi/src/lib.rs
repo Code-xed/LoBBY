@@ -154,9 +154,7 @@ impl P2pNode {
     ) -> Result<Arc<PeerConnection>, FfiError> {
         let address = build_direct_address(peer_id, direct_addrs)?;
         let connection = self.inner.connect(address).await?;
-        Ok(Arc::new(PeerConnection {
-            inner: connection,
-        }))
+        Ok(Arc::new(PeerConnection { inner: connection }))
     }
 
     /// Dials a trusted peer, sends one authenticated ping, and closes.

@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use iroh::address_lookup::AddrFilter;
 use iroh::endpoint::{
-    AfterHandshakeOutcome, BeforeConnectOutcome, Connection, EndpointHooks, PortmapperConfig,
-    presets,
+    presets, AfterHandshakeOutcome, BeforeConnectOutcome, Connection, EndpointHooks,
+    PortmapperConfig,
 };
 use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey};
 use tokio::task::JoinHandle;

@@ -38,7 +38,9 @@ pub(crate) fn encode_error_response(message: &str) -> Vec<u8> {
 pub(crate) fn decode_ping_request(frame: &[u8]) -> Result<&[u8]> {
     let (kind, payload) = decode_frame(frame)?;
     if kind != KIND_PING {
-        return Err(P2pError::Protocol(format!("unexpected request kind {kind}")));
+        return Err(P2pError::Protocol(format!(
+            "unexpected request kind {kind}"
+        )));
     }
     Ok(payload)
 }
@@ -47,8 +49,12 @@ pub(crate) fn decode_response(frame: &[u8]) -> Result<Response> {
     let (kind, payload) = decode_frame(frame)?;
     match kind {
         KIND_PONG => Ok(Response::Pong(payload.to_vec())),
-        KIND_ERROR => Ok(Response::Error(String::from_utf8_lossy(payload).into_owned())),
-        other => Err(P2pError::Protocol(format!("unexpected response kind {other}"))),
+        KIND_ERROR => Ok(Response::Error(
+            String::from_utf8_lossy(payload).into_owned(),
+        )),
+        other => Err(P2pError::Protocol(format!(
+            "unexpected response kind {other}"
+        ))),
     }
 }
 
@@ -82,7 +88,9 @@ fn decode_frame(frame: &[u8]) -> Result<(u8, &[u8])> {
     }
     let version = header[MAGIC.len()];
     if version != VERSION {
-        return Err(P2pError::Protocol(format!("unsupported protocol version {version}")));
+        return Err(P2pError::Protocol(format!(
+            "unsupported protocol version {version}"
+        )));
     }
     let kind = header[MAGIC.len() + 1];
     let len_offset = MAGIC.len() + 2;
@@ -136,26 +144,44 @@ mod tests {
     #[test]
     fn oversized_payloads_are_rejected() {
         let payload = [0u8; MAX_PAYLOAD_LEN + 1];
-        assert!(matches!(encode_ping_request(&payload), Err(P2pError::Protocol(_))));
+        assert!(matches!(
+            encode_ping_request(&payload),
+            Err(P2pError::Protocol(_))
+        ));
     }
 
     #[test]
     fn malformed_frames_are_rejected() {
-        assert!(matches!(decode_ping_request(&[0u8; 4]), Err(P2pError::Protocol(_))));
+        assert!(matches!(
+            decode_ping_request(&[0u8; 4]),
+            Err(P2pError::Protocol(_))
+        ));
 
         let mut bad_magic = encode_ping_request(b"x").expect("encode");
         bad_magic[0] ^= 0xff;
-        assert!(matches!(decode_ping_request(&bad_magic), Err(P2pError::Protocol(_))));
+        assert!(matches!(
+            decode_ping_request(&bad_magic),
+            Err(P2pError::Protocol(_))
+        ));
 
         let mut bad_version = encode_ping_request(b"x").expect("encode");
         bad_version[MAGIC.len()] = 99;
-        assert!(matches!(decode_ping_request(&bad_version), Err(P2pError::Protocol(_))));
+        assert!(matches!(
+            decode_ping_request(&bad_version),
+            Err(P2pError::Protocol(_))
+        ));
 
         let wrong_kind = encode_pong_response(b"x").expect("encode");
-        assert!(matches!(decode_ping_request(&wrong_kind), Err(P2pError::Protocol(_))));
+        assert!(matches!(
+            decode_ping_request(&wrong_kind),
+            Err(P2pError::Protocol(_))
+        ));
 
         let mut truncated = encode_ping_request(b"hello").expect("encode");
         truncated.pop();
-        assert!(matches!(decode_ping_request(&truncated), Err(P2pError::Protocol(_))));
+        assert!(matches!(
+            decode_ping_request(&truncated),
+            Err(P2pError::Protocol(_))
+        ));
     }
 }

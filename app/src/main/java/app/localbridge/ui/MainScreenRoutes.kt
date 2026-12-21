@@ -112,7 +112,12 @@ internal fun MainScreenRoutes(
         AndroidRemoteP2pDiagnosticsProvider(context.applicationContext)
     }
     val remoteP2pHomeController = remember(context) {
-        AndroidRemoteP2pHomeController(context.applicationContext)
+        AndroidRemoteP2pHomeController(
+            context = context.applicationContext,
+            onHistoryUpdated = {
+                runOnUi { transfer.refreshHistory(navigator.currentRoute.toLegacyPageId()) }
+            }
+        )
     }
     val remoteP2pScope = rememberCoroutineScope()
     var remoteP2pQrPayload by remember { mutableStateOf<List<String>?>(null) }

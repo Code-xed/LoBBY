@@ -4,7 +4,10 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import app.localbridge.ConfigBackupStore
+import app.localbridge.TransferHistoryStore
+import app.localbridge.shared.TransferHistoryEntry
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -50,7 +53,8 @@ import org.json.JSONObject
  * transfer offers with Accept/Decline popups and live progress/pause/cancel.
  */
 class AndroidRemoteP2pHomeController(
-    private val context: Context
+    private val context: Context,
+    private val onHistoryUpdated: () -> Unit = {}
 ) : RemoteP2pHomeController {
     override val available: Boolean = true
 
@@ -385,7 +389,7 @@ class AndroidRemoteP2pHomeController(
             status = "Preparing file offer…"
         )
         try {
-            val safeName = withContext(Dispatchers.IO) {
+            val (safeName, sentSize) = withContext(Dispatchers.IO) {
                 val name = sanitizeFileName(queryDisplayName(uri) ?: "shared-file.bin")
                 val target = File(shareCacheDir, name)
                 val input = context.contentResolver.openInputStream(uri)
@@ -403,11 +407,19 @@ class AndroidRemoteP2pHomeController(
                         throw err
                     }
                 }
-                name
+                recordHistory(
+                    fileName = name,
+                    peerId = peerId,
+                    size = target.length(),
+                    uri = uri.toString(),
+                    direction = "out"
+                )
+                Pair(name, target.length())
             }
+            onHistoryUpdated()
             state = state.copy(
                 sendingToPeerId = null,
-                status = "Offered $safeName to ${shortPeerId(peerId)}"
+                status = "Offered $safeName (${formatFileSize(sentSize)}) to ${shortPeerId(peerId)}"
             )
         } catch (cancelled: CancellationException) {
             state = state.copy(sendingToPeerId = null)
@@ -428,6 +440,7 @@ class AndroidRemoteP2pHomeController(
         val safeName = sanitizeFileName(offer.fileName)
         runTrackedDownload(
             fileName = safeName,
+            senderPeerId = offer.senderPeerId,
             totalBytes = offer.fileSize,
             totalChunks = offer.chunkCount.toLong()
         ) { handle ->
@@ -521,6 +534,7 @@ class AndroidRemoteP2pHomeController(
         val safeName = sanitizeFileName(info.fileName)
         runTrackedDownload(
             fileName = safeName,
+            senderPeerId = info.ownerPeerId,
             totalBytes = info.fileSize.toLong(),
             totalChunks = info.totalChunks.toLong()
         ) { handle ->
@@ -533,6 +547,7 @@ class AndroidRemoteP2pHomeController(
 
     private suspend fun runTrackedDownload(
         fileName: String,
+        senderPeerId: String,
         totalBytes: Long,
         totalChunks: Long,
         block: suspend (TransferHandle) -> app.localbridge.p2p.ffi.DownloadReportInfo
@@ -589,7 +604,18 @@ class AndroidRemoteP2pHomeController(
                     poller.cancel()
                 }
             }
-            val savedName = File(report.outputPath).name
+            val savedFile = File(report.outputPath)
+            val savedName = savedFile.name
+            withContext(Dispatchers.IO) {
+                recordHistory(
+                    fileName = savedName,
+                    peerId = senderPeerId,
+                    size = report.fileSize.toLong(),
+                    uri = savedFile.toURI().toString(),
+                    direction = "in"
+                )
+            }
+            onHistoryUpdated()
             state = state.copy(
                 activeTransfer = null,
                 status = "Saved $savedName (${formatFileSize(report.fileSize.toLong())}, verified)"
@@ -860,6 +886,35 @@ class AndroidRemoteP2pHomeController(
         if (publicDir != null && publicDir.exists() && publicDir.canWrite()) return publicDir
         return File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "LobbyShare/P2P")
             .apply { mkdirs() }
+    }
+
+    private fun recordHistory(
+        fileName: String,
+        peerId: String,
+        size: Long,
+        uri: String,
+        direction: String
+    ) {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        val mime = if (ext.isNotEmpty()) {
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        } else {
+            "application/octet-stream"
+        }
+        TransferHistoryStore.add(
+            context,
+            TransferHistoryEntry(
+                id = "p2p-${System.currentTimeMillis()}",
+                name = fileName,
+                sender = "P2P-${shortPeerId(peerId)}",
+                size = size,
+                mimeType = mime,
+                timestamp = System.currentTimeMillis(),
+                status = "completed",
+                uri = uri,
+                direction = direction
+            )
+        )
     }
 
     private fun shortPeerId(peerId: String): String =

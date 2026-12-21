@@ -9,7 +9,8 @@ import app.localbridge.shared.UnavailableRemoteP2pHomeController
 
 /** Stub Home controller compiled into default / F-Droid Android builds. */
 class AndroidRemoteP2pHomeController(
-    @Suppress("UNUSED_PARAMETER") context: Context
+    @Suppress("UNUSED_PARAMETER") context: Context,
+    @Suppress("UNUSED_PARAMETER") onHistoryUpdated: () -> Unit = {}
 ) : RemoteP2pHomeController {
     override val available: Boolean = false
     override val state: RemoteP2pUiState = UnavailableRemoteP2pHomeController.state

@@ -81,10 +81,15 @@ fun RemoteP2pDiagnosticsPanel(
                 steps = emptyList()
                 scope.launch {
                     val streamed = mutableListOf<String>()
+                    var finished = false
                     val result = try {
                         provider.runDirectLoopbackSelfTest { step ->
-                            streamed += step
-                            steps = streamed.toList()
+                            scope.launch {
+                                if (!finished) {
+                                    streamed += step
+                                    steps = streamed.toList()
+                                }
+                            }
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -95,6 +100,7 @@ fun RemoteP2pDiagnosticsPanel(
                             steps = streamed.toList()
                         )
                     } finally {
+                        finished = true
                         running = false
                     }
                     if (result.steps.isNotEmpty()) {

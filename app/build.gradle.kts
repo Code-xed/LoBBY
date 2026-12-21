@@ -132,10 +132,10 @@ if (experimentalRemoteP2p) {
         description = "Generates Kotlin UniFFI bindings for lobby-p2p-ffi"
         workingDir(remoteP2pRootDir.asFile)
         val outDir = remoteP2pGeneratedDir.get().asFile
-        val libraryFile = java.io.File(
-            remoteP2pJniLibsDir.get().asFile,
-            "arm64-v8a/liblobby_p2p_ffi.so"
-        )
+        val libraryFile = remoteP2pJniLibsDir
+            .get()
+            .file("arm64-v8a/liblobby_p2p_ffi.so")
+            .asFile
         inputs.file(libraryFile)
         inputs.file(rootProject.file("remote-p2p/lobby-p2p-ffi/uniffi.toml"))
         inputs.file(rootProject.file("remote-p2p/uniffi/android.toml"))

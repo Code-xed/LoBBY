@@ -19,9 +19,17 @@ async fn bind_loopback_node() -> Arc<P2pNode> {
 
 async fn bind_loopback_node_at(addr: SocketAddr, mut config: NodeConfig) -> Arc<P2pNode> {
     config.bind_addrs = vec![addr];
-    P2pNode::bind(config)
-        .await
-        .expect("bind loopback node at address")
+    let mut last_err = None;
+    for _ in 0..80 {
+        match P2pNode::bind(config.clone()).await {
+            Ok(node) => return node,
+            Err(err) => {
+                last_err = Some(err);
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }
+    }
+    panic!("bind loopback node at address: {:?}", last_err.unwrap());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

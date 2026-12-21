@@ -578,6 +578,34 @@ internal fun resolveRadarCaption(
     if (hasActionableNotice) return trimmed
 
     val direct = transportMode == DiscoveryTransportMode.WIFI_DIRECT
+    val remoteP2p = transportMode == DiscoveryTransportMode.REMOTE_P2P
+    if (remoteP2p) {
+        return if (circuitTheme) {
+            when (state) {
+                DiscoveryUiState.Off -> "P2P array offline · Tap Turn on"
+                DiscoveryUiState.Starting -> "Opening direct P2P channel…"
+                is DiscoveryUiState.Scanning -> if (deviceCount == 0) {
+                    "No paired P2P peers yet · Invite below"
+                } else {
+                    "$deviceCount paired P2P ${if (deviceCount == 1) "beacon" else "beacons"} ready"
+                }
+                DiscoveryUiState.Stalled -> "Awaiting direct P2P peer…"
+                is DiscoveryUiState.Error -> state.reason
+            }
+        } else {
+            when (state) {
+                DiscoveryUiState.Off -> "P2P pond at rest · Tap Turn on"
+                DiscoveryUiState.Starting -> "Opening direct P2P ripples…"
+                is DiscoveryUiState.Scanning -> if (deviceCount == 0) {
+                    "No paired P2P peers yet · Invite below"
+                } else {
+                    "$deviceCount paired P2P ${if (deviceCount == 1) "peer" else "peers"} ready"
+                }
+                DiscoveryUiState.Stalled -> "Awaiting direct P2P peer…"
+                is DiscoveryUiState.Error -> state.reason
+            }
+        }
+    }
     return if (circuitTheme) {
         when (state) {
             DiscoveryUiState.Off -> if (direct) "Direct beam offline · Tap Turn on" else "Subspace array offline · Tap Turn on"

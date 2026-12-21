@@ -149,14 +149,30 @@ fun HomeScreen(
     var activePeerSheetDevice by remember { mutableStateOf<DiscoveredDevice?>(null) }
     val remoteP2pActive = remoteP2pController.available &&
         transportMode == DiscoveryTransportMode.REMOTE_P2P
+    val remoteP2pDevices = remember(remoteP2pController.available, remoteP2pController.state.trustedPeers) {
+        if (remoteP2pController.available) {
+            remoteP2pController.state.trustedPeers.map { it.toDiscoveredDevice() }
+        } else {
+            emptyList()
+        }
+    }
+    val radarRunning = if (remoteP2pActive) remoteP2pController.state.running else running
+    val radarStatus = if (remoteP2pActive) remoteP2pController.state.status else status
+    val radarDevices = if (remoteP2pActive) remoteP2pDevices else nearbyDevices
+    val radarToggle: () -> Unit = if (remoteP2pActive) {
+        { sheetScope.launch { remoteP2pController.toggleNode() } }
+    } else {
+        onToggleServer
+    }
 
-    val discoveryState = remember(running, nearbyDevices.size, status) {
+    val discoveryState = remember(radarRunning, radarDevices.size, radarStatus, remoteP2pActive, remoteP2pController.state.startingOrStopping) {
         when {
-            !running && (status.contains("failed", ignoreCase = true) || status.contains("denied", ignoreCase = true)) ->
-                DiscoveryUiState.Error(status)
-            !running -> DiscoveryUiState.Off
-            nearbyDevices.isEmpty() && status.startsWith("Starting", ignoreCase = true) -> DiscoveryUiState.Starting
-            else -> DiscoveryUiState.Scanning(nearbyDevices.size)
+            remoteP2pActive && remoteP2pController.state.startingOrStopping -> DiscoveryUiState.Starting
+            !radarRunning && (radarStatus.contains("failed", ignoreCase = true) || radarStatus.contains("denied", ignoreCase = true)) ->
+                DiscoveryUiState.Error(radarStatus)
+            !radarRunning -> DiscoveryUiState.Off
+            radarDevices.isEmpty() && radarStatus.startsWith("Starting", ignoreCase = true) -> DiscoveryUiState.Starting
+            else -> DiscoveryUiState.Scanning(radarDevices.size)
         }
     }
 
@@ -273,75 +289,63 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SectionLabel(if (remoteP2pActive) "DIRECT P2P" else "NEARBY RADAR")
-            if (!remoteP2pActive) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!remoteP2pController.available) {
-                        val homeChipSpec = LocalLobbyThemeSpec.current
-                        val chipBase = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = if (homeChipSpec.isGlass) Color.Transparent else chipBase,
-                            modifier = Modifier
-                                .lobbyPressable(shape = CircleShape) {
-                                    val next = if (transportMode == DiscoveryTransportMode.LAN_MDNS) {
-                                        DiscoveryTransportMode.WIFI_DIRECT
-                                    } else {
-                                        DiscoveryTransportMode.LAN_MDNS
-                                    }
-                                    onSelectTransportMode(next)
-                                }
-                                .let {
-                                    if (homeChipSpec.isGlass) it.lobbyGlassSurface(CircleShape, homeChipSpec, chipBase, fillAlpha = 0.86f, strokeWidthDp = 0.85f) else it
-                                }
-                        ) {
-                            Text(
-                                text = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) "Wi-Fi Direct 5G" else "LAN Wi-Fi",
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
+            SectionLabel(if (remoteP2pActive) "DIRECT P2P RADAR" else "NEARBY RADAR")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!remoteP2pController.available) {
+                    val homeChipSpec = LocalLobbyThemeSpec.current
+                    val chipBase = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (homeChipSpec.isGlass) Color.Transparent else chipBase,
+                        modifier = Modifier
+                            .lobbyPressable(shape = CircleShape) {
+                                val next = if (transportMode == DiscoveryTransportMode.LAN_MDNS) {
+                                    DiscoveryTransportMode.WIFI_DIRECT
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    DiscoveryTransportMode.LAN_MDNS
                                 }
-                            )
-                        }
+                                onSelectTransportMode(next)
+                            }
+                            .let {
+                                if (homeChipSpec.isGlass) it.lobbyGlassSurface(CircleShape, homeChipSpec, chipBase, fillAlpha = 0.86f, strokeWidthDp = 0.85f) else it
+                            }
+                    ) {
+                        Text(
+                            text = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) "Wi-Fi Direct 5G" else "LAN Wi-Fi",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
                     }
-                    TextButton(onClick = { showDeviceListSheet = true }) {
-                        Text(if (nearbyDevices.isEmpty()) "List view" else "List (${nearbyDevices.size})")
-                    }
+                }
+                TextButton(onClick = { showDeviceListSheet = true }) {
+                    Text(if (radarDevices.isEmpty()) "List view" else "List (${radarDevices.size})")
                 }
             }
         }
-        if (remoteP2pActive) {
-            RemoteP2pHomePanel(
-                controller = remoteP2pController,
-                onOpenPeerOptions = { peer -> activePeerSheetDevice = peer },
-                onCopyText = onCopyRemoteP2pText,
-                onPasteClipboard = onPasteRemoteP2pClipboard,
-                onShareText = onShareRemoteP2pText,
-                onShowQrToken = onShowRemoteP2pQr,
-                onPeerPaired = onRemoteP2pPeerPaired
-            )
-        } else if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+        if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
             CircuitFlashRadar(
                 localDeviceName = localDeviceName,
                 discoveryState = discoveryState,
-                devices = if (running) nearbyDevices else emptyList(),
+                devices = if (radarRunning) radarDevices else emptyList(),
                 selectedDevice = selectedDevice,
-                isTrustedDevice = isTrustedDevice,
+                isTrustedDevice = { it.host.startsWith("remotep2p://") || isTrustedDevice(it) },
                 onSelectDevice = { activePeerSheetDevice = it },
                 onOpenOverflowSheet = { showDeviceListSheet = true },
                 settings = circuitFlashSettings,
                 transportMode = transportMode,
-                serverStatus = status,
-                running = running,
-                onToggleServer = onToggleServer,
+                serverStatus = radarStatus,
+                running = radarRunning,
+                onToggleServer = radarToggle,
                 localAvatarId = localAvatarId,
                 localAvatarColorId = localAvatarColorId,
                 localPlatform = localPlatform
@@ -350,18 +354,28 @@ fun HomeScreen(
             PondRadar(
                 localDeviceName = localDeviceName,
                 discoveryState = discoveryState,
-                devices = if (running) nearbyDevices else emptyList(),
+                devices = if (radarRunning) radarDevices else emptyList(),
                 selectedDevice = selectedDevice,
-                isTrustedDevice = isTrustedDevice,
+                isTrustedDevice = { it.host.startsWith("remotep2p://") || isTrustedDevice(it) },
                 onSelectDevice = { activePeerSheetDevice = it },
                 onOpenOverflowSheet = { showDeviceListSheet = true },
                 transportMode = transportMode,
-                serverStatus = status,
-                running = running,
-                onToggleServer = onToggleServer,
+                serverStatus = radarStatus,
+                running = radarRunning,
+                onToggleServer = radarToggle,
                 localAvatarId = localAvatarId,
                 localAvatarColorId = localAvatarColorId,
                 localPlatform = localPlatform
+            )
+        }
+        if (remoteP2pActive) {
+            RemoteP2pHomePanel(
+                controller = remoteP2pController,
+                onCopyText = onCopyRemoteP2pText,
+                onPasteClipboard = onPasteRemoteP2pClipboard,
+                onShareText = onShareRemoteP2pText,
+                onShowQrToken = onShowRemoteP2pQr,
+                onPeerPaired = onRemoteP2pPeerPaired
             )
         }
     }
@@ -555,23 +569,24 @@ fun HomeScreen(
         LobbySheet(onDismissRequest = { showDeviceListSheet = false }) {
             val closeSheet = LocalSheetClose.current
             SheetHeader(
-                title = "Nearby devices",
-                subtitle = if (nearbyDevices.isEmpty()) "None found" else "${nearbyDevices.size} found",
+                title = if (remoteP2pActive) "Paired P2P devices" else "Nearby devices",
+                subtitle = if (radarDevices.isEmpty()) "None found" else "${radarDevices.size} found",
                 icon = PhosphorIcons.Bold.Users
             )
-            if (nearbyDevices.isEmpty()) {
+            if (radarDevices.isEmpty()) {
                 Text(
-                    "Turn on LoBBY on another device on the same Wi-Fi or hotspot.",
+                    if (remoteP2pActive) "Invite a device below to add it to your Direct P2P radar."
+                    else "Turn on LoBBY on another device on the same Wi-Fi or hotspot.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )
             } else {
                 LobbySection {
-                    nearbyDevices.forEachIndexed { index, device ->
-                        val trusted = isTrustedDevice(device)
+                    radarDevices.forEachIndexed { index, device ->
+                        val trusted = device.host.startsWith("remotep2p://") || isTrustedDevice(device)
                         LobbyGroupItem(
                             index = index,
-                            count = nearbyDevices.size,
+                            count = radarDevices.size,
                             selected = selectedDevice?.baseUrl == device.baseUrl,
                             onClick = {
                                 closeSheet()

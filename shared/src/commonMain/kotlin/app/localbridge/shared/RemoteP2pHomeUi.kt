@@ -305,7 +305,6 @@ private fun ModeSegment(
 @Composable
 fun RemoteP2pHomePanel(
     controller: RemoteP2pHomeController,
-    onOpenPeerOptions: (DiscoveredDevice) -> Unit,
     onCopyText: (label: String, value: String) -> Unit,
     onPasteClipboard: () -> String? = { null },
     onShareText: (title: String, value: String) -> Unit = { _, _ -> },
@@ -431,60 +430,47 @@ fun RemoteP2pHomePanel(
             }
         }
 
-        // Stop node is ALWAYS enabled so a stuck peer can never lock the UI.
-        LobbySection(title = "Direct P2P", accent = MaterialTheme.colorScheme.primary) {
+        // Compact P2P controls (Start/Stop and paired beacons live on the radar above).
+        LobbySection(title = "Direct P2P options", accent = MaterialTheme.colorScheme.primary) {
             LobbyGroupItem(index = 0, count = 2) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = state.status,
-                                color = if (state.lastError != null) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (state.peerId.isNotBlank()) {
-                                    "ID ${shortId(state.peerId)} · Direct QUIC, no relay"
-                                } else {
-                                    "Direct QUIC only · No relay fallback"
-                                },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.5.sp
-                            )
-                        }
-                        if (state.peerId.isNotBlank()) {
-                            IconActionPill(
-                                icon = PhosphorIcons.Bold.Copy,
-                                label = "ID",
-                                onClick = { onCopyText("Peer ID", state.peerId) }
-                            )
-                        }
+                        Text(
+                            text = state.lastError ?: state.status,
+                            color = if (state.lastError != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = if (state.peerId.isNotBlank()) {
+                                "ID ${shortId(state.peerId)} · Direct QUIC, no relay"
+                            } else {
+                                "Direct QUIC only · No relay fallback"
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 11.sp
+                        )
                     }
-                    LobbyPrimaryButton(
-                        text = if (state.running) "Stop node" else "Start node",
-                        icon = PhosphorIcons.Bold.Power,
-                        loading = state.startingOrStopping,
-                        enabled = true,
-                        onClick = {
-                            feedback.playHaptic(HapticEvent.MEDIUM)
-                            scope.launch { controller.toggleNode() }
-                        }
-                    )
+                    if (state.peerId.isNotBlank()) {
+                        IconActionPill(
+                            icon = PhosphorIcons.Bold.Copy,
+                            label = "ID",
+                            onClick = { onCopyText("Peer ID", state.peerId) }
+                        )
+                    }
                 }
             }
             LobbyGroupItem(index = 1, count = 2) {
@@ -496,74 +482,6 @@ fun RemoteP2pHomePanel(
                     icon = PhosphorIcons.Bold.Globe,
                     accent = Color(0xFF64B5F6)
                 )
-            }
-        }
-
-        // Paired devices — LAN-style: tap Send to push a file directly, Ping, or Revoke.
-        // Revoke is ALWAYS enabled when running so a faulty peer can always be removed.
-        LobbySection(
-            title = "Paired devices (${state.trustedPeers.size})",
-            accent = Color(0xFF25C7B2)
-        ) {
-            if (state.trustedPeers.isEmpty()) {
-                LobbyGroupItem(index = 0, count = 1) {
-                    Text(
-                        text = "No paired devices yet. Invite a device below to start sending files directly.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            } else {
-                state.trustedPeers.forEachIndexed { index, peer ->
-                    val peerDevice = peer.toDiscoveredDevice()
-                    LobbyGroupItem(
-                        index = index,
-                        count = state.trustedPeers.size,
-                        onClick = { onOpenPeerOptions(peerDevice) }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "Peer ${shortId(peer.peerId)}",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = JetBrainsMonoFamily(),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                val subtitle = when {
-                                    state.pingingPeerId == peer.peerId -> "Pinging…"
-                                    state.sendingToPeerId == peer.peerId -> "Sending offer…"
-                                    peer.lastStatus.isNotBlank() -> peer.lastStatus
-                                    peer.knownAddrs.isNotEmpty() -> peer.knownAddrs.first()
-                                    else -> "Paired · Tap for Send / Ping / Remove"
-                                }
-                                Text(
-                                    text = subtitle,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = "Send",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
             }
         }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
+import app.localbridge.ConfigBackupStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -852,15 +853,12 @@ class AndroidRemoteP2pHomeController(
 
     private fun resolveDownloadDir(): File {
         val publicDir = try {
-            File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "LoBBY/RemoteP2P"
-            ).apply { mkdirs() }
+            File(ConfigBackupStore.ensureDefaultShareFolder(), "P2P").apply { mkdirs() }
         } catch (_: Throwable) {
             null
         }
         if (publicDir != null && publicDir.exists() && publicDir.canWrite()) return publicDir
-        return File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "RemoteP2P")
+        return File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "LobbyShare/P2P")
             .apply { mkdirs() }
     }
 

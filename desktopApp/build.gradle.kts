@@ -73,7 +73,8 @@ dependencies {
     testImplementation(kotlin("test-junit5"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     if (experimentalRemoteP2p) {
-        // Required by the generated UniFFI Kotlin bindings.
+        // Public plugin API contract + UniFFI runtime dependencies.
+        implementation(project(":plugins:remote-connectivity"))
         implementation("net.java.dev.jna:jna:5.15.0")
         implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     }

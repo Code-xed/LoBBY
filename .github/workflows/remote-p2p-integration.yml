@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'remote-p2p/**'
+      - 'plugins/remote-connectivity/**'
+      - 'settings.gradle.kts'
       - 'app/build.gradle.kts'
       - 'app/src/remoteP2p*/**'
       - 'app/src/main/java/app/localbridge/ui/MainScreenRoutes.kt'
@@ -20,6 +22,8 @@ on:
       - main
     paths:
       - 'remote-p2p/**'
+      - 'plugins/remote-connectivity/**'
+      - 'settings.gradle.kts'
       - 'app/build.gradle.kts'
       - 'app/src/remoteP2p*/**'
       - 'app/src/main/java/app/localbridge/ui/MainScreenRoutes.kt'
@@ -168,7 +172,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          gradle --no-daemon :desktopApp:test :desktopApp:prepareAppResources -Plobby.experimental.remoteP2p=true 2>&1 | tee desktop-p2p.log
+          gradle --no-daemon :plugins:remote-connectivity:test :desktopApp:test :desktopApp:prepareAppResources -Plobby.experimental.remoteP2p=true 2>&1 | tee desktop-p2p.log
 
       - name: Verify staged and prepared native resources
         shell: bash
@@ -234,7 +238,7 @@ jobs:
       - name: Run opt-in Windows desktop tests and stage app resources
         shell: pwsh
         run: |
-          gradle --no-daemon :desktopApp:test --tests "app.localbridge.p2p.DesktopRemoteP2pLoopbackTest" :desktopApp:prepareAppResources "-Plobby.experimental.remoteP2p=true" 2>&1 | Tee-Object -FilePath desktop-p2p-windows.log
+          gradle --no-daemon :plugins:remote-connectivity:test :desktopApp:test --tests "app.localbridge.p2p.DesktopRemoteP2pLoopbackTest" --tests "app.localbridge.p2p.DesktopRemoteP2pPluginTest" :desktopApp:prepareAppResources "-Plobby.experimental.remoteP2p=true" 2>&1 | Tee-Object -FilePath desktop-p2p-windows.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify Windows DLL staged and prepared

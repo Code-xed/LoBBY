@@ -135,7 +135,17 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
 - `.github/workflows/remote-p2p-integration.yml` validates the opt-in Android
   and desktop integration on GitHub Actions.
 
-iOS packaging and the public plugin API remain deferred to Phases 7 (iOS) and 8.
+### Phase 8 — public plugin API
+
+- Standalone `:plugins:remote-connectivity` module defines the stable Kotlin
+  `RemoteP2P`, `RemotePeerConnection`, `RemoteP2pPlugin`, and
+  `RemoteP2pPluginRegistry` interfaces with no native dependencies and no
+  relay/TURN options.
+- Opt-in `AndroidRemoteP2pPlugin` and `DesktopRemoteP2pPlugin` adapters wrap
+  `lobby-p2p-ffi` behind `-Plobby.experimental.remoteP2p=true`, keeping all
+  security checks in `lobby-p2p-core`.
+
+iOS native library packaging remains deferred.
 
 ## Local commands (CI is authoritative)
 

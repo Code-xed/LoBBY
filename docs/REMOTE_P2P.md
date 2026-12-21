@@ -1,11 +1,11 @@
 # Remote P2P (experimental)
 
 LoBBY Remote P2P is an experimental, relay-free direct transport branch targeting
-the architecture in `P2P-DRAFT.md`. The draft defines 8 phases; Phases 1–7 are
-implemented. It lives in `remote-p2p/` as a separate Rust workspace. Phase 7
-adds opt-in Android and Windows/desktop integration behind a Gradle property;
-default builds, UI, and screenshots remain unchanged, and iOS packaging plus the
-public plugin API remain deferred.
+the architecture in `P2P-DRAFT.md`. All 8 planned phases are implemented:
+the Rust workspace lives in `remote-p2p/`, opt-in Android and Windows/desktop
+native packaging sits behind `-Plobby.experimental.remoteP2p=true`, and the
+public plugin API lives in `plugins/remote-connectivity/`. Default builds, UI,
+and screenshots remain unchanged; iOS native packaging remains deferred.
 
 ## Implemented slices
 
@@ -181,7 +181,26 @@ public plugin API remain deferred.
   the opt-in Android debug APK packaging and the opt-in Linux/Windows desktop
   tests and resource staging. Existing default workflows stay authoritative for
   default builds and iOS compilation.
-- **Deferred:** iOS native packaging and the public plugin API (Phase 8).
+- **Deferred:** iOS native packaging.
+
+### Phase 8 — public plugin API
+
+- **Standalone API module:** `plugins/remote-connectivity/` (`:plugins:remote-connectivity`)
+  provides a pure Kotlin/JVM contract (`RemoteP2P`, `RemotePeerConnection`,
+  `RemoteP2pPlugin`, `RemoteP2pPluginRegistry`, `UnavailableRemoteP2P`, and
+  typed value/error models) with zero native binaries or Rust dependencies.
+- **Security stays in Rust:** the public API exposes no relay/TURN options;
+  trust verification, revocation, manifest validation, and fail-closed
+  no-relay enforcement remain inside `lobby-p2p-core`.
+- **Opt-in native adapters:** `AndroidRemoteP2pPlugin` / `AndroidRemoteP2P` and
+  `DesktopRemoteP2pPlugin` / `DesktopRemoteP2P` wrap the generated UniFFI
+  bindings when `-Plobby.experimental.remoteP2p=true` is passed. Default builds
+  do not depend on `:plugins:remote-connectivity`.
+- **Tests:** `RemoteP2pPluginRegistryTest` validates versioning, duplicate
+  rejection, fail-closed unavailable behavior, and lifecycle contracts;
+  `DesktopRemoteP2pPluginTest` exercises pairing, direct ping, single-file
+  sharing, download with seeding, bitfield fetch, and revocation over the real
+  Rust library.
 
 ## Verification
 
@@ -207,5 +226,5 @@ loopback endpoints and verify:
 
 ## Deferred
 
-- iOS native library packaging and KMP APIs
-- Public plugin API (Phase 8)
+- iOS native library packaging and KMP bindings
+- Full UI wiring for remote pairing, DHT discovery, file send/receive, and swarm downloads (Phase 7 currently wires only the loopback diagnostics self-test)

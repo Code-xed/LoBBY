@@ -164,14 +164,14 @@ class DesktopRemoteP2pDiagnosticsProvider : RemoteP2pDiagnosticsProvider {
         }
     }
 
-    private companion object {
+    internal companion object {
         const val LOOPBACK_BIND = "127.0.0.1:0"
         const val LIBRARY_OVERRIDE_PROPERTY = "uniffi.component.lobby_p2p_ffi.libraryOverride"
         const val LOBBY_NATIVE_DIR_PROPERTY = "lobby.p2p.native.dir"
         const val COMPOSE_RESOURCES_DIR_PROPERTY = "compose.application.resources.dir"
         const val LIBRARY_BASE_NAME = "lobby_p2p_ffi"
 
-        fun resolveNativeLibrary(): File? {
+        internal fun resolveNativeLibrary(): File? {
             val fileName = System.mapLibraryName(LIBRARY_BASE_NAME)
 
             fun resolvePath(raw: String?): File? {

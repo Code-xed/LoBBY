@@ -1,4 +1,4 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
 rootProject.name = "LocalBridge"
-include(":app", ":shared", ":desktopApp")
+include(":app", ":shared", ":desktopApp", ":plugins:remote-connectivity")

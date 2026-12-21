@@ -233,7 +233,10 @@ mod tests {
             classify_direct_addr(global_v6),
             Some(AddressClass::GlobalIpv6)
         );
-        assert_eq!(classify_direct_addr(ula_v6), Some(AddressClass::PrivateIpv6));
+        assert_eq!(
+            classify_direct_addr(ula_v6),
+            Some(AddressClass::PrivateIpv6)
+        );
         assert_eq!(
             classify_direct_addr(link_v6),
             Some(AddressClass::PrivateIpv6)
@@ -242,7 +245,10 @@ mod tests {
             classify_direct_addr(public_v4),
             Some(AddressClass::PublicIpv4)
         );
-        assert_eq!(classify_direct_addr(lan_v4), Some(AddressClass::PrivateIpv4));
+        assert_eq!(
+            classify_direct_addr(lan_v4),
+            Some(AddressClass::PrivateIpv4)
+        );
         assert_eq!(
             classify_direct_addr(cgnat_v4),
             Some(AddressClass::PrivateIpv4)

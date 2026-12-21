@@ -450,7 +450,9 @@ impl P2pNode {
                             let actual = PeerId::from_endpoint_id(connection.remote_id());
                             if actual != peer_id {
                                 connection.close(1u32.into(), b"peer identity mismatch");
-                                Err(format!("identity mismatch: expected {peer_id}, got {actual}"))
+                                Err(format!(
+                                    "identity mismatch: expected {peer_id}, got {actual}"
+                                ))
                             } else if !trust.is_trusted(peer_id) {
                                 connection.close(1u32.into(), b"peer not trusted");
                                 Err("peer is not trusted".to_string())

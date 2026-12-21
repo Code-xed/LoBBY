@@ -244,7 +244,14 @@ impl P2pNode {
     ) -> Result<Arc<Self>, FfiError> {
         let discovery = discovery.map(convert_discovery_config).transpose()?;
         let connectivity = convert_connectivity_config(connectivity)?;
-        bind_node(secret_key, trusted_peers, bind_addrs, discovery, connectivity).await
+        bind_node(
+            secret_key,
+            trusted_peers,
+            bind_addrs,
+            discovery,
+            connectivity,
+        )
+        .await
     }
 
     /// Direct candidate addresses ordered by reachability (IPv6 global first).

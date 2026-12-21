@@ -89,7 +89,10 @@ async fn mixed_unreachable_and_valid_candidates_selects_working_route() {
         .await
         .expect("should connect via live loopback candidate");
     assert!(conn.is_direct());
-    assert!(b.local_address().socket_addrs.contains(&report.selected_addr));
+    assert!(b
+        .local_address()
+        .socket_addrs
+        .contains(&report.selected_addr));
     assert_eq!(report.selected_class, AddressClass::Loopback);
     assert!(report.attempts.iter().any(|attempt| attempt.succeeded));
 

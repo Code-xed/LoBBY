@@ -3,9 +3,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lobby_p2p_core::{
-    DhtDiscoveryConfig as CoreDhtDiscoveryConfig, DirectAddress as CoreDirectAddress, NodeConfig,
-    P2pError, P2pNode as CoreNode, PeerConnection as CorePeerConnection, PeerId,
-    PingReply as CorePingReply, RevokedPeer as CoreRevokedPeer, TrustSnapshot as CoreTrustSnapshot,
+    AddressClass as CoreAddressClass, ClassifiedAddress as CoreClassifiedAddress,
+    ConnectivityAttempt as CoreConnectivityAttempt, ConnectivityConfig as CoreConnectivityConfig,
+    ConnectivityReport as CoreConnectivityReport, DhtDiscoveryConfig as CoreDhtDiscoveryConfig,
+    DirectAddress as CoreDirectAddress, NodeConfig, P2pError, P2pNode as CoreNode,
+    PeerConnection as CorePeerConnection, PeerId, PingReply as CorePingReply,
+    RevokedPeer as CoreRevokedPeer, TrustSnapshot as CoreTrustSnapshot,
     TrustedDevice as CoreTrustedDevice,
 };
 
@@ -42,7 +45,8 @@ impl From<P2pError> for FfiError {
             }
             P2pError::Endpoint(reason)
             | P2pError::Connection(reason)
-            | P2pError::Transport(reason) => Self::Network(reason),
+            | P2pError::Transport(reason)
+            | P2pError::NoDirectRoute(reason) => Self::Network(reason),
             P2pError::Protocol(reason) => Self::Protocol(reason),
             P2pError::InvalidInvitation(reason) | P2pError::PairingRejected(reason) => {
                 Self::Pairing(reason)
@@ -114,6 +118,71 @@ pub struct DhtDiscoveryConfigInfo {
     pub republish_interval_secs: u64,
 }
 
+/// Reachability class assigned to a direct UDP candidate address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AddressClass {
+    GlobalIpv6,
+    PublicIpv4,
+    PrivateIpv6,
+    PrivateIpv4,
+    Loopback,
+}
+
+/// A direct socket address tagged with its reachability class.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ClassifiedAddressInfo {
+    pub socket_addr: String,
+    pub class: AddressClass,
+}
+
+/// Direct-only NAT traversal configuration.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ConnectivityConfigInfo {
+    pub enable_portmapper: bool,
+    pub hole_punch_attempts: u32,
+    pub hole_punch_interval_ms: u64,
+    pub attempt_timeout_ms: u64,
+    pub total_timeout_ms: u64,
+}
+
+/// Diagnostic outcome for a single direct candidate probe.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ConnectivityAttemptInfo {
+    pub addr: String,
+    pub class: AddressClass,
+    pub round: u32,
+    pub succeeded: bool,
+    pub duration_micros: u64,
+    pub error: Option<String>,
+}
+
+/// Summary of direct-only NAT traversal negotiation.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ConnectivityReportInfo {
+    pub selected_addr: String,
+    pub selected_class: AddressClass,
+    pub rounds_attempted: u32,
+    pub attempts: Vec<ConnectivityAttemptInfo>,
+}
+
+/// Connected peer handle paired with its direct traversal report.
+#[derive(uniffi::Object)]
+pub struct DirectConnectResult {
+    connection: Arc<PeerConnection>,
+    report: ConnectivityReportInfo,
+}
+
+#[uniffi::export]
+impl DirectConnectResult {
+    pub fn connection(&self) -> Arc<PeerConnection> {
+        self.connection.clone()
+    }
+
+    pub fn report(&self) -> ConnectivityReportInfo {
+        self.report.clone()
+    }
+}
+
 /// Direct-only, trust-gated LoBBY P2P node.
 #[derive(uniffi::Object)]
 pub struct P2pNode {
@@ -133,7 +202,14 @@ impl P2pNode {
         trusted_peers: Vec<String>,
         bind_addrs: Vec<String>,
     ) -> Result<Arc<Self>, FfiError> {
-        bind_node(secret_key, trusted_peers, bind_addrs, None).await
+        bind_node(
+            secret_key,
+            trusted_peers,
+            bind_addrs,
+            None,
+            CoreConnectivityConfig::default(),
+        )
+        .await
     }
 
     /// Creates and binds a direct-only endpoint with optional Mainline DHT
@@ -146,7 +222,38 @@ impl P2pNode {
         discovery: DhtDiscoveryConfigInfo,
     ) -> Result<Arc<Self>, FfiError> {
         let discovery = convert_discovery_config(discovery)?;
-        bind_node(secret_key, trusted_peers, bind_addrs, Some(discovery)).await
+        bind_node(
+            secret_key,
+            trusted_peers,
+            bind_addrs,
+            Some(discovery),
+            CoreConnectivityConfig::default(),
+        )
+        .await
+    }
+
+    /// Creates and binds a direct-only endpoint with explicit NAT traversal
+    /// settings and optional Mainline DHT discovery.
+    #[uniffi::constructor]
+    pub async fn new_with_nat_traversal(
+        secret_key: Option<Vec<u8>>,
+        trusted_peers: Vec<String>,
+        bind_addrs: Vec<String>,
+        discovery: Option<DhtDiscoveryConfigInfo>,
+        connectivity: ConnectivityConfigInfo,
+    ) -> Result<Arc<Self>, FfiError> {
+        let discovery = discovery.map(convert_discovery_config).transpose()?;
+        let connectivity = convert_connectivity_config(connectivity)?;
+        bind_node(secret_key, trusted_peers, bind_addrs, discovery, connectivity).await
+    }
+
+    /// Direct candidate addresses ordered by reachability (IPv6 global first).
+    pub fn candidate_addresses(&self) -> Vec<ClassifiedAddressInfo> {
+        self.inner
+            .candidate_addresses()
+            .into_iter()
+            .map(convert_classified_address)
+            .collect()
     }
 
     /// Hex-encoded Ed25519 endpoint identity of this node.
@@ -263,6 +370,35 @@ impl P2pNode {
         Ok(Arc::new(PeerConnection { inner: connection }))
     }
 
+    /// Establishes a direct-only connection using prioritized candidate probes
+    /// and bounded hole-punching rounds, returning traversal diagnostics.
+    pub async fn connect_with_report(
+        &self,
+        peer_id: String,
+        direct_addrs: Vec<String>,
+    ) -> Result<Arc<DirectConnectResult>, FfiError> {
+        let address = build_direct_address(peer_id, direct_addrs)?;
+        let (connection, report) = self.inner.connect_with_report(address).await?;
+        Ok(Arc::new(DirectConnectResult {
+            connection: Arc::new(PeerConnection { inner: connection }),
+            report: convert_connectivity_report(report),
+        }))
+    }
+
+    /// Resolves a trusted peer via Mainline DHT and connects directly with
+    /// traversal diagnostics.
+    pub async fn connect_peer_with_report(
+        &self,
+        peer_id: String,
+    ) -> Result<Arc<DirectConnectResult>, FfiError> {
+        let peer = parse_peer_id(&peer_id)?;
+        let (connection, report) = self.inner.connect_peer_with_report(peer).await?;
+        Ok(Arc::new(DirectConnectResult {
+            connection: Arc::new(PeerConnection { inner: connection }),
+            report: convert_connectivity_report(report),
+        }))
+    }
+
     /// Resolves a trusted peer via Mainline DHT discovery, sends one
     /// authenticated ping, and closes.
     pub async fn ping_peer(
@@ -328,6 +464,7 @@ async fn bind_node(
     trusted_peers: Vec<String>,
     bind_addrs: Vec<String>,
     discovery: Option<CoreDhtDiscoveryConfig>,
+    connectivity: CoreConnectivityConfig,
 ) -> Result<Arc<P2pNode>, FfiError> {
     let secret_key = match secret_key {
         Some(bytes) => {
@@ -357,9 +494,65 @@ async fn bind_node(
         bind_addrs,
         trust_state: None,
         discovery,
+        connectivity,
     };
     let inner = CoreNode::bind(config).await?;
     Ok(Arc::new(P2pNode { inner }))
+}
+
+fn convert_address_class(class: CoreAddressClass) -> AddressClass {
+    match class {
+        CoreAddressClass::GlobalIpv6 => AddressClass::GlobalIpv6,
+        CoreAddressClass::PublicIpv4 => AddressClass::PublicIpv4,
+        CoreAddressClass::PrivateIpv6 => AddressClass::PrivateIpv6,
+        CoreAddressClass::PrivateIpv4 => AddressClass::PrivateIpv4,
+        CoreAddressClass::Loopback => AddressClass::Loopback,
+    }
+}
+
+fn convert_classified_address(address: CoreClassifiedAddress) -> ClassifiedAddressInfo {
+    ClassifiedAddressInfo {
+        socket_addr: address.socket_addr.to_string(),
+        class: convert_address_class(address.class),
+    }
+}
+
+fn convert_connectivity_config(
+    config: ConnectivityConfigInfo,
+) -> Result<CoreConnectivityConfig, FfiError> {
+    let converted = CoreConnectivityConfig {
+        enable_portmapper: config.enable_portmapper,
+        hole_punch_attempts: config.hole_punch_attempts,
+        hole_punch_interval: Duration::from_millis(config.hole_punch_interval_ms),
+        attempt_timeout: Duration::from_millis(config.attempt_timeout_ms),
+        total_timeout: Duration::from_millis(config.total_timeout_ms),
+    };
+    converted.validate()?;
+    Ok(converted)
+}
+
+fn convert_connectivity_report(report: CoreConnectivityReport) -> ConnectivityReportInfo {
+    ConnectivityReportInfo {
+        selected_addr: report.selected_addr.to_string(),
+        selected_class: convert_address_class(report.selected_class),
+        rounds_attempted: report.rounds_attempted,
+        attempts: report
+            .attempts
+            .into_iter()
+            .map(convert_connectivity_attempt)
+            .collect(),
+    }
+}
+
+fn convert_connectivity_attempt(attempt: CoreConnectivityAttempt) -> ConnectivityAttemptInfo {
+    ConnectivityAttemptInfo {
+        addr: attempt.addr.to_string(),
+        class: convert_address_class(attempt.class),
+        round: attempt.round,
+        succeeded: attempt.succeeded,
+        duration_micros: u64::try_from(attempt.duration.as_micros()).unwrap_or(u64::MAX),
+        error: attempt.error,
+    }
 }
 
 fn convert_discovery_config(

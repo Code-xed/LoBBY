@@ -39,6 +39,8 @@ pub enum P2pError {
     Discovery(String),
     #[error("invalid peer announcement: {0}")]
     InvalidAnnouncement(String),
+    #[error("no direct route available: {0}")]
+    NoDirectRoute(String),
 }
 
 /// Convenience result type for the LoBBY direct P2P engine.

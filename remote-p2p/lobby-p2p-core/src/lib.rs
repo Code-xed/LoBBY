@@ -6,6 +6,7 @@
 //! discovery for trusted peers, and exposes a small framed request protocol
 //! (currently ping/pong) over bidirectional streams.
 
+mod connectivity;
 mod discovery;
 mod error;
 mod node;
@@ -14,6 +15,10 @@ mod peer;
 mod protocol;
 mod trust;
 
+pub use connectivity::{
+    order_direct_candidates, AddressClass, ClassifiedAddress, ConnectivityAttempt,
+    ConnectivityConfig, ConnectivityReport,
+};
 pub use discovery::DhtDiscoveryConfig;
 pub use error::{P2pError, Result};
 pub use node::{DirectAddress, NodeConfig, P2pNode, PeerConnection, PingReply};

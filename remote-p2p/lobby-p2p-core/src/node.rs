@@ -9,8 +9,11 @@ use iroh::endpoint::{
     PortmapperConfig,
 };
 use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 
+use crate::connectivity::{
+    self, ClassifiedAddress, ConnectivityAttempt, ConnectivityConfig, ConnectivityReport,
+};
 use crate::discovery::{self, DhtDiscovery, DhtDiscoveryConfig};
 use crate::error::{P2pError, Result};
 use crate::pairing::{self, Invitation};
@@ -29,6 +32,9 @@ use crate::trust::{unix_now_secs, RevokedPeer, TrustSnapshot, TrustStore, Truste
 ///
 /// Optional Mainline DHT discovery is enabled with `discovery`; when unset the
 /// node performs no address lookup and publishes no addresses.
+///
+/// Direct-only NAT traversal behaviour is controlled by `connectivity`; relay
+/// transports remain disabled regardless of these settings.
 #[derive(Debug, Clone, Default)]
 pub struct NodeConfig {
     pub secret_key: Option<[u8; 32]>,
@@ -36,6 +42,7 @@ pub struct NodeConfig {
     pub bind_addrs: Vec<SocketAddr>,
     pub trust_state: Option<TrustSnapshot>,
     pub discovery: Option<DhtDiscoveryConfig>,
+    pub connectivity: ConnectivityConfig,
 }
 
 impl NodeConfig {
@@ -62,6 +69,13 @@ impl NodeConfig {
     /// Enables optional Mainline DHT signed direct-address discovery.
     pub fn with_dht_discovery(mut self, discovery: DhtDiscoveryConfig) -> Self {
         self.discovery = Some(discovery);
+        self
+    }
+
+    /// Configures direct-only NAT traversal (candidate retries and optional
+    /// router port mapping). Relay transports remain disabled.
+    pub fn with_connectivity(mut self, connectivity: ConnectivityConfig) -> Self {
+        self.connectivity = connectivity;
         self
     }
 }
@@ -161,6 +175,7 @@ pub struct P2pNode {
     endpoint: Endpoint,
     trust: TrustStore,
     discovery: Option<DhtDiscovery>,
+    connectivity: ConnectivityConfig,
     accept_task: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -173,12 +188,20 @@ impl P2pNode {
             bind_addrs,
             trust_state,
             discovery: discovery_config,
+            connectivity,
         } = config;
+        connectivity.validate()?;
         let trust = TrustStore::new(trusted_peers, trust_state)?;
         let secret_key = secret_key
             .map(|bytes| SecretKey::from_bytes(&bytes))
             .unwrap_or_else(SecretKey::generate);
         let identity = secret_key.clone();
+
+        let portmapper = if connectivity.enable_portmapper {
+            PortmapperConfig::default()
+        } else {
+            PortmapperConfig::Disabled
+        };
 
         let mut builder = Endpoint::builder(presets::Minimal)
             .secret_key(secret_key)
@@ -187,7 +210,7 @@ impl P2pNode {
             .clear_relay_transports()
             .clear_address_lookup()
             .addr_filter(AddrFilter::ip_only())
-            .portmapper_config(PortmapperConfig::Disabled)
+            .portmapper_config(portmapper)
             .hooks(TrustHook {
                 trust: trust.clone(),
             });
@@ -221,6 +244,7 @@ impl P2pNode {
             endpoint,
             trust,
             discovery,
+            connectivity,
             accept_task: Mutex::new(None),
         });
 
@@ -262,6 +286,16 @@ impl P2pNode {
             peer_id: self.peer_id(),
             socket_addrs: self.endpoint.bound_sockets(),
         }
+    }
+
+    /// Direct candidate addresses classified and ordered by reachability.
+    ///
+    /// Combines locally bound sockets and any external direct IP discovered
+    /// via optional router port mapping. Relay URLs are never included.
+    pub fn candidate_addresses(&self) -> Vec<ClassifiedAddress> {
+        let mut addrs = self.endpoint.bound_sockets();
+        addrs.extend(self.endpoint.addr().ip_addrs().copied());
+        connectivity::order_direct_candidates(&addrs)
     }
 
     /// Creates a signed, single-use pairing invitation valid for 10 minutes.
@@ -362,6 +396,153 @@ impl P2pNode {
             connection,
             trust: self.trust.clone(),
         })
+    }
+
+    /// Establishes a direct-only connection using prioritized candidate probes
+    /// and bounded simultaneous-open hole-punching rounds.
+    ///
+    /// Never uses relay, TURN, or circuit fallbacks. Returns a structured
+    /// [`ConnectivityReport`] on success, or [`P2pError::NoDirectRoute`] when
+    /// all direct candidates and rounds are exhausted.
+    pub async fn connect_with_report(
+        &self,
+        address: DirectAddress,
+    ) -> Result<(PeerConnection, ConnectivityReport)> {
+        let peer_id = address.peer_id;
+        if !self.trust.is_trusted(peer_id) {
+            return Err(P2pError::UntrustedPeer(peer_id));
+        }
+        let candidates = connectivity::order_direct_candidates(&address.socket_addrs);
+        if candidates.is_empty() {
+            return Err(P2pError::InvalidAddress(
+                "at least one usable direct socket address is required".into(),
+            ));
+        }
+
+        let deadline = Instant::now() + self.connectivity.total_timeout;
+        let mut attempts = Vec::new();
+        let mut last_error = String::from("no candidate responded");
+
+        for round in 1..=self.connectivity.hole_punch_attempts {
+            if !self.trust.is_trusted(peer_id) {
+                return Err(P2pError::UntrustedPeer(peer_id));
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            let per_attempt = self.connectivity.attempt_timeout.min(remaining);
+            let mut probes = JoinSet::new();
+            for candidate in &candidates {
+                let endpoint = self.endpoint.clone();
+                let addr = candidate.socket_addr;
+                let class = candidate.class;
+                let trust = self.trust.clone();
+                probes.spawn(async move {
+                    let started = Instant::now();
+                    let endpoint_addr =
+                        EndpointAddr::new(peer_id.as_endpoint_id()).with_ip_addr(addr);
+                    let dial =
+                        tokio::time::timeout(per_attempt, endpoint.connect(endpoint_addr, ALPN))
+                            .await;
+                    let outcome = match dial {
+                        Ok(Ok(connection)) => {
+                            let actual = PeerId::from_endpoint_id(connection.remote_id());
+                            if actual != peer_id {
+                                connection.close(1u32.into(), b"peer identity mismatch");
+                                Err(format!("identity mismatch: expected {peer_id}, got {actual}"))
+                            } else if !trust.is_trusted(peer_id) {
+                                connection.close(1u32.into(), b"peer not trusted");
+                                Err("peer is not trusted".to_string())
+                            } else {
+                                let wrapped = PeerConnection { connection, trust };
+                                if wrapped.is_direct() {
+                                    Ok(wrapped)
+                                } else {
+                                    wrapped.close();
+                                    Err("non-direct path rejected by direct-only policy".into())
+                                }
+                            }
+                        }
+                        Ok(Err(err)) => Err(err.to_string()),
+                        Err(_) => Err("direct candidate attempt timed out".into()),
+                    };
+                    (addr, class, started.elapsed(), outcome)
+                });
+            }
+
+            while let Some(joined) = probes.join_next().await {
+                let Ok((addr, class, duration, outcome)) = joined else {
+                    continue;
+                };
+                match outcome {
+                    Ok(connection) => {
+                        probes.abort_all();
+                        if !self.trust.is_trusted(peer_id) {
+                            connection.close();
+                            return Err(P2pError::UntrustedPeer(peer_id));
+                        }
+                        attempts.push(ConnectivityAttempt {
+                            addr,
+                            class,
+                            round,
+                            succeeded: true,
+                            duration,
+                            error: None,
+                        });
+                        return Ok((
+                            connection,
+                            ConnectivityReport {
+                                selected_addr: addr,
+                                selected_class: class,
+                                rounds_attempted: round,
+                                attempts,
+                            },
+                        ));
+                    }
+                    Err(reason) => {
+                        last_error = reason.clone();
+                        attempts.push(ConnectivityAttempt {
+                            addr,
+                            class,
+                            round,
+                            succeeded: false,
+                            duration,
+                            error: Some(reason),
+                        });
+                    }
+                }
+            }
+
+            if round < self.connectivity.hole_punch_attempts {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                let pause = self.connectivity.hole_punch_interval.min(remaining);
+                if !pause.is_zero() {
+                    tokio::time::sleep(pause).await;
+                }
+            }
+        }
+
+        Err(P2pError::NoDirectRoute(format!(
+            "exhausted {} direct attempt(s) for {peer_id}: {last_error}",
+            attempts.len()
+        )))
+    }
+
+    /// Resolves a trusted peer through Mainline DHT discovery and establishes
+    /// a direct-only connection with traversal diagnostics.
+    pub async fn connect_peer_with_report(
+        &self,
+        peer_id: PeerId,
+    ) -> Result<(PeerConnection, ConnectivityReport)> {
+        if !self.trust.is_trusted(peer_id) {
+            return Err(P2pError::UntrustedPeer(peer_id));
+        }
+        let address = self.resolve_peer(peer_id).await?;
+        self.connect_with_report(address).await
     }
 
     /// Resolves a trusted peer's current direct addresses from Mainline DHT

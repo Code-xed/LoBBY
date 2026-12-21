@@ -67,8 +67,24 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
 - The UniFFI wrapper exposes `new_with_discovery()`, `resolve_peer()`,
   `connect_peer()`, and `ping_peer()`.
 
-Direct-only NAT traversal, private swarm discovery, file transfer, and
-Android/Desktop/iOS integration remain deferred to later phases.
+### Phase 4 — direct-only NAT traversal
+
+- `ConnectivityConfig` configures opt-in router port mapping (UPnP/PCP/NAT-PMP
+  via Iroh's `portmapper` feature, default off), bounded simultaneous-open
+  hole-punching rounds, per-attempt timeout, and total timeout. Relay
+  transports remain cleared and disabled unconditionally.
+- `order_direct_candidates()` filters unusable addresses, deduplicates, and
+  orders candidates: global IPv6 → public IPv4 → private IPv6 → private IPv4 →
+  loopback.
+- `candidate_addresses()`, `connect_with_report()`, and
+  `connect_peer_with_report()` expose structured `ConnectivityReport`
+  diagnostics and fail closed with `P2pError::NoDirectRoute` when no direct
+  route succeeds.
+- UniFFI exposes `new_with_nat_traversal()`, `candidate_addresses()`,
+  `connect_with_report()`, and `connect_peer_with_report()`.
+
+Private swarm discovery, resumable BLAKE3 file transfer, and
+Android/Desktop/iOS integration remain deferred to Phases 5–8.
 
 ## Local commands (CI is authoritative)
 

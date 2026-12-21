@@ -1,7 +1,7 @@
 # Remote P2P (experimental)
 
 LoBBY Remote P2P is an experimental, relay-free direct transport branch targeting
-the architecture in `P2P-DRAFT.md`. The draft defines 8 phases; Phases 1–3 are
+the architecture in `P2P-DRAFT.md`. The draft defines 8 phases; Phases 1–4 are
 implemented. It lives in `remote-p2p/` as a separate Rust workspace and is not
 wired into the Android, desktop, or shared KMP builds yet.
 
@@ -72,6 +72,32 @@ wired into the Android, desktop, or shared KMP builds yet.
 - **UniFFI exposure:** `new_with_discovery()`, `resolve_peer()`,
   `connect_peer()`, and `ping_peer()` are available in `lobby-p2p-ffi`.
 
+### Phase 4 — direct-only NAT traversal
+
+- **Candidate classification and ordering:** `connectivity.rs` filters out
+  unusable addresses (port 0, unspecified, multicast), deduplicates candidates,
+  and orders them by reachability using stable `std::net` checks: global IPv6,
+  public IPv4, private/ULA/link-local IPv6, private/RFC1918/CGNAT IPv4, then
+  loopback.
+- **Opt-in router port mapping:** enables Iroh's `portmapper` feature
+  (UPnP/PCP/NAT-PMP) when `ConnectivityConfig::enable_portmapper` is set,
+  defaulting to `false` for local/offline nodes. Relay transports, circuit
+  relays, and TURN remain disabled unconditionally.
+- **Coordinated direct-only hole punching:** `connect_with_report()` and
+  `connect_peer_with_report()` run bounded simultaneous-open direct dial rounds
+  within per-attempt and total timeouts, rejecting non-direct paths and failing
+  closed with `P2pError::NoDirectRoute` when no direct route succeeds.
+- **Structured diagnostics:** `ConnectivityReport` records the selected address,
+  its reachability class, round count, and every attempted candidate probe so
+  relay-free NAT traversal success rates can be measured directly.
+- **UniFFI exposure:** `new_with_nat_traversal()`, `candidate_addresses()`,
+  `connect_with_report()`, and `connect_peer_with_report()` are available in
+  `lobby-p2p-ffi`.
+- **Known boundary:** symmetric NATs and restrictive firewalls that require a
+  relay will still fail closed in direct-only mode; real-world WAN testing
+  across separate ISPs/cellular networks remains required to measure success
+  rates.
+
 ## Verification
 
 `.github/workflows/remote-p2p.yml` runs formatting, Clippy, and workspace tests
@@ -94,8 +120,7 @@ on GitHub Actions. Core integration tests bind loopback endpoints and verify:
 
 ## Deferred
 
-- Direct-only NAT traversal experiments (Phase 4)
-- Private swarm discovery and encrypted swarm metadata (Phase 6)
-- Single-source resumable BLAKE3 transfers and multi-source swarms (Phases 5–6)
+- Single-source resumable BLAKE3 transfers (Phase 5)
+- Private swarm discovery, encrypted swarm metadata, and multi-source swarms (Phase 6)
 - Android/Windows/iOS native library packaging and KMP APIs (Phase 7)
 - Public plugin API (Phase 8)

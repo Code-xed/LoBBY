@@ -104,7 +104,9 @@ internal fun MainScreenRoutes(
     onShowQrDialog: () -> Unit,
     onShowWebviewDialog: () -> Unit,
     onLaunchSplashPreview: () -> Unit,
-    onLaunchOnboarding: () -> Unit
+    onLaunchOnboarding: () -> Unit,
+    pendingP2pLink: String? = null,
+    onConsumePendingP2pLink: () -> Unit = {}
 ) {
     val scrollPositions = remember { mutableMapOf<String, ScrollState>() }
     val dateFormatter = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
@@ -115,7 +117,7 @@ internal fun MainScreenRoutes(
         AndroidRemoteP2pHomeController(context.applicationContext)
     }
     val remoteP2pScope = rememberCoroutineScope()
-    var remoteP2pQrPayload by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var remoteP2pQrPayload by remember { mutableStateOf<List<String>?>(null) }
     val remoteP2pFilePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -123,10 +125,29 @@ internal fun MainScreenRoutes(
             remoteP2pScope.launch { remoteP2pHomeController.sharePickedUri(uri) }
         }
     }
-    remoteP2pQrPayload?.let { (title, subtitle, token) ->
-        val qrBitmap = remember(token) {
-            if (token.length <= 2200) {
-                runCatching { AndroidPlatformHelpers.createQrBitmap(token) }.getOrNull()
+    LaunchedEffect(pendingP2pLink, remoteP2pHomeController.available) {
+        val link = pendingP2pLink ?: return@LaunchedEffect
+        if (!remoteP2pHomeController.available) {
+            onConsumePendingP2pLink()
+            return@LaunchedEffect
+        }
+        discoveryStorage.transportMode = DiscoveryTransportMode.REMOTE_P2P
+        navigator.switchTab(LobbyRoute.Home)
+        remoteP2pHomeController.ensureRunning()
+        when {
+            link.startsWith("lobby://pair") -> remoteP2pHomeController.acceptInvitation(link)
+            link.startsWith("lobby://file") -> remoteP2pHomeController.previewManifest(link)
+        }
+        onConsumePendingP2pLink()
+    }
+    remoteP2pQrPayload?.let { payload ->
+        val title = payload[0]
+        val subtitle = payload[1]
+        val token = payload[2]
+        val shareText = payload[3]
+        val qrBitmap = remember(shareText) {
+            if (shareText.length <= 2200) {
+                runCatching { AndroidPlatformHelpers.createQrBitmap(shareText) }.getOrNull()
             } else {
                 null
             }
@@ -163,7 +184,7 @@ internal fun MainScreenRoutes(
                         val sendIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_SUBJECT, title)
-                            putExtra(Intent.EXTRA_TEXT, token)
+                            putExtra(Intent.EXTRA_TEXT, shareText)
                         }
                         context.startActivity(Intent.createChooser(sendIntent, title))
                     }
@@ -179,7 +200,7 @@ internal fun MainScreenRoutes(
                         remoteP2pQrPayload = null
                     }
                 ) {
-                    Text("Copy")
+                    Text("Copy code")
                 }
             }
         )
@@ -356,8 +377,13 @@ internal fun MainScreenRoutes(
                             }
                             context.startActivity(Intent.createChooser(sendIntent, title))
                         },
-                        onShowRemoteP2pQr = { title, subtitle, token ->
-                            remoteP2pQrPayload = Triple(title, subtitle, token)
+                        onShowRemoteP2pQr = { title, subtitle, token, shareText ->
+                            remoteP2pQrPayload = listOf(title, subtitle, token, shareText)
+                        },
+                        onRemoteP2pPeerPaired = {
+                            if (remoteP2pQrPayload?.getOrNull(0)?.startsWith("Pair") == true) {
+                                remoteP2pQrPayload = null
+                            }
                         }
                     )
                 }

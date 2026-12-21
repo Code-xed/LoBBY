@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use iroh::{SecretKey, Signature};
@@ -211,6 +212,87 @@ impl FileManifest {
         }
         let bytes = decode_hex(encoded)?;
         Self::decode(&bytes)
+    }
+}
+
+/// Live progress snapshot exposed by [`TransferHandle`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TransferProgress {
+    pub bytes_done: u64,
+    pub total_bytes: u64,
+    pub chunks_done: u64,
+    pub total_chunks: u64,
+    pub resumed_chunks: u64,
+    pub paused: bool,
+    pub cancelled: bool,
+}
+
+/// Thread-safe pause, resume, cancel, and progress handle for a download.
+#[derive(Debug, Clone, Default)]
+pub struct TransferHandle {
+    cancelled: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
+    bytes_done: Arc<AtomicU64>,
+    total_bytes: Arc<AtomicU64>,
+    chunks_done: Arc<AtomicU64>,
+    total_chunks: Arc<AtomicU64>,
+    resumed_chunks: Arc<AtomicU64>,
+}
+
+impl TransferHandle {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub fn pause(&self) {
+        self.paused.store(true, Ordering::Release);
+    }
+
+    pub fn resume(&self) {
+        self.paused.store(false, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::Acquire)
+    }
+
+    pub fn snapshot(&self) -> TransferProgress {
+        TransferProgress {
+            bytes_done: self.bytes_done.load(Ordering::Acquire),
+            total_bytes: self.total_bytes.load(Ordering::Acquire),
+            chunks_done: self.chunks_done.load(Ordering::Acquire),
+            total_chunks: self.total_chunks.load(Ordering::Acquire),
+            resumed_chunks: self.resumed_chunks.load(Ordering::Acquire),
+            paused: self.is_paused(),
+            cancelled: self.is_cancelled(),
+        }
+    }
+
+    pub(crate) fn init_totals(
+        &self,
+        total_bytes: u64,
+        total_chunks: u64,
+        resumed_chunks: u64,
+        resumed_bytes: u64,
+    ) {
+        self.total_bytes.store(total_bytes, Ordering::Release);
+        self.total_chunks.store(total_chunks, Ordering::Release);
+        self.resumed_chunks.store(resumed_chunks, Ordering::Release);
+        self.chunks_done.store(resumed_chunks, Ordering::Release);
+        self.bytes_done.store(resumed_bytes, Ordering::Release);
+    }
+
+    pub(crate) fn record_chunk(&self, bytes: u64) {
+        self.chunks_done.fetch_add(1, Ordering::AcqRel);
+        self.bytes_done.fetch_add(bytes, Ordering::AcqRel);
     }
 }
 
@@ -760,5 +842,28 @@ mod tests {
             Err(P2pError::Integrity(_))
         ));
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn transfer_handle_tracks_progress_pause_and_cancel() {
+        let handle = TransferHandle::new();
+        handle.init_totals(100, 4, 1, 25);
+        handle.record_chunk(25);
+        let snap = handle.snapshot();
+        assert_eq!(snap.bytes_done, 50);
+        assert_eq!(snap.total_bytes, 100);
+        assert_eq!(snap.chunks_done, 2);
+        assert_eq!(snap.total_chunks, 4);
+        assert_eq!(snap.resumed_chunks, 1);
+        assert!(!snap.paused);
+        assert!(!snap.cancelled);
+
+        handle.pause();
+        assert!(handle.is_paused());
+        handle.resume();
+        assert!(!handle.is_paused());
+        handle.cancel();
+        assert!(handle.is_cancelled());
+        assert!(handle.snapshot().cancelled);
     }
 }

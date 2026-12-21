@@ -5,16 +5,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -47,11 +51,13 @@ import com.adamglin.phosphoricons.bold.File
 import com.adamglin.phosphoricons.bold.Globe
 import com.adamglin.phosphoricons.bold.Lightning
 import com.adamglin.phosphoricons.bold.PaperPlaneTilt
+import com.adamglin.phosphoricons.bold.Play
 import com.adamglin.phosphoricons.bold.Power
 import com.adamglin.phosphoricons.bold.QrCode
 import com.adamglin.phosphoricons.bold.ShieldCheck
 import com.adamglin.phosphoricons.bold.Trash
 import com.adamglin.phosphoricons.bold.WifiHigh
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** One mutually paired Ed25519 peer shown in the Home Direct P2P panel. */
@@ -71,6 +77,22 @@ data class RemoteP2pManifestPreview(
     val totalChunks: Long
 )
 
+/** Live progress & stats for an active Direct P2P download. */
+data class RemoteP2pActiveTransferUi(
+    val fileName: String,
+    val bytesDone: Long,
+    val totalBytes: Long,
+    val chunksDone: Long,
+    val totalChunks: Long,
+    val resumedChunks: Long = 0L,
+    val speedBytesPerSec: Double = 0.0,
+    val etaSeconds: Long = -1L,
+    val paused: Boolean = false
+) {
+    val fraction: Float
+        get() = if (totalBytes > 0L) (bytesDone.toDouble() / totalBytes.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
+}
+
 /** Snapshot of the experimental direct P2P node shown on Home. */
 data class RemoteP2pUiState(
     val running: Boolean = false,
@@ -80,12 +102,41 @@ data class RemoteP2pUiState(
     val listenAddrs: List<String> = emptyList(),
     val trustedPeers: List<RemoteP2pPeerUi> = emptyList(),
     val lastInvitation: String = "",
+    val lastInvitationLink: String = "",
     val lastManifest: String = "",
     val lastSharedFileName: String = "",
     val pendingManifest: RemoteP2pManifestPreview? = null,
+    val activeTransfer: RemoteP2pActiveTransferUi? = null,
+    val recentlyPairedPeerId: String? = null,
     val status: String = "Offline · Tap Start node",
     val lastError: String? = null
 )
+
+/**
+ * Extracts a raw `lobby-pair-v1:` or `lobby-file-v1:` token from either a
+ * direct token string or a `lobby://pair?token=...` / `lobby://file?token=...` URL.
+ */
+fun extractRemoteP2pToken(raw: String, expectedPrefix: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.startsWith(expectedPrefix)) return trimmed
+    if (trimmed.startsWith("lobby://")) {
+        val query = trimmed.substringAfter('?', "")
+        for (part in query.split('&')) {
+            val key = part.substringBefore('=')
+            val value = part.substringAfter('=', "")
+            if (key == "token" && value.isNotBlank()) {
+                val decoded = value.replace("%3A", ":", ignoreCase = true)
+                    .replace("%3a", ":")
+                if (decoded.startsWith(expectedPrefix)) return decoded
+            }
+        }
+    }
+    val idx = trimmed.indexOf(expectedPrefix)
+    if (idx >= 0) {
+        return trimmed.substring(idx).trim().substringBefore(' ').substringBefore('\n')
+    }
+    return trimmed
+}
 
 /**
  * Platform-neutral controller powering the Home Direct P2P mode.
@@ -97,13 +148,18 @@ interface RemoteP2pHomeController {
 
     fun setInternetDiscovery(enabled: Boolean)
     suspend fun toggleNode()
+    suspend fun ensureRunning()
     suspend fun createInvitation(): String?
-    suspend fun acceptInvitation(token: String)
+    suspend fun acceptInvitation(rawTokenOrLink: String)
+    suspend fun refreshPeers()
     suspend fun pingPeer(peerId: String)
     suspend fun revokePeer(peerId: String)
-    fun previewManifest(token: String)
-    suspend fun downloadManifest(token: String)
+    fun previewManifest(rawTokenOrLink: String)
+    suspend fun downloadManifest(rawTokenOrLink: String)
+    fun togglePauseActiveTransfer()
+    fun cancelActiveTransfer()
     fun clearPendingManifest()
+    fun clearRecentlyPaired()
     fun release()
 }
 
@@ -113,13 +169,18 @@ object UnavailableRemoteP2pHomeController : RemoteP2pHomeController {
     override val state: RemoteP2pUiState = RemoteP2pUiState()
     override fun setInternetDiscovery(enabled: Boolean) = Unit
     override suspend fun toggleNode() = Unit
+    override suspend fun ensureRunning() = Unit
     override suspend fun createInvitation(): String? = null
-    override suspend fun acceptInvitation(token: String) = Unit
+    override suspend fun acceptInvitation(rawTokenOrLink: String) = Unit
+    override suspend fun refreshPeers() = Unit
     override suspend fun pingPeer(peerId: String) = Unit
     override suspend fun revokePeer(peerId: String) = Unit
-    override fun previewManifest(token: String) = Unit
-    override suspend fun downloadManifest(token: String) = Unit
+    override fun previewManifest(rawTokenOrLink: String) = Unit
+    override suspend fun downloadManifest(rawTokenOrLink: String) = Unit
+    override fun togglePauseActiveTransfer() = Unit
+    override fun cancelActiveTransfer() = Unit
     override fun clearPendingManifest() = Unit
+    override fun clearRecentlyPaired() = Unit
     override fun release() = Unit
 }
 
@@ -213,9 +274,9 @@ private fun ModeSegment(
 
 /**
  * LoBBY-native Direct P2P panel rendered inside Home when
- * [DiscoveryTransportMode.REMOTE_P2P] is selected. Zero manual Peer ID or
- * IP:port boxes are required — invitations carry routable direct addresses and
- * manifests carry the sender identity, real filename, and size.
+ * [DiscoveryTransportMode.REMOTE_P2P] is selected. Supports live pairing
+ * updates on both devices, progress bars with speed/ETA + pause/cancel, and
+ * clickable `lobby://` deep-link intents.
  */
 @Composable
 fun RemoteP2pHomePanel(
@@ -224,7 +285,8 @@ fun RemoteP2pHomePanel(
     onCopyText: (label: String, value: String) -> Unit,
     onPasteClipboard: () -> String? = { null },
     onShareText: (title: String, value: String) -> Unit = { _, _ -> },
-    onShowQrToken: (title: String, subtitle: String, token: String) -> Unit = { _, _, _ -> },
+    onShowQrToken: (title: String, subtitle: String, token: String, shareText: String) -> Unit = { _, _, _, _ -> },
+    onPeerPaired: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (!controller.available) return
@@ -236,10 +298,114 @@ fun RemoteP2pHomePanel(
     var inviteInput by remember { mutableStateOf("") }
     var manifestInput by remember { mutableStateOf("") }
 
+    // Poll trusted devices while live so the inviter sees pairing succeed automatically.
+    LaunchedEffect(controller.available, state.running) {
+        while (controller.available && state.running) {
+            controller.refreshPeers()
+            delay(1200)
+        }
+    }
+
+    LaunchedEffect(state.recentlyPairedPeerId) {
+        val paired = state.recentlyPairedPeerId
+        if (!paired.isNullOrBlank()) {
+            onPeerPaired(paired)
+            controller.clearRecentlyPaired()
+        }
+    }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Active transfer card with real progress bar, speed, ETA, Pause/Resume & Cancel.
+        state.activeTransfer?.let { active ->
+            LobbySection(title = "Transferring", accent = MaterialTheme.colorScheme.tertiary) {
+                LobbyGroupItem(index = 0, count = 1) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = active.fileName,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${(active.fraction * 100f).toInt()}%",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { active.fraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(CircleShape),
+                            color = if (active.paused) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                        )
+                        val statsParts = buildList {
+                            add("${formatFileSize(active.bytesDone)} / ${formatFileSize(active.totalBytes)}")
+                            if (active.paused) {
+                                add("Paused")
+                            } else if (active.speedBytesPerSec > 0.0) {
+                                add(formatSpeed(active.speedBytesPerSec))
+                                if (active.etaSeconds >= 0L) add("ETA ${formatDuration(active.etaSeconds)}")
+                            }
+                            add("${active.chunksDone}/${active.totalChunks} chunks")
+                        }
+                        Text(
+                            text = statsParts.joinToString(" · "),
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LobbyOutlinedButton(
+                                onClick = {
+                                    feedback.selection()
+                                    controller.togglePauseActiveTransfer()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    if (active.paused) PhosphorIcons.Bold.Play else PhosphorIcons.Bold.Power,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(if (active.paused) "Resume" else "Pause", fontSize = 12.sp)
+                            }
+                            LobbyOutlinedButton(
+                                onClick = {
+                                    feedback.selection()
+                                    controller.cancelActiveTransfer()
+                                },
+                                destructive = true,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Cancel", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         LobbySection(title = "Direct P2P", accent = MaterialTheme.colorScheme.primary) {
             LobbyGroupItem(index = 0, count = 2) {
                 Column(
@@ -251,7 +417,10 @@ fun RemoteP2pHomePanel(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = state.status,
                                 color = if (state.lastError != null) {
@@ -283,8 +452,8 @@ fun RemoteP2pHomePanel(
                     LobbyPrimaryButton(
                         text = if (state.running) "Stop node" else "Start node",
                         icon = PhosphorIcons.Bold.Power,
-                        loading = state.busy,
-                        enabled = !state.busy,
+                        loading = state.busy && state.activeTransfer == null,
+                        enabled = !state.busy || state.activeTransfer == null,
                         onClick = {
                             feedback.playHaptic(HapticEvent.MEDIUM)
                             scope.launch { controller.toggleNode() }
@@ -312,7 +481,7 @@ fun RemoteP2pHomePanel(
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LobbyPrimaryButton(
-                            text = "Show invite QR",
+                            text = "Invite QR",
                             icon = PhosphorIcons.Bold.QrCode,
                             enabled = state.running && !state.busy,
                             modifier = Modifier.weight(1f),
@@ -321,26 +490,30 @@ fun RemoteP2pHomePanel(
                                 scope.launch {
                                     val token = controller.createInvitation()
                                     if (!token.isNullOrBlank()) {
+                                        val link = "lobby://pair?token=$token"
                                         onShowQrToken(
                                             "Pair with LoBBY P2P",
-                                            "Single-use invite · expires in 10 min",
-                                            token
+                                            "Waiting for peer · single-use (10 min)",
+                                            token,
+                                            link
                                         )
                                     }
                                 }
                             }
                         )
-                        if (state.lastInvitation.isNotBlank()) {
+                        if (state.lastInvitationLink.isNotBlank()) {
                             LobbyOutlinedButton(
                                 onClick = {
-                                    onShareText("LoBBY P2P invite", state.lastInvitation)
+                                    onShareText("LoBBY P2P invite", state.lastInvitationLink)
                                 }
                             ) {
                                 Icon(
                                     PhosphorIcons.Bold.PaperPlaneTilt,
-                                    contentDescription = "Share invite",
+                                    contentDescription = "Share invite link",
                                     modifier = Modifier.size(16.dp)
                                 )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Link", fontSize = 12.sp)
                             }
                         }
                     }
@@ -353,8 +526,8 @@ fun RemoteP2pHomePanel(
                         LobbyTextField(
                             value = inviteInput,
                             onValueChange = { inviteInput = it },
-                            label = { Text("Paste invite code") },
-                            placeholder = { Text("lobby-pair-v1:…") },
+                            label = { Text("Invite code or lobby:// link") },
+                            placeholder = { Text("lobby://pair?token=…") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -375,10 +548,10 @@ fun RemoteP2pHomePanel(
                             icon = PhosphorIcons.Bold.ShieldCheck,
                             enabled = state.running && !state.busy,
                             onClick = {
-                                val token = inviteInput.trim()
+                                val raw = inviteInput.trim()
                                 feedback.playHaptic(HapticEvent.MEDIUM)
                                 scope.launch {
-                                    controller.acceptInvitation(token)
+                                    controller.acceptInvitation(raw)
                                     inviteInput = ""
                                 }
                             }
@@ -395,7 +568,7 @@ fun RemoteP2pHomePanel(
             if (state.trustedPeers.isEmpty()) {
                 LobbyGroupItem(index = 0, count = 1) {
                     Text(
-                        text = "No paired devices yet. Share an invite QR or paste one above.",
+                        text = "No paired devices yet. Share an invite QR or link above.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.5.sp,
                         modifier = Modifier.padding(16.dp)
@@ -425,7 +598,7 @@ fun RemoteP2pHomePanel(
                                 val subtitle = when {
                                     peer.lastStatus.isNotBlank() -> peer.lastStatus
                                     peer.knownAddrs.isNotEmpty() -> peer.knownAddrs.first()
-                                    else -> "Via DHT discovery"
+                                    else -> "Paired · DHT discovery"
                                 }
                                 Text(
                                     text = subtitle,
@@ -486,6 +659,11 @@ fun RemoteP2pHomePanel(
                         }
                     )
                     if (state.lastManifest.isNotBlank()) {
+                        val sharePayload = if (state.lastManifest.length <= 1800) {
+                            "lobby://file?token=${state.lastManifest}"
+                        } else {
+                            state.lastManifest
+                        }
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             shape = RoundedCornerShape(14.dp),
@@ -496,7 +674,7 @@ fun RemoteP2pHomePanel(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Ready to send: ${state.lastSharedFileName.ifBlank { "Shared file" }}",
+                                    text = "Ready: ${state.lastSharedFileName.ifBlank { "Shared file" }}",
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -508,7 +686,8 @@ fun RemoteP2pHomePanel(
                                             onShowQrToken(
                                                 state.lastSharedFileName.ifBlank { "Shared file" },
                                                 "Scan or share with a paired device",
-                                                state.lastManifest
+                                                state.lastManifest,
+                                                sharePayload
                                             )
                                         },
                                         modifier = Modifier.weight(1f)
@@ -518,7 +697,7 @@ fun RemoteP2pHomePanel(
                                         Text("QR", fontSize = 12.sp)
                                     }
                                     LobbyOutlinedButton(
-                                        onClick = { onShareText("LoBBY P2P file", state.lastManifest) },
+                                        onClick = { onShareText("LoBBY P2P file", sharePayload) },
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(PhosphorIcons.Bold.PaperPlaneTilt, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -549,7 +728,7 @@ fun RemoteP2pHomePanel(
                                 manifestInput = updated
                                 controller.previewManifest(updated)
                             },
-                            label = { Text("Paste file manifest") },
+                            label = { Text("Manifest or lobby:// link") },
                             placeholder = { Text("lobby-file-v1:…") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -592,7 +771,7 @@ fun RemoteP2pHomePanel(
                                 LobbyPrimaryButton(
                                     text = "Download & verify",
                                     icon = PhosphorIcons.Bold.File,
-                                    enabled = state.running && !state.busy,
+                                    enabled = state.running && state.activeTransfer == null,
                                     onClick = {
                                         val token = preview.token
                                         feedback.playHaptic(HapticEvent.MEDIUM)

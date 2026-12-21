@@ -24,7 +24,9 @@ use crate::protocol::{
     PAIR_ALPN,
 };
 use crate::swarm::{self, SwarmDownloadReport};
-use crate::transfer::{self, DownloadReport, FileManifest, ShareRegistry, DEFAULT_CHUNK_SIZE};
+use crate::transfer::{
+    self, DownloadReport, FileManifest, ShareRegistry, TransferHandle, DEFAULT_CHUNK_SIZE,
+};
 use crate::trust::{unix_now_secs, RevokedPeer, TrustSnapshot, TrustStore, TrustedDevice};
 
 /// Configuration for a [`P2pNode`].
@@ -1021,6 +1023,18 @@ impl PeerConnection {
         manifest: &FileManifest,
         output_path: &Path,
     ) -> Result<DownloadReport> {
+        self.download_file_with_handle(manifest, output_path, None)
+            .await
+    }
+
+    /// Downloads and verifies a signed single-source file manifest with an
+    /// optional [`TransferHandle`] for live progress, pause/resume, and cancel.
+    pub async fn download_file_with_handle(
+        &self,
+        manifest: &FileManifest,
+        output_path: &Path,
+        handle: Option<&TransferHandle>,
+    ) -> Result<DownloadReport> {
         manifest.verify()?;
         let remote = self.remote_peer_id();
         if !self.trust.is_trusted(remote) {
@@ -1039,11 +1053,40 @@ impl PeerConnection {
         let mut part_file = transfer::prepare_partial_file(&part_path, manifest.file_size)?;
         let total_chunks = manifest.chunk_count();
         let resumed_chunks = completed.iter().filter(|done| **done).count();
+        let chunk_size = u64::from(manifest.chunk_size);
+        let resumed_bytes: u64 = completed
+            .iter()
+            .enumerate()
+            .filter(|(_, done)| **done)
+            .map(|(idx, _)| {
+                let start = (idx as u64).saturating_mul(chunk_size);
+                manifest.file_size.saturating_sub(start).min(chunk_size)
+            })
+            .sum();
+        if let Some(control) = handle {
+            control.init_totals(
+                manifest.file_size,
+                total_chunks as u64,
+                resumed_chunks as u64,
+                resumed_bytes,
+            );
+        }
         let mut downloaded_chunks = 0usize;
 
         for index in 0..completed.len() {
             if completed[index] {
                 continue;
+            }
+            if let Some(control) = handle {
+                while control.is_paused() {
+                    if control.is_cancelled() {
+                        return Err(P2pError::Transfer("transfer cancelled".into()));
+                    }
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                }
+                if control.is_cancelled() {
+                    return Err(P2pError::Transfer("transfer cancelled".into()));
+                }
             }
             let chunk_index = u32::try_from(index)
                 .map_err(|_| P2pError::Transfer("chunk index overflow".into()))?;
@@ -1052,6 +1095,9 @@ impl PeerConnection {
             transfer::write_verified_chunk(&mut part_file, offset, &data)?;
             completed[index] = true;
             downloaded_chunks += 1;
+            if let Some(control) = handle {
+                control.record_chunk(data.len() as u64);
+            }
             transfer::save_partial_bitmap(&state_path, &manifest.root_hash, &completed)?;
         }
         part_file

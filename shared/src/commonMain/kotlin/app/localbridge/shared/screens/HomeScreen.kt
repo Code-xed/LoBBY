@@ -139,7 +139,8 @@ fun HomeScreen(
     onCopyRemoteP2pText: (label: String, value: String) -> Unit = { _, _ -> },
     onPasteRemoteP2pClipboard: () -> String? = { null },
     onShareRemoteP2pText: (title: String, value: String) -> Unit = { _, _ -> },
-    onShowRemoteP2pQr: (title: String, subtitle: String, token: String) -> Unit = { _, _, _ -> }
+    onShowRemoteP2pQr: (title: String, subtitle: String, token: String, shareText: String) -> Unit = { _, _, _, _ -> },
+    onRemoteP2pPeerPaired: (String) -> Unit = {}
 ) {
     val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
@@ -322,7 +323,8 @@ fun HomeScreen(
                 onCopyText = onCopyRemoteP2pText,
                 onPasteClipboard = onPasteRemoteP2pClipboard,
                 onShareText = onShareRemoteP2pText,
-                onShowQrToken = onShowRemoteP2pQr
+                onShowQrToken = onShowRemoteP2pQr,
+                onPeerPaired = onRemoteP2pPeerPaired
             )
         } else if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
             CircuitFlashRadar(

@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
             var showExitConfirmDialog by remember { mutableStateOf(false) }
             var qrDialog by remember { mutableStateOf(false) }
             var webviewDialog by remember { mutableStateOf(false) }
+            var pendingP2pLink by remember { mutableStateOf<String?>(intent?.data?.takeIf { it.scheme == "lobby" }?.toString()) }
             var activeSheetBackHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
 
             val wifiDiscoveryPermission = if (Build.VERSION.SDK_INT >= 33) {
@@ -283,6 +284,12 @@ class MainActivity : ComponentActivity() {
 
                 DisposableEffect(Unit) {
                     incomingShareHandler = { incomingIntent ->
+                        val lobbyUri = incomingIntent.data?.takeIf { it.scheme == "lobby" }?.toString()
+                        if (lobbyUri != null) {
+                            pendingP2pLink = lobbyUri
+                            discoveryStorage.transportMode = DiscoveryTransportMode.REMOTE_P2P
+                            navigator.switchTab(LobbyRoute.Home)
+                        }
                         val incoming = AndroidPlatformHelpers.readSharedItems(this@MainActivity, incomingIntent)
                         if (incoming.isNotEmpty()) {
                             transfer.selectedFiles = incoming
@@ -370,7 +377,9 @@ class MainActivity : ComponentActivity() {
                                     splashPlayTrigger++
                                     showSplashOverlay = true
                                 },
-                                onLaunchOnboarding = { showFirstLaunchGuide = true }
+                                onLaunchOnboarding = { showFirstLaunchGuide = true },
+                                pendingP2pLink = pendingP2pLink,
+                                onConsumePendingP2pLink = { pendingP2pLink = null }
                             )
 
                             ExpressiveNavBar(

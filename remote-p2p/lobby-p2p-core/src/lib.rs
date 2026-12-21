@@ -31,6 +31,7 @@ pub use swarm::{
     select_rarest_first, SwarmDownloadReport, SwarmPlanItem, SwarmRecord, SwarmSecret,
 };
 pub use transfer::{
-    sanitize_file_name, DownloadReport, FileManifest, ShareRegistry, DEFAULT_CHUNK_SIZE,
+    sanitize_file_name, DownloadReport, FileManifest, ShareRegistry, TransferHandle,
+    TransferProgress, DEFAULT_CHUNK_SIZE,
 };
 pub use trust::{RevokedPeer, TrustSnapshot, TrustedDevice, TRUST_SNAPSHOT_VERSION};

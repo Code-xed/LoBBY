@@ -11,6 +11,7 @@ use lobby_p2p_core::{
     InvitationInfo as CoreInvitationInfo, NodeConfig, P2pError, P2pNode as CoreNode,
     PeerConnection as CorePeerConnection, PeerId, PingReply as CorePingReply,
     RevokedPeer as CoreRevokedPeer, SwarmDownloadReport as CoreSwarmDownloadReport,
+    TransferHandle as CoreTransferHandle, TransferProgress as CoreTransferProgress,
     TrustSnapshot as CoreTrustSnapshot, TrustedDevice as CoreTrustedDevice,
 };
 
@@ -213,6 +214,67 @@ pub struct ConnectivityReportInfo {
     pub selected_class: AddressClass,
     pub rounds_attempted: u32,
     pub attempts: Vec<ConnectivityAttemptInfo>,
+}
+
+/// Live download progress reported by [`TransferHandle`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct TransferProgressInfo {
+    pub bytes_done: u64,
+    pub total_bytes: u64,
+    pub chunks_done: u64,
+    pub total_chunks: u64,
+    pub resumed_chunks: u64,
+    pub paused: bool,
+    pub cancelled: bool,
+}
+
+/// Pause, resume, cancel, and progress handle for a single-source download.
+#[derive(uniffi::Object)]
+pub struct TransferHandle {
+    inner: CoreTransferHandle,
+}
+
+#[uniffi::export]
+impl TransferHandle {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: CoreTransferHandle::new(),
+        })
+    }
+
+    pub fn cancel(&self) {
+        self.inner.cancel();
+    }
+
+    pub fn pause(&self) {
+        self.inner.pause();
+    }
+
+    pub fn resume(&self) {
+        self.inner.resume();
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.inner.is_cancelled()
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.inner.is_paused()
+    }
+
+    pub fn snapshot(&self) -> TransferProgressInfo {
+        let snap: CoreTransferProgress = self.inner.snapshot();
+        TransferProgressInfo {
+            bytes_done: snap.bytes_done,
+            total_bytes: snap.total_bytes,
+            chunks_done: snap.chunks_done,
+            total_chunks: snap.total_chunks,
+            resumed_chunks: snap.resumed_chunks,
+            paused: snap.paused,
+            cancelled: snap.cancelled,
+        }
+    }
 }
 
 /// Summary returned after a verified, finalized direct file download.
@@ -610,6 +672,26 @@ impl PeerConnection {
         let report = self
             .inner
             .download_file(&manifest, std::path::Path::new(&output_path))
+            .await?;
+        Ok(convert_download_report(report))
+    }
+
+    /// Downloads and verifies a signed manifest token with live progress,
+    /// pause/resume, and cancel support via `handle`.
+    pub async fn download_file_with_handle(
+        &self,
+        manifest_token: String,
+        output_path: String,
+        handle: Arc<TransferHandle>,
+    ) -> Result<DownloadReportInfo, FfiError> {
+        let manifest = CoreFileManifest::from_token(&manifest_token)?;
+        let report = self
+            .inner
+            .download_file_with_handle(
+                &manifest,
+                std::path::Path::new(&output_path),
+                Some(&handle.inner),
+            )
             .await?;
         Ok(convert_download_report(report))
     }

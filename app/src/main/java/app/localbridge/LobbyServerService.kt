@@ -40,6 +40,8 @@ class LobbyServerService : Service() {
 
         @Volatile var uiListener: (() -> Unit)? = null
         @Volatile var webdavEnabled: Boolean = false
+        @Volatile var remoteP2pActiveTransfers: () -> Boolean = { false }
+        @Volatile var remoteP2pRunning: () -> Boolean = { false }
 
         /** Set when the service stopped itself so the UI can explain why. */
         @Volatile var lastStopReason: String? = null
@@ -102,7 +104,7 @@ class LobbyServerService : Service() {
     private fun hasActiveTransfers(): Boolean {
         fun receiving(server: LocalBridgeServer?): Boolean =
             server?.pendingTransfers()?.any { it.status == "receiving" } == true
-        return receiving(activeServer) || receiving(secureWebdavServer)
+        return receiving(activeServer) || receiving(secureWebdavServer) || remoteP2pActiveTransfers()
     }
 
     private fun scheduleIdleCheck() {

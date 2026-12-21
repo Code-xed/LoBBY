@@ -62,15 +62,25 @@ data class RemoteP2pPeerUi(
     val peerId: String,
     val pairedAtUnixSecs: Long = 0L,
     val knownAddrs: List<String> = emptyList(),
-    val lastStatus: String = ""
+    val lastStatus: String = "",
+    val displayName: String = "",
+    val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id,
+    val platform: DevicePlatform = DevicePlatform.UNKNOWN
 ) {
+    /** User-friendly label preferring the exchanged/renamed display name. */
+    val effectiveName: String
+        get() = displayName.trim().ifBlank { "P2P-${shortId(peerId)}" }
+
     /** Adapts this paired Direct P2P peer into LoBBY's unified recipient model. */
     fun toDiscoveredDevice(): DiscoveredDevice = DiscoveredDevice(
-        name = "P2P-${shortId(peerId)}",
+        name = effectiveName,
         host = "remotep2p://$peerId",
         port = knownAddrs.firstOrNull()?.substringAfterLast(':')?.toIntOrNull() ?: 0,
         deviceId = peerId,
-        platform = DevicePlatform.ANDROID
+        platform = if (platform == DevicePlatform.UNKNOWN) DevicePlatform.ANDROID else platform,
+        avatarId = avatarId,
+        avatarColorId = avatarColorId
     )
 }
 
@@ -82,6 +92,55 @@ data class RemoteP2pIncomingOfferUi(
     val fileSize: Long,
     val chunkSize: Int,
     val chunkCount: Int
+) {
+    val unifiedTransferId: String
+        get() = "remotep2p-offer:$senderPeerId:$rootHashHex"
+}
+
+/** Outgoing offer tracked on the sender with live status from the receiver. */
+data class RemoteP2pOutgoingOfferUi(
+    val peerId: String,
+    val rootHashHex: String,
+    val fileName: String,
+    val fileSize: Long,
+    val status: String = "waiting"
+)
+
+/** Partial download discovered in `LobbyShare/P2P/` ready to resume or discard. */
+data class RemoteP2pResumableDownloadUi(
+    val id: String,
+    val fileName: String,
+    val partialBytes: Long,
+    val totalBytes: Long,
+    val senderPeerId: String = "",
+    val canResumeDirectly: Boolean = false
+)
+
+/** Active entry in the node's outgoing `ShareRegistry`. */
+data class RemoteP2pSharedFileUi(
+    val rootHashHex: String,
+    val fileName: String,
+    val fileSize: Long
+)
+
+/** Single probe attempt inside a direct NAT traversal diagnostic report. */
+data class RemoteP2pRouteAttemptUi(
+    val addr: String,
+    val addressClass: String,
+    val round: Int,
+    val succeeded: Boolean,
+    val durationMs: Long,
+    val error: String? = null
+)
+
+/** Structured direct NAT traversal diagnostic result for a paired peer. */
+data class RemoteP2pRouteReportUi(
+    val peerId: String,
+    val selectedAddr: String,
+    val selectedClass: String,
+    val roundsAttempted: Int,
+    val attempts: List<RemoteP2pRouteAttemptUi> = emptyList(),
+    val error: String? = null
 )
 
 /** Verified preview parsed from a signed `lobby-file-v1:` manifest token. */
@@ -103,7 +162,9 @@ data class RemoteP2pActiveTransferUi(
     val resumedChunks: Long = 0L,
     val speedBytesPerSec: Double = 0.0,
     val etaSeconds: Long = -1L,
-    val paused: Boolean = false
+    val paused: Boolean = false,
+    val senderPeerId: String = "",
+    val rootHashHex: String = ""
 ) {
     val fraction: Float
         get() = if (totalBytes > 0L) (bytesDone.toDouble() / totalBytes.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
@@ -115,11 +176,16 @@ data class RemoteP2pUiState(
     val startingOrStopping: Boolean = false,
     val pingingPeerId: String? = null,
     val sendingToPeerId: String? = null,
+    val diagnosingPeerId: String? = null,
     val internetDiscoveryEnabled: Boolean = true,
     val peerId: String = "",
     val listenAddrs: List<String> = emptyList(),
     val trustedPeers: List<RemoteP2pPeerUi> = emptyList(),
     val incomingOffers: List<RemoteP2pIncomingOfferUi> = emptyList(),
+    val outgoingOffers: List<RemoteP2pOutgoingOfferUi> = emptyList(),
+    val resumableDownloads: List<RemoteP2pResumableDownloadUi> = emptyList(),
+    val sharedFiles: List<RemoteP2pSharedFileUi> = emptyList(),
+    val lastRouteReport: RemoteP2pRouteReportUi? = null,
     val lastInvitation: String = "",
     val lastManifest: String = "",
     val lastSharedFileName: String = "",
@@ -130,14 +196,29 @@ data class RemoteP2pUiState(
     val lastError: String? = null
 )
 
+/** Public redirect page base used so WhatsApp and messengers auto-link invites. */
+const val REMOTE_P2P_PUBLIC_LINK_BASE = "https://code-xed.github.io/LoBBY"
+
+/** Builds a clickable HTTPS link that redirects to `lobby://pair?token=...`. */
+fun buildRemoteP2pPairUrl(token: String): String =
+    "$REMOTE_P2P_PUBLIC_LINK_BASE/pair/?token=${encodeQueryToken(token)}"
+
+/** Builds a clickable HTTPS link that redirects to `lobby://file?token=...`. */
+fun buildRemoteP2pFileUrl(token: String): String =
+    "$REMOTE_P2P_PUBLIC_LINK_BASE/file/?token=${encodeQueryToken(token)}"
+
+private fun encodeQueryToken(token: String): String =
+    token.replace(":", "%3A")
+
 /**
  * Extracts a raw `lobby-pair-v1:` or `lobby-file-v1:` token from either a
- * direct token string, a shared message, or a `lobby://` URL.
+ * direct token string, a shared message, a `lobby://` link, or a clickable
+ * `https://code-xed.github.io/LoBBY/pair/?token=...` redirect URL.
  */
 fun extractRemoteP2pToken(raw: String, expectedPrefix: String): String {
     val trimmed = raw.trim()
     if (trimmed.startsWith(expectedPrefix)) return trimmed
-    if (trimmed.startsWith("lobby://")) {
+    if (trimmed.startsWith("lobby://") || trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
         val query = trimmed.substringAfter('?', "")
         for (part in query.split('&')) {
             val key = part.substringBefore('=')
@@ -174,8 +255,29 @@ interface RemoteP2pHomeController {
     suspend fun revokePeer(peerId: String)
     suspend fun acceptIncomingOffer(offer: RemoteP2pIncomingOfferUi)
     fun declineIncomingOffer(offer: RemoteP2pIncomingOfferUi)
+    suspend fun acceptAllOffersFrom(senderPeerId: String) = Unit
+    fun declineAllOffersFrom(senderPeerId: String) = Unit
     fun previewManifest(rawTokenOrLink: String)
     suspend fun downloadManifest(rawTokenOrLink: String)
+    suspend fun downloadFromSwarm(
+        manifestToken: String,
+        peerIds: List<String>,
+        seedAfterDownload: Boolean
+    ) = Unit
+    suspend fun resumePartialDownload(item: RemoteP2pResumableDownloadUi) = Unit
+    fun discardPartialDownload(item: RemoteP2pResumableDownloadUi) = Unit
+    suspend fun unshareFile(rootHashHex: String) = Unit
+    suspend fun clearSharedFilesCache() = Unit
+    suspend fun diagnosePeer(peerId: String) = Unit
+    fun clearRouteReport() = Unit
+    fun renamePeer(peerId: String, displayName: String) = Unit
+    fun updatePeerAddresses(peerId: String, addrs: List<String>) = Unit
+    fun syncLocalProfile(
+        displayName: String,
+        avatarId: String,
+        avatarColorId: String,
+        platform: String
+    ) = Unit
     fun togglePauseActiveTransfer()
     fun cancelActiveTransfer()
     fun clearPendingManifest()
@@ -308,6 +410,7 @@ fun RemoteP2pHomePanel(
     onShareText: (title: String, value: String) -> Unit = { _, _ -> },
     onShowQrToken: (title: String, subtitle: String, token: String, shareText: String) -> Unit = { _, _, _, _ -> },
     onPeerPaired: (String) -> Unit = {},
+    showActiveTransferCard: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     if (!controller.available) return
@@ -319,6 +422,12 @@ fun RemoteP2pHomePanel(
     var inviteInput by remember { mutableStateOf("") }
     var manifestInput by remember { mutableStateOf("") }
     var showManualManifest by remember { mutableStateOf(false) }
+    var showSwarmPanel by remember { mutableStateOf(false) }
+    var swarmManifestInput by remember { mutableStateOf("") }
+    var swarmSeedAfter by remember { mutableStateOf(false) }
+    var selectedSwarmPeerIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showSharedFiles by remember { mutableStateOf(false) }
+    var showResumables by remember { mutableStateOf(false) }
 
     // Poll trusted devices + incoming push offers while live.
     LaunchedEffect(controller.available, state.running) {
@@ -341,7 +450,7 @@ fun RemoteP2pHomePanel(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Active transfer card with real progress bar, speed, ETA, Pause/Resume & Cancel.
-        state.activeTransfer?.let { active ->
+        if (showActiveTransferCard) state.activeTransfer?.let { active ->
             LobbySection(title = "Transferring", accent = MaterialTheme.colorScheme.tertiary) {
                 LobbyGroupItem(index = 0, count = 1) {
                     Column(
@@ -493,7 +602,8 @@ fun RemoteP2pHomePanel(
                                 scope.launch {
                                     val token = controller.createInvitation()
                                     if (!token.isNullOrBlank()) {
-                                        val shareMsg = "LoBBY P2P invite (copy into Direct P2P):\n$token"
+                                        val link = buildRemoteP2pPairUrl(token)
+                                        val shareMsg = "Join me on LoBBY Direct P2P:\n$link\n\nCode:\n$token"
                                         onShowQrToken(
                                             "Pair with LoBBY P2P",
                                             "Waiting for peer · single-use (10 min)",
@@ -507,7 +617,8 @@ fun RemoteP2pHomePanel(
                         if (state.lastInvitation.isNotBlank()) {
                             LobbyOutlinedButton(
                                 onClick = {
-                                    val shareMsg = "LoBBY P2P invite (copy into Direct P2P):\n${state.lastInvitation}"
+                                    val link = buildRemoteP2pPairUrl(state.lastInvitation)
+                                    val shareMsg = "Join me on LoBBY Direct P2P:\n$link\n\nCode:\n${state.lastInvitation}"
                                     onShareText("LoBBY P2P invite", shareMsg)
                                 }
                             ) {
@@ -565,8 +676,215 @@ fun RemoteP2pHomePanel(
             }
         }
 
-        // Optional manual manifest fallback (tucked away cleanly so main flow stays simple).
-        LobbySection(title = "Paste manifest (optional)", accent = Color(0xFFFF9F43)) {
+        // Live status of recently offered files (Updated via receiver status ACKs).
+        if (state.outgoingOffers.isNotEmpty()) {
+            LobbySection(title = "Sent offers", accent = MaterialTheme.colorScheme.secondary) {
+                state.outgoingOffers.take(4).forEachIndexed { index, offer ->
+                    LobbyGroupItem(index = index, count = state.outgoingOffers.take(4).size) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = offer.fileName,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${formatFileSize(offer.fileSize)} · Peer ${shortId(offer.peerId)}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = when (offer.status) {
+                                    "completed" -> "Completed"
+                                    "accepted" -> "Accepted"
+                                    "declined" -> "Declined"
+                                    "cancelled" -> "Cancelled"
+                                    else -> "Waiting"
+                                },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = when (offer.status) {
+                                    "completed" -> MaterialTheme.colorScheme.primary
+                                    "declined", "cancelled" -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Route diagnostics report card (from Diagnose route in peer sheet).
+        state.lastRouteReport?.let { report ->
+            LobbySection(title = "Direct route diagnostics", accent = Color(0xFF64B5F6)) {
+                LobbyGroupItem(index = 0, count = 1) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (report.error != null) {
+                                "No direct route: ${report.error}"
+                            } else {
+                                "Connected via ${report.selectedAddr} (${report.selectedClass}, ${report.roundsAttempted} round${if (report.roundsAttempted == 1) "" else "s"})"
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (report.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        )
+                        report.attempts.take(6).forEach { attempt ->
+                            val statusWord = if (attempt.succeeded) "OK" else (attempt.error ?: "fail")
+                            Text(
+                                text = "R${attempt.round} · ${attempt.addr} [${attempt.addressClass}] · ${attempt.durationMs} ms · $statusWord",
+                                fontSize = 10.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        LobbyOutlinedButton(
+                            onClick = { controller.clearRouteReport() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Dismiss report", fontSize = 11.5.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Resumable partial downloads found in Downloads/LobbyShare/P2P/.
+        if (state.resumableDownloads.isNotEmpty()) {
+            LobbySection(title = "Incomplete P2P downloads (${state.resumableDownloads.size})", accent = Color(0xFFFF9F43)) {
+                LobbyGroupItem(index = 0, count = 1) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LobbyOutlinedButton(
+                            onClick = { showResumables = !showResumables },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (showResumables) "Hide incomplete downloads" else "Manage incomplete downloads", fontSize = 12.sp)
+                        }
+                        if (showResumables) {
+                            state.resumableDownloads.forEach { item ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.fileName,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (item.totalBytes > 0L) {
+                                                "${formatFileSize(item.partialBytes)} / ${formatFileSize(item.totalBytes)}"
+                                            } else {
+                                                "${formatFileSize(item.partialBytes)} partial"
+                                            },
+                                            fontSize = 10.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (item.canResumeDirectly) {
+                                            IconActionPill(
+                                                icon = PhosphorIcons.Bold.Play,
+                                                label = "Resume",
+                                                onClick = {
+                                                    scope.launch { controller.resumePartialDownload(item) }
+                                                }
+                                            )
+                                        }
+                                        IconActionPill(
+                                            icon = PhosphorIcons.Bold.Trash,
+                                            label = "Discard",
+                                            onClick = { controller.discardPartialDownload(item) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Shared files registered in outgoing ShareRegistry (Unshare / Clear cache).
+        if (state.sharedFiles.isNotEmpty()) {
+            LobbySection(title = "Shared P2P files (${state.sharedFiles.size})", accent = MaterialTheme.colorScheme.primary) {
+                LobbyGroupItem(index = 0, count = 1) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LobbyOutlinedButton(
+                            onClick = { showSharedFiles = !showSharedFiles },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (showSharedFiles) "Hide shared files" else "Manage shared files", fontSize = 12.sp)
+                        }
+                        if (showSharedFiles) {
+                            state.sharedFiles.forEach { file ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = file.fileName,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = formatFileSize(file.fileSize),
+                                            fontSize = 10.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconActionPill(
+                                        icon = PhosphorIcons.Bold.Trash,
+                                        label = "Unshare",
+                                        onClick = {
+                                            scope.launch { controller.unshareFile(file.rootHashHex) }
+                                        }
+                                    )
+                                }
+                            }
+                            LobbyOutlinedButton(
+                                onClick = { scope.launch { controller.clearSharedFilesCache() } },
+                                destructive = true,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Unshare all & clear cache", fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Optional manual manifest fallback + multi-source swarm downloader.
+        LobbySection(title = "Advanced P2P (optional)", accent = Color(0xFFFF9F43)) {
             LobbyGroupItem(index = 0, count = 1) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -639,6 +957,64 @@ fun RemoteP2pHomePanel(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    if (state.trustedPeers.isNotEmpty()) {
+                        LobbyOutlinedButton(
+                            onClick = { showSwarmPanel = !showSwarmPanel },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (showSwarmPanel) "Hide swarm download" else "Swarm download (multi-source)", fontSize = 12.sp)
+                        }
+                        if (showSwarmPanel) {
+                            LobbyTextField(
+                                value = swarmManifestInput,
+                                onValueChange = { swarmManifestInput = it },
+                                label = { Text("Manifest token") },
+                                placeholder = { Text("lobby-file-v1:…") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            state.trustedPeers.forEach { peer ->
+                                val picked = peer.peerId in selectedSwarmPeerIds
+                                SettingsToggle(
+                                    title = peer.effectiveName,
+                                    subtitle = if (picked) "Included as swarm source" else "Tap to include",
+                                    checked = picked,
+                                    onCheckedChange = { enable ->
+                                        selectedSwarmPeerIds = if (enable) {
+                                            selectedSwarmPeerIds + peer.peerId
+                                        } else {
+                                            selectedSwarmPeerIds - peer.peerId
+                                        }
+                                    },
+                                    icon = PhosphorIcons.Bold.Globe,
+                                    accent = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            SettingsToggle(
+                                title = "Seed after download",
+                                subtitle = "Allow other paired peers to fetch chunks",
+                                checked = swarmSeedAfter,
+                                onCheckedChange = { swarmSeedAfter = it },
+                                icon = PhosphorIcons.Bold.Lightning,
+                                accent = Color(0xFF64B5F6)
+                            )
+                            LobbyPrimaryButton(
+                                text = "Start swarm download",
+                                icon = PhosphorIcons.Bold.File,
+                                enabled = state.running && state.activeTransfer == null &&
+                                    swarmManifestInput.isNotBlank() && selectedSwarmPeerIds.isNotEmpty(),
+                                onClick = {
+                                    val token = swarmManifestInput.trim()
+                                    val sources = selectedSwarmPeerIds.toList()
+                                    scope.launch {
+                                        controller.downloadFromSwarm(token, sources, swarmSeedAfter)
+                                        swarmManifestInput = ""
+                                    }
+                                }
+                            )
                         }
                     }
                 }

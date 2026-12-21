@@ -104,7 +104,7 @@ class MainActivity : ComponentActivity() {
             var showExitConfirmDialog by remember { mutableStateOf(false) }
             var qrDialog by remember { mutableStateOf(false) }
             var webviewDialog by remember { mutableStateOf(false) }
-            var pendingP2pLink by remember { mutableStateOf<String?>(intent?.data?.takeIf { it.scheme == "lobby" }?.toString()) }
+            var pendingP2pLink by remember { mutableStateOf<String?>(extractSupportedP2pUri(intent)) }
             var activeSheetBackHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
 
             val wifiDiscoveryPermission = if (Build.VERSION.SDK_INT >= 33) {
@@ -284,7 +284,7 @@ class MainActivity : ComponentActivity() {
 
                 DisposableEffect(Unit) {
                     incomingShareHandler = { incomingIntent ->
-                        val lobbyUri = incomingIntent.data?.takeIf { it.scheme == "lobby" }?.toString()
+                        val lobbyUri = extractSupportedP2pUri(incomingIntent)
                         if (lobbyUri != null) {
                             pendingP2pLink = lobbyUri
                             discoveryStorage.transportMode = DiscoveryTransportMode.REMOTE_P2P
@@ -437,5 +437,17 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         incomingShareHandler?.invoke(intent)
+    }
+
+    private fun extractSupportedP2pUri(source: Intent?): String? {
+        val data = source?.data ?: return null
+        if (data.scheme == "lobby") return data.toString()
+        if (data.scheme == "https" && data.host == "code-xed.github.io") {
+            val path = data.path.orEmpty()
+            if (path.startsWith("/LoBBY/pair") || path.startsWith("/LoBBY/file")) {
+                return data.toString()
+            }
+        }
+        return null
     }
 }

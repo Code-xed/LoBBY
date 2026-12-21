@@ -1,56 +1,109 @@
 package app.localbridge.p2p
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.webkit.MimeTypeMap
-import app.localbridge.ConfigBackupStore
-import app.localbridge.TransferHistoryStore
-import app.localbridge.shared.TransferHistoryEntry
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
+import app.localbridge.ConfigBackupStore
+import app.localbridge.LobbyNotifications
+import app.localbridge.LobbyServerService
+import app.localbridge.TransferHistoryStore
 import app.localbridge.p2p.ffi.ConnectivityConfigInfo
 import app.localbridge.p2p.ffi.DhtDiscoveryConfigInfo
 import app.localbridge.p2p.ffi.IncomingTransferOfferInfo
+import app.localbridge.p2p.ffi.OfferStatusKind
 import app.localbridge.p2p.ffi.P2pNode
 import app.localbridge.p2p.ffi.PeerConnection
+import app.localbridge.p2p.ffi.PeerProfileInfo
 import app.localbridge.p2p.ffi.RevokedPeerInfo
 import app.localbridge.p2p.ffi.TransferHandle
 import app.localbridge.p2p.ffi.TrustSnapshotInfo
 import app.localbridge.p2p.ffi.TrustedDeviceInfo
 import app.localbridge.p2p.ffi.inspectInvitation
 import app.localbridge.p2p.ffi.inspectManifest
+import app.localbridge.shared.DevicePlatform
+import app.localbridge.shared.ProfileAvatarColorPreset
+import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.RemoteP2pActiveTransferUi
 import app.localbridge.shared.RemoteP2pHomeController
 import app.localbridge.shared.RemoteP2pIncomingOfferUi
 import app.localbridge.shared.RemoteP2pManifestPreview
+import app.localbridge.shared.RemoteP2pOutgoingOfferUi
 import app.localbridge.shared.RemoteP2pPeerUi
+import app.localbridge.shared.RemoteP2pResumableDownloadUi
+import app.localbridge.shared.RemoteP2pRouteAttemptUi
+import app.localbridge.shared.RemoteP2pRouteReportUi
+import app.localbridge.shared.RemoteP2pSharedFileUi
 import app.localbridge.shared.RemoteP2pUiState
+import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.core.LobbyFileNames
 import app.localbridge.shared.extractRemoteP2pToken
 import app.localbridge.shared.formatFileSize
 import java.io.File
 import java.net.Inet6Address
 import java.net.NetworkInterface
+import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
+private data class StoredPeerProfile(
+    val displayName: String = "",
+    val avatarId: String = ProfileAvatarPreset.SIGIL.id,
+    val avatarColorId: String = ProfileAvatarColorPreset.ACCENT.id,
+    val platform: String = "android"
+)
+
 /**
- * Android Home controller backed directly by the bundled Rust `lobby_p2p_ffi`
- * node. Caches open direct QUIC connections for fast pings (~100 ms), keeps
- * Stop/Revoke unlocked even if a peer hangs, and supports LAN-style push
- * transfer offers with Accept/Decline popups and live progress/pause/cancel.
+ * Process-scoped holder keeping the live Direct P2P QUIC node, cached peer
+ * connections, and active transfer handle alive across Activity recreation and
+ * backgrounding alongside [LobbyServerService].
+ */
+private object AndroidRemoteP2pSession {
+    @Volatile var node: P2pNode? = null
+    @Volatile var activeHandle: TransferHandle? = null
+    @Volatile var uiState: RemoteP2pUiState = RemoteP2pUiState()
+    @Volatile var localProfile: PeerProfileInfo = PeerProfileInfo(
+        displayName = Build.MODEL ?: "LoBBY Device",
+        avatarId = ProfileAvatarPreset.SIGIL.id,
+        avatarColorId = ProfileAvatarColorPreset.ACCENT.id,
+        platform = "android"
+    )
+    val peerAddresses = ConcurrentHashMap<String, List<String>>()
+    val peerProfiles = ConcurrentHashMap<String, StoredPeerProfile>()
+    val peerConnections = ConcurrentHashMap<String, PeerConnection>()
+    val outgoingUriByHash = ConcurrentHashMap<String, String>()
+    val pendingDownloadMeta = ConcurrentHashMap<String, JSONObject>()
+}
+
+/**
+ * Android Home controller backed by the bundled Rust `lobby_p2p_ffi` node.
+ * Keeps the node alive inside [AndroidRemoteP2pSession] + [LobbyServerService],
+ * encrypts the Ed25519 identity at rest via AndroidKeyStore AES-GCM, exchanges
+ * peer profiles & offer status ACKs, posts [LobbyNotifications], supports
+ * duplicate filename numbering, resume sidecars, NAT route diagnostics, manual
+ * address editing, ShareRegistry cleanup, and multi-source swarm downloads.
  */
 class AndroidRemoteP2pHomeController(
     private val context: Context,
@@ -58,22 +111,22 @@ class AndroidRemoteP2pHomeController(
 ) : RemoteP2pHomeController {
     override val available: Boolean = true
 
-    override var state: RemoteP2pUiState by mutableStateOf(RemoteP2pUiState())
+    override var state: RemoteP2pUiState by mutableStateOf(AndroidRemoteP2pSession.uiState)
         private set
 
-    @Volatile
-    private var node: P2pNode? = null
-
-    @Volatile
-    private var activeHandle: TransferHandle? = null
-
-    private val peerAddresses = ConcurrentHashMap<String, List<String>>()
-    private val peerConnections = ConcurrentHashMap<String, PeerConnection>()
+    private fun updateState(transform: (RemoteP2pUiState) -> RemoteP2pUiState) {
+        val next = transform(state)
+        AndroidRemoteP2pSession.uiState = next
+        state = next
+    }
 
     private val storageDir: File
         get() = File(context.filesDir, "remote_p2p").apply { mkdirs() }
 
-    private val identityKeyFile: File
+    private val encryptedKeyFile: File
+        get() = File(storageDir, "ed25519.key.enc")
+
+    private val legacyIdentityKeyFile: File
         get() = File(storageDir, "ed25519.key")
 
     private val trustSnapshotFile: File
@@ -82,34 +135,74 @@ class AndroidRemoteP2pHomeController(
     private val shareCacheDir: File
         get() = File(context.cacheDir, "remote_p2p_shares").apply { mkdirs() }
 
-    override fun setInternetDiscovery(enabled: Boolean) {
-        state = state.copy(
-            internetDiscoveryEnabled = enabled,
-            status = if (state.running) "Restart node to apply change" else state.status
+    init {
+        LobbyServerService.remoteP2pActiveTransfers = { AndroidRemoteP2pSession.activeHandle != null }
+        LobbyServerService.remoteP2pRunning = { AndroidRemoteP2pSession.node != null }
+        if (AndroidRemoteP2pSession.node == null && !state.running) {
+            val partials = scanResumableDownloads()
+            if (partials.isNotEmpty()) {
+                updateState { it.copy(resumableDownloads = partials) }
+            }
+        }
+    }
+
+    override fun syncLocalProfile(
+        displayName: String,
+        avatarId: String,
+        avatarColorId: String,
+        platform: String
+    ) {
+        val info = PeerProfileInfo(
+            displayName = displayName.trim().ifBlank { Build.MODEL ?: "LoBBY Device" },
+            avatarId = avatarId,
+            avatarColorId = avatarColorId,
+            platform = platform.lowercase()
         )
+        AndroidRemoteP2pSession.localProfile = info
+        AndroidRemoteP2pSession.node?.setLocalProfile(info)
+    }
+
+    override fun setInternetDiscovery(enabled: Boolean) {
+        updateState {
+            it.copy(
+                internetDiscoveryEnabled = enabled,
+                status = if (it.running) "Restart node to apply change" else it.status
+            )
+        }
     }
 
     override suspend fun toggleNode() {
-        if (node != null) stopNode() else startNode()
+        if (AndroidRemoteP2pSession.node != null) stopNode() else startNode()
     }
 
     override suspend fun ensureRunning() {
-        if (node == null && !state.startingOrStopping) startNode()
+        if (AndroidRemoteP2pSession.node == null && !state.startingOrStopping) startNode()
+    }
+
+    private fun startForegroundServiceForP2p() {
+        runCatching {
+            val intent = Intent(context, LobbyServerService::class.java)
+            ContextCompat.startForegroundService(context, intent)
+        }
     }
 
     private suspend fun startNode() {
         val wantInternet = state.internetDiscoveryEnabled
-        state = state.copy(
-            startingOrStopping = true,
-            lastError = null,
-            status = "Starting Direct P2P node…"
-        )
+        updateState {
+            it.copy(
+                startingOrStopping = true,
+                lastError = null,
+                status = "Starting Direct P2P node…"
+            )
+        }
         try {
             val started = withContext(Dispatchers.IO) {
-                val existingKey = identityKeyFile.takeIf { it.isFile && it.length() == 32L }?.readBytes()
+                val existingKey = loadIdentityKey()
                 val loaded = loadPersistedState()
-                peerAddresses.clear()
-                peerAddresses.putAll(loaded.second)
+                AndroidRemoteP2pSession.peerAddresses.clear()
+                AndroidRemoteP2pSession.peerAddresses.putAll(loaded.addresses)
+                AndroidRemoteP2pSession.peerProfiles.clear()
+                AndroidRemoteP2pSession.peerProfiles.putAll(loaded.profiles)
 
                 var dhtActive = false
                 val created = if (wantInternet) {
@@ -143,31 +236,36 @@ class AndroidRemoteP2pHomeController(
                 }
 
                 if (existingKey == null) {
-                    identityKeyFile.writeBytes(created.exportSecretKey())
+                    saveIdentityKey(created.exportSecretKey())
                 }
-                loaded.first?.let { created.importTrustSnapshot(it) }
+                created.setLocalProfile(AndroidRemoteP2pSession.localProfile)
+                loaded.snapshot?.let { created.importTrustSnapshot(it) }
 
                 val rawAddr = created.localAddress()
                 val advertised = collectReachableSocketAddrs(rawAddr.socketAddrs)
                 val peers = buildPeerList(created)
-                Triple(created, Pair(rawAddr.peerId, advertised), Pair(peers, dhtActive))
+                val partials = scanResumableDownloads()
+                val shared = buildSharedFileList(created)
+                StartResult(created, rawAddr.peerId, advertised, peers, dhtActive, partials, shared)
             }
-            val (created, idAndAddrs, peersAndDht) = started
-            node = created
-            val (peerId, addrs) = idAndAddrs
-            val (peers, dhtActive) = peersAndDht
-            val modeLabel = if (dhtActive) "DHT + UPnP active" else "Direct LAN/IP"
-            state = state.copy(
-                running = true,
-                startingOrStopping = false,
-                pingingPeerId = null,
-                sendingToPeerId = null,
-                peerId = peerId,
-                listenAddrs = addrs,
-                trustedPeers = peers,
-                status = "Live · $modeLabel · ${peers.size} paired",
-                lastError = null
-            )
+            AndroidRemoteP2pSession.node = started.node
+            startForegroundServiceForP2p()
+            val modeLabel = if (started.dhtActive) "DHT + UPnP active" else "Direct LAN/IP"
+            updateState {
+                it.copy(
+                    running = true,
+                    startingOrStopping = false,
+                    pingingPeerId = null,
+                    sendingToPeerId = null,
+                    peerId = started.peerId,
+                    listenAddrs = started.addrs,
+                    trustedPeers = started.peers,
+                    resumableDownloads = started.partials,
+                    sharedFiles = started.shared,
+                    status = "Live · $modeLabel · ${started.peers.size} paired",
+                    lastError = null
+                )
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
@@ -175,20 +273,34 @@ class AndroidRemoteP2pHomeController(
         }
     }
 
+    private data class StartResult(
+        val node: P2pNode,
+        val peerId: String,
+        val addrs: List<String>,
+        val peers: List<RemoteP2pPeerUi>,
+        val dhtActive: Boolean,
+        val partials: List<RemoteP2pResumableDownloadUi>,
+        val shared: List<RemoteP2pSharedFileUi>
+    )
+
     private suspend fun stopNode() {
-        activeHandle?.cancel()
-        val active = node
-        node = null
-        activeHandle = null
-        state = state.copy(
-            running = false,
-            startingOrStopping = true,
-            pingingPeerId = null,
-            sendingToPeerId = null,
-            activeTransfer = null,
-            incomingOffers = emptyList(),
-            status = "Stopping node…"
-        )
+        AndroidRemoteP2pSession.activeHandle?.cancel()
+        val active = AndroidRemoteP2pSession.node
+        AndroidRemoteP2pSession.node = null
+        AndroidRemoteP2pSession.activeHandle = null
+        updateState {
+            it.copy(
+                running = false,
+                startingOrStopping = true,
+                pingingPeerId = null,
+                sendingToPeerId = null,
+                diagnosingPeerId = null,
+                activeTransfer = null,
+                incomingOffers = emptyList(),
+                sharedFiles = emptyList(),
+                status = "Stopping node…"
+            )
+        }
         try {
             withContext(Dispatchers.IO) {
                 closeAllConnections()
@@ -199,24 +311,29 @@ class AndroidRemoteP2pHomeController(
             }
         } catch (_: Throwable) {
         } finally {
-            state = state.copy(
-                running = false,
-                startingOrStopping = false,
-                status = "Offline · Tap Start node",
-                lastError = null
-            )
+            updateState {
+                it.copy(
+                    running = false,
+                    startingOrStopping = false,
+                    status = "Offline · Tap Start node",
+                    lastError = null
+                )
+            }
         }
     }
 
     override suspend fun refreshPeers() {
-        val active = node ?: return
+        val active = AndroidRemoteP2pSession.node ?: return
         val previousIds = state.trustedPeers.map { it.peerId }.toSet()
         val previousStatusById = state.trustedPeers.associate { it.peerId to it.lastStatus }
         try {
             val polled = withContext(Dispatchers.IO) {
                 val list = buildPeerList(active)
                 val newlyAdded = list.firstOrNull { it.peerId !in previousIds }
-                if (newlyAdded != null) persistState(active)
+                if (newlyAdded != null) {
+                    persistState(active)
+                    runCatching { fetchAndCacheProfile(active, newlyAdded.peerId) }
+                }
                 val offers = active.takePendingOffers().map { offer ->
                     RemoteP2pIncomingOfferUi(
                         senderPeerId = offer.senderPeerId,
@@ -227,36 +344,137 @@ class AndroidRemoteP2pHomeController(
                         chunkCount = offer.chunkCount.toInt()
                     )
                 }
-                Triple(list, newlyAdded, offers)
+                val statusUpdates = active.takeOfferStatusUpdates()
+                val partials = scanResumableDownloads()
+                val shared = buildSharedFileList(active)
+                val refreshedList = if (newlyAdded != null) buildPeerList(active) else list
+                PollResult(refreshedList, newlyAdded, offers, statusUpdates, partials, shared)
             }
-            val (list, newlyAdded, newOffers) = polled
-            val merged = list.map { peer ->
+
+            if (polled.newOffers.isNotEmpty()) {
+                val first = polled.newOffers.first()
+                val senderName = peerLabel(first.senderPeerId)
+                LobbyNotifications.show(
+                    context = context,
+                    id = ("p2p-offer-${first.senderPeerId}-${first.rootHashHex}").hashCode(),
+                    title = if (polled.newOffers.size == 1) {
+                        "Incoming Direct P2P file"
+                    } else {
+                        "${polled.newOffers.size} incoming Direct P2P files"
+                    },
+                    text = "$senderName wants to send ${first.fileName} (${formatFileSize(first.fileSize)})",
+                    openInbox = false,
+                    previewCandidates = polled.newOffers.map {
+                        LobbyNotifications.PreviewCandidate("", it.fileName, guessMime(it.fileName), it.fileSize)
+                    }
+                )
+            }
+
+            if (polled.newlyAdded != null) {
+                val label = peerLabel(polled.newlyAdded.peerId)
+                LobbyNotifications.show(
+                    context = context,
+                    id = ("p2p-pair-${polled.newlyAdded.peerId}").hashCode(),
+                    title = "Direct P2P paired",
+                    text = "Paired with $label",
+                    openInbox = false
+                )
+            }
+
+            var updatedOutgoing = state.outgoingOffers
+            var historyChanged = false
+            for (upd in polled.statusUpdates) {
+                val label = when (upd.status) {
+                    OfferStatusKind.ACCEPTED -> "accepted"
+                    OfferStatusKind.DECLINED -> "declined"
+                    OfferStatusKind.COMPLETED -> "completed"
+                    OfferStatusKind.CANCELLED -> "cancelled"
+                }
+                val match = updatedOutgoing.firstOrNull {
+                    it.peerId == upd.peerId && it.rootHashHex == upd.rootHashHex
+                }
+                updatedOutgoing = updatedOutgoing.map {
+                    if (it.peerId == upd.peerId && it.rootHashHex == upd.rootHashHex) {
+                        it.copy(status = label)
+                    } else {
+                        it
+                    }
+                }
+                if (match != null && (label == "completed" || label == "declined")) {
+                    val savedUri = AndroidRemoteP2pSession.outgoingUriByHash[upd.rootHashHex].orEmpty()
+                    withContext(Dispatchers.IO) {
+                        recordHistory(
+                            fileName = match.fileName,
+                            peerId = upd.peerId,
+                            size = match.fileSize,
+                            uri = savedUri,
+                            direction = "out",
+                            status = label
+                        )
+                    }
+                    historyChanged = true
+                    LobbyNotifications.show(
+                        context = context,
+                        id = ("p2p-out-${upd.rootHashHex}").hashCode(),
+                        title = if (label == "completed") "Direct P2P file sent" else "Direct P2P offer declined",
+                        text = "${match.fileName} · ${peerLabel(upd.peerId)}",
+                        openInbox = label == "completed"
+                    )
+                }
+            }
+            if (historyChanged) onHistoryUpdated()
+
+            val merged = polled.peers.map { peer ->
                 peer.copy(lastStatus = previousStatusById[peer.peerId].orEmpty())
             }
-            val combinedOffers = if (newOffers.isEmpty()) {
+            val combinedOffers = if (polled.newOffers.isEmpty()) {
                 state.incomingOffers
             } else {
-                (state.incomingOffers + newOffers).distinctBy { it.senderPeerId to it.rootHashHex }
+                (state.incomingOffers + polled.newOffers).distinctBy { it.senderPeerId to it.rootHashHex }
             }
-            when {
-                newlyAdded != null -> state = state.copy(
-                    trustedPeers = merged,
-                    incomingOffers = combinedOffers,
-                    recentlyPairedPeerId = newlyAdded.peerId,
-                    status = "Paired with ${shortPeerId(newlyAdded.peerId)}!"
-                )
-                merged.size != previousIds.size || newOffers.isNotEmpty() -> state = state.copy(
-                    trustedPeers = merged,
-                    incomingOffers = combinedOffers
-                )
+            val changed = polled.newlyAdded != null ||
+                merged.size != previousIds.size ||
+                polled.newOffers.isNotEmpty() ||
+                polled.statusUpdates.isNotEmpty() ||
+                polled.partials.size != state.resumableDownloads.size ||
+                polled.shared.size != state.sharedFiles.size ||
+                merged.any { p ->
+                    val old = state.trustedPeers.firstOrNull { it.peerId == p.peerId }
+                    old == null || old.displayName != p.displayName || old.platform != p.platform
+                }
+            if (changed) {
+                updateState {
+                    it.copy(
+                        trustedPeers = merged,
+                        incomingOffers = combinedOffers,
+                        outgoingOffers = updatedOutgoing,
+                        resumableDownloads = polled.partials,
+                        sharedFiles = polled.shared,
+                        recentlyPairedPeerId = polled.newlyAdded?.peerId ?: it.recentlyPairedPeerId,
+                        status = if (polled.newlyAdded != null) {
+                            "Paired with ${peerLabel(polled.newlyAdded.peerId)}!"
+                        } else {
+                            it.status
+                        }
+                    )
+                }
             }
         } catch (_: Throwable) {
         }
     }
 
+    private data class PollResult(
+        val peers: List<RemoteP2pPeerUi>,
+        val newlyAdded: RemoteP2pPeerUi?,
+        val newOffers: List<RemoteP2pIncomingOfferUi>,
+        val statusUpdates: List<app.localbridge.p2p.ffi.OfferStatusUpdateInfo>,
+        val partials: List<RemoteP2pResumableDownloadUi>,
+        val shared: List<RemoteP2pSharedFileUi>
+    )
+
     override suspend fun createInvitation(): String? {
         val active = requireRunningNode() ?: return null
-        state = state.copy(lastError = null, status = "Creating invite…")
+        updateState { it.copy(lastError = null, status = "Creating invite…") }
         return try {
             val (token, addrs) = withContext(Dispatchers.IO) {
                 val bound = active.localAddress().socketAddrs
@@ -268,11 +486,13 @@ class AndroidRemoteP2pHomeController(
                 }
                 Pair(generated, reachable)
             }
-            state = state.copy(
-                listenAddrs = addrs.ifEmpty { state.listenAddrs },
-                lastInvitation = token,
-                status = "Waiting for peer to accept invite…"
-            )
+            updateState {
+                it.copy(
+                    listenAddrs = addrs.ifEmpty { it.listenAddrs },
+                    lastInvitation = token,
+                    status = "Waiting for peer to accept invite…"
+                )
+            }
             token
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -285,24 +505,27 @@ class AndroidRemoteP2pHomeController(
     override suspend fun acceptInvitation(rawTokenOrLink: String) {
         val active = requireRunningNode() ?: return
         val token = extractRemoteP2pToken(rawTokenOrLink, "lobby-pair-v1:")
-        state = state.copy(lastError = null, status = "Pairing directly…")
+        updateState { it.copy(lastError = null, status = "Pairing directly…") }
         try {
             val (peers, inviterId) = withContext(Dispatchers.IO) {
                 withTimeout(12_000) {
                     val inviteInfo = inspectInvitation(token)
                     active.acceptInvitation(token)
                     if (inviteInfo.socketAddrs.isNotEmpty()) {
-                        peerAddresses[inviteInfo.inviterPeerId] = inviteInfo.socketAddrs
+                        AndroidRemoteP2pSession.peerAddresses[inviteInfo.inviterPeerId] = inviteInfo.socketAddrs
                     }
+                    runCatching { fetchAndCacheProfile(active, inviteInfo.inviterPeerId) }
                     persistState(active)
                     Pair(buildPeerList(active), inviteInfo.inviterPeerId)
                 }
             }
-            state = state.copy(
-                trustedPeers = peers,
-                recentlyPairedPeerId = inviterId,
-                status = "Paired with ${shortPeerId(inviterId)}!"
-            )
+            updateState {
+                it.copy(
+                    trustedPeers = peers,
+                    recentlyPairedPeerId = inviterId,
+                    status = "Paired with ${peerLabel(inviterId)}!"
+                )
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
@@ -312,7 +535,7 @@ class AndroidRemoteP2pHomeController(
 
     override suspend fun pingPeer(peerId: String) {
         val active = requireRunningNode() ?: return
-        state = state.copy(pingingPeerId = peerId, lastError = null)
+        updateState { it.copy(pingingPeerId = peerId, lastError = null) }
         try {
             val reply = withContext(Dispatchers.IO) {
                 withTimeout(8_000) {
@@ -320,6 +543,11 @@ class AndroidRemoteP2pHomeController(
                     try {
                         val isDirect = conn.isDirect()
                         val pong = conn.ping("lobby-ping".encodeToByteArray())
+                        runCatching {
+                            val profile = conn.fetchPeerProfile()
+                            cachePeerProfile(peerId, profile)
+                            persistState(active)
+                        }
                         Pair(isDirect, pong.roundTripMicros)
                     } catch (err: Throwable) {
                         evictConnection(peerId)
@@ -331,49 +559,163 @@ class AndroidRemoteP2pHomeController(
             val ms = rttMicros.toLong() / 1000.0
             val formattedRtt = if (rttMicros < 1000uL) "${rttMicros} µs" else String.format("%.1f ms", ms)
             val peerLine = if (isDirect) "Direct · $formattedRtt" else "Non-direct rejected"
-            state = state.copy(
-                pingingPeerId = null,
-                trustedPeers = state.trustedPeers.map {
-                    if (it.peerId == peerId) it.copy(lastStatus = peerLine) else it
-                },
-                status = "Ping: $peerLine"
-            )
+            updateState {
+                it.copy(
+                    pingingPeerId = null,
+                    trustedPeers = buildPeerList(active).map { p ->
+                        if (p.peerId == peerId) p.copy(lastStatus = peerLine) else p
+                    },
+                    status = "Ping: $peerLine"
+                )
+            }
         } catch (cancelled: CancellationException) {
-            state = state.copy(pingingPeerId = null)
+            updateState { it.copy(pingingPeerId = null) }
             throw cancelled
         } catch (failure: Throwable) {
             val msg = failure.message ?: "timed out"
-            state = state.copy(
-                pingingPeerId = null,
-                trustedPeers = state.trustedPeers.map {
-                    if (it.peerId == peerId) it.copy(lastStatus = "Unreachable ($msg)") else it
+            updateState {
+                it.copy(
+                    pingingPeerId = null,
+                    trustedPeers = it.trustedPeers.map { p ->
+                        if (p.peerId == peerId) p.copy(lastStatus = "Unreachable ($msg)") else p
+                    },
+                    lastError = msg,
+                    status = "Ping failed: $msg"
+                )
+            }
+        }
+    }
+
+    override suspend fun diagnosePeer(peerId: String) {
+        val active = requireRunningNode() ?: return
+        updateState { it.copy(diagnosingPeerId = peerId, lastError = null, status = "Diagnosing direct route…") }
+        try {
+            val report = withContext(Dispatchers.IO) {
+                withTimeout(15_000) {
+                    val known = AndroidRemoteP2pSession.peerAddresses[peerId].orEmpty()
+                    val result = if (known.isNotEmpty()) {
+                        active.connectWithReport(peerId, known)
+                    } else {
+                        active.connectPeerWithReport(peerId)
+                    }
+                    val rep = result.report()
+                    RemoteP2pRouteReportUi(
+                        peerId = peerId,
+                        selectedAddr = rep.selectedAddr,
+                        selectedClass = rep.selectedClass.name,
+                        roundsAttempted = rep.roundsAttempted.toInt(),
+                        attempts = rep.attempts.map { attempt ->
+                            RemoteP2pRouteAttemptUi(
+                                addr = attempt.addr,
+                                addressClass = attempt.`class`.name,
+                                round = attempt.round.toInt(),
+                                succeeded = attempt.succeeded,
+                                durationMs = (attempt.durationMicros / 1000uL).toLong(),
+                                error = attempt.error
+                            )
+                        }
+                    )
+                }
+            }
+            updateState {
+                it.copy(
+                    diagnosingPeerId = null,
+                    lastRouteReport = report,
+                    status = "Direct route: ${report.selectedAddr} (${report.selectedClass})"
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            updateState { it.copy(diagnosingPeerId = null) }
+            throw cancelled
+        } catch (failure: Throwable) {
+            val msg = failure.message ?: "no direct path"
+            updateState {
+                it.copy(
+                    diagnosingPeerId = null,
+                    lastRouteReport = RemoteP2pRouteReportUi(
+                        peerId = peerId,
+                        selectedAddr = "",
+                        selectedClass = "",
+                        roundsAttempted = 0,
+                        error = msg
+                    ),
+                    lastError = msg,
+                    status = "Route check failed: $msg"
+                )
+            }
+        }
+    }
+
+    override fun clearRouteReport() {
+        updateState { it.copy(lastRouteReport = null) }
+    }
+
+    override fun renamePeer(peerId: String, displayName: String) {
+        val cleaned = displayName.trim().take(48)
+        if (cleaned.isBlank()) return
+        val existing = AndroidRemoteP2pSession.peerProfiles[peerId] ?: StoredPeerProfile()
+        AndroidRemoteP2pSession.peerProfiles[peerId] = existing.copy(displayName = cleaned)
+        val active = AndroidRemoteP2pSession.node
+        if (active != null) {
+            runCatching { persistState(active) }
+        }
+        updateState {
+            it.copy(
+                trustedPeers = it.trustedPeers.map { p ->
+                    if (p.peerId == peerId) p.copy(displayName = cleaned) else p
                 },
-                lastError = msg,
-                status = "Ping failed: $msg"
+                status = "Renamed peer to $cleaned"
+            )
+        }
+    }
+
+    override fun updatePeerAddresses(peerId: String, addrs: List<String>) {
+        val cleaned = addrs.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (cleaned.isEmpty()) {
+            AndroidRemoteP2pSession.peerAddresses.remove(peerId)
+        } else {
+            AndroidRemoteP2pSession.peerAddresses[peerId] = cleaned
+        }
+        evictConnection(peerId)
+        val active = AndroidRemoteP2pSession.node
+        if (active != null) {
+            runCatching { persistState(active) }
+        }
+        updateState {
+            it.copy(
+                trustedPeers = it.trustedPeers.map { p ->
+                    if (p.peerId == peerId) p.copy(knownAddrs = cleaned) else p
+                },
+                status = if (cleaned.isEmpty()) "Cleared saved addresses" else "Updated peer address"
             )
         }
     }
 
     override suspend fun revokePeer(peerId: String) {
         val active = requireRunningNode() ?: return
-        state = state.copy(
-            pingingPeerId = if (state.pingingPeerId == peerId) null else state.pingingPeerId,
-            sendingToPeerId = if (state.sendingToPeerId == peerId) null else state.sendingToPeerId,
-            incomingOffers = state.incomingOffers.filterNot { it.senderPeerId == peerId },
-            lastError = null
-        )
+        updateState {
+            it.copy(
+                pingingPeerId = if (it.pingingPeerId == peerId) null else it.pingingPeerId,
+                sendingToPeerId = if (it.sendingToPeerId == peerId) null else it.sendingToPeerId,
+                incomingOffers = it.incomingOffers.filterNot { o -> o.senderPeerId == peerId },
+                lastError = null
+            )
+        }
         try {
             val peers = withContext(Dispatchers.IO) {
                 evictConnection(peerId)
                 active.revokePeer(peerId)
-                peerAddresses.remove(peerId)
+                AndroidRemoteP2pSession.peerAddresses.remove(peerId)
+                AndroidRemoteP2pSession.peerProfiles.remove(peerId)
                 persistState(active)
                 buildPeerList(active)
             }
-            state = state.copy(
-                trustedPeers = peers,
-                status = "Removed peer ${shortPeerId(peerId)}"
-            )
+            updateState {
+                it.copy(
+                    trustedPeers = peers,
+                    status = "Removed peer ${shortPeerId(peerId)}"
+                )
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
@@ -383,13 +725,15 @@ class AndroidRemoteP2pHomeController(
 
     suspend fun sendPickedUriToPeer(uri: Uri, peerId: String) {
         val active = requireRunningNode() ?: return
-        state = state.copy(
-            sendingToPeerId = peerId,
-            lastError = null,
-            status = "Preparing file offer…"
-        )
+        updateState {
+            it.copy(
+                sendingToPeerId = peerId,
+                lastError = null,
+                status = "Preparing file offer…"
+            )
+        }
         try {
-            val (safeName, sentSize) = withContext(Dispatchers.IO) {
+            val result = withContext(Dispatchers.IO) {
                 val name = sanitizeFileName(queryDisplayName(uri) ?: "shared-file.bin")
                 val target = File(shareCacheDir, name)
                 val input = context.contentResolver.openInputStream(uri)
@@ -398,6 +742,7 @@ class AndroidRemoteP2pHomeController(
                     target.outputStream().use { dst -> src.copyTo(dst) }
                 }
                 val token = active.shareFile(target.absolutePath)
+                val manifestInfo = inspectManifest(token)
                 withTimeout(12_000) {
                     val conn = getOrConnect(active, peerId)
                     try {
@@ -407,45 +752,73 @@ class AndroidRemoteP2pHomeController(
                         throw err
                     }
                 }
-                recordHistory(
-                    fileName = name,
-                    peerId = peerId,
-                    size = target.length(),
-                    uri = uri.toString(),
-                    direction = "out"
-                )
-                Pair(name, target.length())
+                AndroidRemoteP2pSession.outgoingUriByHash[manifestInfo.rootHashHex] = uri.toString()
+                val shared = buildSharedFileList(active)
+                Triple(name, target.length(), Pair(manifestInfo.rootHashHex, shared))
             }
-            onHistoryUpdated()
-            state = state.copy(
-                sendingToPeerId = null,
-                status = "Offered $safeName (${formatFileSize(sentSize)}) to ${shortPeerId(peerId)}"
+            val (safeName, sentSize, hashAndShared) = result
+            val (rootHashHex, shared) = hashAndShared
+            val outgoing = RemoteP2pOutgoingOfferUi(
+                peerId = peerId,
+                rootHashHex = rootHashHex,
+                fileName = safeName,
+                fileSize = sentSize,
+                status = "waiting"
             )
+            updateState {
+                it.copy(
+                    sendingToPeerId = null,
+                    sharedFiles = shared,
+                    outgoingOffers = (listOf(outgoing) + it.outgoingOffers).take(12),
+                    status = "Offered $safeName (${formatFileSize(sentSize)}) to ${peerLabel(peerId)}"
+                )
+            }
         } catch (cancelled: CancellationException) {
-            state = state.copy(sendingToPeerId = null)
+            updateState { it.copy(sendingToPeerId = null) }
             throw cancelled
         } catch (failure: Throwable) {
-            state = state.copy(sendingToPeerId = null)
+            updateState { it.copy(sendingToPeerId = null) }
             fail("Send failed", failure)
         }
     }
 
     override suspend fun acceptIncomingOffer(offer: RemoteP2pIncomingOfferUi) {
         val active = requireRunningNode() ?: return
-        state = state.copy(
-            incomingOffers = state.incomingOffers.filterNot {
-                it.senderPeerId == offer.senderPeerId && it.rootHashHex == offer.rootHashHex
-            }
-        )
+        updateState {
+            it.copy(
+                incomingOffers = it.incomingOffers.filterNot { o ->
+                    o.senderPeerId == offer.senderPeerId && o.rootHashHex == offer.rootHashHex
+                }
+            )
+        }
         val safeName = sanitizeFileName(offer.fileName)
+        val outDir = resolveDownloadDir()
+        val target = resolveUniqueTargetFile(outDir, safeName, offer.rootHashHex)
+        val metaJson = JSONObject()
+            .put("type", "offer")
+            .put("fileName", target.name)
+            .put("totalBytes", offer.fileSize)
+            .put("senderPeerId", offer.senderPeerId)
+            .put("rootHashHex", offer.rootHashHex)
+            .put("chunkSize", offer.chunkSize)
+            .put("chunkCount", offer.chunkCount)
+        writeDownloadMeta(target, metaJson)
+
+        withContext(Dispatchers.IO) {
+            runCatching {
+                getOrConnect(active, offer.senderPeerId)
+                    .sendOfferStatus(offer.rootHashHex, OfferStatusKind.ACCEPTED)
+            }
+        }
         runTrackedDownload(
-            fileName = safeName,
+            fileName = target.name,
             senderPeerId = offer.senderPeerId,
+            rootHashHex = offer.rootHashHex,
+            targetFile = target,
             totalBytes = offer.fileSize,
-            totalChunks = offer.chunkCount.toLong()
+            totalChunks = offer.chunkCount.toLong(),
+            notifySenderStatus = true
         ) { handle ->
-            val outDir = resolveDownloadDir()
-            val target = File(outDir, safeName)
             val ffiOffer = IncomingTransferOfferInfo(
                 senderPeerId = offer.senderPeerId,
                 rootHashHex = offer.rootHashHex,
@@ -460,17 +833,171 @@ class AndroidRemoteP2pHomeController(
     }
 
     override fun declineIncomingOffer(offer: RemoteP2pIncomingOfferUi) {
-        state = state.copy(
-            incomingOffers = state.incomingOffers.filterNot {
-                it.senderPeerId == offer.senderPeerId && it.rootHashHex == offer.rootHashHex
-            },
-            status = "Declined ${offer.fileName}"
+        updateState {
+            it.copy(
+                incomingOffers = it.incomingOffers.filterNot { o ->
+                    o.senderPeerId == offer.senderPeerId && o.rootHashHex == offer.rootHashHex
+                },
+                status = "Declined ${offer.fileName}"
+            )
+        }
+        val active = AndroidRemoteP2pSession.node ?: return
+        Thread {
+            runCatching {
+                kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                    getOrConnect(active, offer.senderPeerId)
+                        .sendOfferStatus(offer.rootHashHex, OfferStatusKind.DECLINED)
+                }
+            }
+        }.start()
+    }
+
+    override suspend fun acceptAllOffersFrom(senderPeerId: String) {
+        val batch = state.incomingOffers.filter { it.senderPeerId == senderPeerId }
+        for (offer in batch) {
+            acceptIncomingOffer(offer)
+        }
+    }
+
+    override fun declineAllOffersFrom(senderPeerId: String) {
+        val batch = state.incomingOffers.filter { it.senderPeerId == senderPeerId }
+        batch.forEach { declineIncomingOffer(it) }
+    }
+
+    override suspend fun resumePartialDownload(item: RemoteP2pResumableDownloadUi) {
+        val active = requireRunningNode() ?: return
+        val outDir = resolveDownloadDir()
+        val target = File(outDir, item.fileName)
+        val meta = readDownloadMeta(target) ?: run {
+            updateState { it.copy(status = "Missing resume metadata for ${item.fileName}") }
+            return
+        }
+        val type = meta.optString("type")
+        if (type == "manifest") {
+            val token = meta.optString("manifestToken")
+            if (token.isNotBlank()) {
+                downloadManifest(token)
+            }
+            return
+        }
+        val offer = RemoteP2pIncomingOfferUi(
+            senderPeerId = meta.getString("senderPeerId"),
+            rootHashHex = meta.getString("rootHashHex"),
+            fileName = item.fileName,
+            fileSize = meta.getLong("totalBytes"),
+            chunkSize = meta.getInt("chunkSize"),
+            chunkCount = meta.getInt("chunkCount")
         )
+        runTrackedDownload(
+            fileName = target.name,
+            senderPeerId = offer.senderPeerId,
+            rootHashHex = offer.rootHashHex,
+            targetFile = target,
+            totalBytes = offer.fileSize,
+            totalChunks = offer.chunkCount.toLong(),
+            notifySenderStatus = true
+        ) { handle ->
+            val ffiOffer = IncomingTransferOfferInfo(
+                senderPeerId = offer.senderPeerId,
+                rootHashHex = offer.rootHashHex,
+                fileName = target.name,
+                fileSize = offer.fileSize.toULong(),
+                chunkSize = offer.chunkSize.toUInt(),
+                chunkCount = offer.chunkCount.toUInt()
+            )
+            getOrConnect(active, offer.senderPeerId)
+                .downloadOfferWithHandle(ffiOffer, target.absolutePath, handle)
+        }
+    }
+
+    override fun discardPartialDownload(item: RemoteP2pResumableDownloadUi) {
+        val outDir = resolveDownloadDir()
+        val base = File(outDir, item.fileName)
+        File("${base.absolutePath}.lobby-part").delete()
+        File("${base.absolutePath}.lobby-state").delete()
+        File("${base.absolutePath}.lobby-meta.json").delete()
+        updateState {
+            it.copy(
+                resumableDownloads = scanResumableDownloads(),
+                status = "Discarded partial ${item.fileName}"
+            )
+        }
+    }
+
+    override suspend fun downloadFromSwarm(
+        manifestToken: String,
+        peerIds: List<String>,
+        seedAfterDownload: Boolean
+    ) {
+        val active = requireRunningNode() ?: return
+        val token = extractRemoteP2pToken(manifestToken, "lobby-file-v1:")
+        val info = try {
+            withContext(Dispatchers.IO) { inspectManifest(token) }
+        } catch (failure: Throwable) {
+            fail("Invalid swarm manifest", failure)
+            return
+        }
+        val safeName = sanitizeFileName(info.fileName)
+        val outDir = resolveDownloadDir()
+        val target = resolveUniqueTargetFile(outDir, safeName, info.rootHashHex)
+        updateState { it.copy(status = "Connecting to ${peerIds.size} swarm peer(s)…", lastError = null) }
+        try {
+            val report = withContext(Dispatchers.IO) {
+                val sources = peerIds.mapNotNull { pid ->
+                    runCatching { getOrConnect(active, pid) }.getOrNull()
+                }
+                if (sources.isEmpty()) error("No swarm peer could be reached directly")
+                active.downloadFromSwarm(token, target.absolutePath, sources, seedAfterDownload)
+            }
+            val savedFile = File(report.outputPath)
+            withContext(Dispatchers.IO) {
+                recordHistory(
+                    fileName = savedFile.name,
+                    peerId = info.ownerPeerId,
+                    size = report.fileSize.toLong(),
+                    uri = savedFile.toURI().toString(),
+                    direction = "in",
+                    status = "completed"
+                )
+            }
+            onHistoryUpdated()
+            val shared = withContext(Dispatchers.IO) { buildSharedFileList(active) }
+            updateState {
+                it.copy(
+                    sharedFiles = shared,
+                    status = "Swarm saved ${savedFile.name} (${report.perPeerChunks.size} peer(s))"
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            fail("Swarm download failed", failure)
+        }
+    }
+
+    override suspend fun unshareFile(rootHashHex: String) {
+        val active = AndroidRemoteP2pSession.node ?: return
+        val shared = withContext(Dispatchers.IO) {
+            runCatching { active.unshareFile(rootHashHex) }
+            buildSharedFileList(active)
+        }
+        updateState { it.copy(sharedFiles = shared, status = "Removed shared file") }
+    }
+
+    override suspend fun clearSharedFilesCache() {
+        val active = AndroidRemoteP2pSession.node
+        withContext(Dispatchers.IO) {
+            active?.sharedFiles()?.forEach { file ->
+                runCatching { active.unshareFile(file.rootHashHex) }
+            }
+            shareCacheDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+        }
+        updateState { it.copy(sharedFiles = emptyList(), status = "Cleared shared P2P cache") }
     }
 
     suspend fun sharePickedUri(uri: Uri) {
         val active = requireRunningNode() ?: return
-        state = state.copy(lastError = null, status = "Preparing signed manifest…")
+        updateState { it.copy(lastError = null, status = "Preparing signed manifest…") }
         try {
             val result = withContext(Dispatchers.IO) {
                 val safeName = sanitizeFileName(queryDisplayName(uri) ?: "shared-file.bin")
@@ -481,14 +1008,17 @@ class AndroidRemoteP2pHomeController(
                     target.outputStream().use { dst -> src.copyTo(dst) }
                 }
                 val token = active.shareFile(target.absolutePath)
-                Pair(safeName, token)
+                Triple(safeName, token, buildSharedFileList(active))
             }
-            val (safeName, token) = result
-            state = state.copy(
-                lastManifest = token,
-                lastSharedFileName = safeName,
-                status = "Ready to share $safeName"
-            )
+            val (safeName, token, shared) = result
+            updateState {
+                it.copy(
+                    lastManifest = token,
+                    lastSharedFileName = safeName,
+                    sharedFiles = shared,
+                    status = "Ready to share $safeName"
+                )
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
@@ -499,26 +1029,30 @@ class AndroidRemoteP2pHomeController(
     override fun previewManifest(rawTokenOrLink: String) {
         val token = extractRemoteP2pToken(rawTokenOrLink, "lobby-file-v1:")
         if (!token.startsWith("lobby-file-v1:")) {
-            state = state.copy(pendingManifest = null)
+            updateState { it.copy(pendingManifest = null) }
             return
         }
         try {
             val info = inspectManifest(token)
-            state = state.copy(
-                pendingManifest = RemoteP2pManifestPreview(
-                    token = token,
-                    ownerPeerId = info.ownerPeerId,
-                    fileName = info.fileName,
-                    fileSize = info.fileSize.toLong(),
-                    totalChunks = info.totalChunks.toLong()
-                ),
-                lastError = null
-            )
+            updateState {
+                it.copy(
+                    pendingManifest = RemoteP2pManifestPreview(
+                        token = token,
+                        ownerPeerId = info.ownerPeerId,
+                        fileName = info.fileName,
+                        fileSize = info.fileSize.toLong(),
+                        totalChunks = info.totalChunks.toLong()
+                    ),
+                    lastError = null
+                )
+            }
         } catch (failure: Throwable) {
-            state = state.copy(
-                pendingManifest = null,
-                lastError = "Invalid manifest: ${failure.message ?: "check token"}"
-            )
+            updateState {
+                it.copy(
+                    pendingManifest = null,
+                    lastError = "Invalid manifest: ${failure.message ?: "check token"}"
+                )
+            }
         }
     }
 
@@ -532,14 +1066,26 @@ class AndroidRemoteP2pHomeController(
             return
         }
         val safeName = sanitizeFileName(info.fileName)
+        val outDir = resolveDownloadDir()
+        val target = resolveUniqueTargetFile(outDir, safeName, info.rootHashHex)
+        val metaJson = JSONObject()
+            .put("type", "manifest")
+            .put("fileName", target.name)
+            .put("totalBytes", info.fileSize.toLong())
+            .put("senderPeerId", info.ownerPeerId)
+            .put("rootHashHex", info.rootHashHex)
+            .put("manifestToken", token)
+        writeDownloadMeta(target, metaJson)
+
         runTrackedDownload(
-            fileName = safeName,
+            fileName = target.name,
             senderPeerId = info.ownerPeerId,
+            rootHashHex = info.rootHashHex,
+            targetFile = target,
             totalBytes = info.fileSize.toLong(),
-            totalChunks = info.totalChunks.toLong()
+            totalChunks = info.totalChunks.toLong(),
+            notifySenderStatus = false
         ) { handle ->
-            val outDir = resolveDownloadDir()
-            val target = File(outDir, safeName)
             val conn = getOrConnect(active, info.ownerPeerId)
             conn.downloadFileWithHandle(token, target.absolutePath, handle)
         }
@@ -548,23 +1094,30 @@ class AndroidRemoteP2pHomeController(
     private suspend fun runTrackedDownload(
         fileName: String,
         senderPeerId: String,
+        rootHashHex: String,
+        targetFile: File,
         totalBytes: Long,
         totalChunks: Long,
+        notifySenderStatus: Boolean,
         block: suspend (TransferHandle) -> app.localbridge.p2p.ffi.DownloadReportInfo
     ) {
         val handle = TransferHandle()
-        activeHandle = handle
-        state = state.copy(
-            lastError = null,
-            status = "Downloading $fileName…",
-            activeTransfer = RemoteP2pActiveTransferUi(
-                fileName = fileName,
-                bytesDone = 0L,
-                totalBytes = totalBytes,
-                chunksDone = 0L,
-                totalChunks = totalChunks
+        AndroidRemoteP2pSession.activeHandle = handle
+        updateState {
+            it.copy(
+                lastError = null,
+                status = "Downloading $fileName…",
+                activeTransfer = RemoteP2pActiveTransferUi(
+                    fileName = fileName,
+                    bytesDone = 0L,
+                    totalBytes = totalBytes,
+                    chunksDone = 0L,
+                    totalChunks = totalChunks,
+                    senderPeerId = senderPeerId,
+                    rootHashHex = rootHashHex
+                )
             )
-        )
+        }
         val startTimeNanos = System.nanoTime()
         var baselineBytes = -1L
 
@@ -591,10 +1144,12 @@ class AndroidRemoteP2pHomeController(
                             resumedChunks = snap.resumedChunks.toLong(),
                             speedBytesPerSec = speed,
                             etaSeconds = eta,
-                            paused = snap.paused
+                            paused = snap.paused,
+                            senderPeerId = senderPeerId,
+                            rootHashHex = rootHashHex
                         )
                         withContext(Dispatchers.Main) {
-                            state = state.copy(activeTransfer = ui)
+                            updateState { it.copy(activeTransfer = ui) }
                         }
                     }
                 }
@@ -607,80 +1162,127 @@ class AndroidRemoteP2pHomeController(
             val savedFile = File(report.outputPath)
             val savedName = savedFile.name
             withContext(Dispatchers.IO) {
+                metaFileFor(targetFile).delete()
                 recordHistory(
                     fileName = savedName,
                     peerId = senderPeerId,
                     size = report.fileSize.toLong(),
                     uri = savedFile.toURI().toString(),
-                    direction = "in"
+                    direction = "in",
+                    status = "completed"
+                )
+                if (notifySenderStatus) {
+                    val active = AndroidRemoteP2pSession.node
+                    if (active != null) {
+                        runCatching {
+                            getOrConnect(active, senderPeerId)
+                                .sendOfferStatus(rootHashHex, OfferStatusKind.COMPLETED)
+                        }
+                    }
+                }
+            }
+            LobbyNotifications.show(
+                context = context,
+                id = ("p2p-done-$rootHashHex").hashCode(),
+                title = "Direct P2P file saved",
+                text = "$savedName (${formatFileSize(report.fileSize.toLong())}) from ${peerLabel(senderPeerId)}",
+                openInbox = true,
+                previewCandidates = listOf(
+                    LobbyNotifications.PreviewCandidate("", savedName, guessMime(savedName), report.fileSize.toLong())
+                )
+            )
+            onHistoryUpdated()
+            updateState {
+                it.copy(
+                    activeTransfer = null,
+                    resumableDownloads = scanResumableDownloads(),
+                    status = "Saved $savedName (${formatFileSize(report.fileSize.toLong())}, verified)"
                 )
             }
-            onHistoryUpdated()
-            state = state.copy(
-                activeTransfer = null,
-                status = "Saved $savedName (${formatFileSize(report.fileSize.toLong())}, verified)"
-            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
             val wasCancelled = handle.isCancelled()
-            state = state.copy(
-                activeTransfer = null,
-                lastError = if (wasCancelled) null else (failure.message ?: "Download failed"),
-                status = if (wasCancelled) {
-                    "Cancelled $fileName · Saved for resume"
-                } else {
-                    "Download failed: ${failure.message ?: failure::class.simpleName}"
+            if (wasCancelled && notifySenderStatus) {
+                val active = AndroidRemoteP2pSession.node
+                if (active != null) {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            getOrConnect(active, senderPeerId)
+                                .sendOfferStatus(rootHashHex, OfferStatusKind.CANCELLED)
+                        }
+                    }
                 }
-            )
+            }
+            updateState {
+                it.copy(
+                    activeTransfer = null,
+                    resumableDownloads = scanResumableDownloads(),
+                    lastError = if (wasCancelled) null else (failure.message ?: "Download failed"),
+                    status = if (wasCancelled) {
+                        "Cancelled $fileName · Saved for resume"
+                    } else {
+                        "Download failed: ${failure.message ?: failure::class.simpleName}"
+                    }
+                )
+            }
         } finally {
-            activeHandle = null
+            AndroidRemoteP2pSession.activeHandle = null
         }
     }
 
     override fun togglePauseActiveTransfer() {
-        val handle = activeHandle ?: return
+        val handle = AndroidRemoteP2pSession.activeHandle ?: return
         if (handle.isPaused()) handle.resume() else handle.pause()
     }
 
     override fun cancelActiveTransfer() {
-        activeHandle?.cancel()
+        AndroidRemoteP2pSession.activeHandle?.cancel()
     }
 
     override fun clearPendingManifest() {
-        state = state.copy(pendingManifest = null)
+        updateState { it.copy(pendingManifest = null) }
     }
 
     override fun clearRecentlyPaired() {
-        state = state.copy(recentlyPairedPeerId = null)
+        updateState { it.copy(recentlyPairedPeerId = null) }
     }
 
     override fun release() {
-        activeHandle?.cancel()
-        activeHandle = null
-        val active = node ?: return
-        node = null
-        runBlocking(Dispatchers.IO) {
-            try {
-                closeAllConnections()
-                persistState(active)
-                active.shutdown()
-            } catch (_: Throwable) {
-            }
-        }
+        // Keep the node running inside AndroidRemoteP2pSession so background transfers survive.
     }
 
     private suspend fun getOrConnect(active: P2pNode, peerId: String): PeerConnection {
-        peerConnections[peerId]?.let { existing ->
+        AndroidRemoteP2pSession.peerConnections[peerId]?.let { existing ->
             return existing
         }
         val fresh = connectSmart(active, peerId)
-        peerConnections[peerId] = fresh
+        AndroidRemoteP2pSession.peerConnections[peerId] = fresh
         return fresh
     }
 
+    private suspend fun fetchAndCacheProfile(active: P2pNode, peerId: String) {
+        val conn = getOrConnect(active, peerId)
+        val profile = conn.fetchPeerProfile()
+        cachePeerProfile(peerId, profile)
+        persistState(active)
+    }
+
+    private fun cachePeerProfile(peerId: String, profile: PeerProfileInfo) {
+        val existing = AndroidRemoteP2pSession.peerProfiles[peerId]
+        val nextName = profile.displayName.trim().ifBlank { existing?.displayName.orEmpty() }
+        if (nextName.isNotBlank() || profile.avatarId.isNotBlank()) {
+            AndroidRemoteP2pSession.peerProfiles[peerId] = StoredPeerProfile(
+                displayName = nextName,
+                avatarId = profile.avatarId.ifBlank { ProfileAvatarPreset.SIGIL.id },
+                avatarColorId = profile.avatarColorId.ifBlank { ProfileAvatarColorPreset.ACCENT.id },
+                platform = profile.platform.ifBlank { "android" }
+            )
+        }
+    }
+
     private fun evictConnection(peerId: String) {
-        val removed = peerConnections.remove(peerId) ?: return
+        val removed = AndroidRemoteP2pSession.peerConnections.remove(peerId) ?: return
         try {
             removed.closeConnection()
         } catch (_: Throwable) {
@@ -688,7 +1290,7 @@ class AndroidRemoteP2pHomeController(
     }
 
     private fun closeAllConnections() {
-        val iterator = peerConnections.entries.iterator()
+        val iterator = AndroidRemoteP2pSession.peerConnections.entries.iterator()
         while (iterator.hasNext()) {
             val entry = iterator.next()
             try {
@@ -700,7 +1302,7 @@ class AndroidRemoteP2pHomeController(
     }
 
     private suspend fun connectSmart(active: P2pNode, peerId: String): PeerConnection {
-        val known = peerAddresses[peerId].orEmpty()
+        val known = AndroidRemoteP2pSession.peerAddresses[peerId].orEmpty()
         if (known.isNotEmpty()) {
             try {
                 return active.connect(peerId, known)
@@ -713,12 +1315,28 @@ class AndroidRemoteP2pHomeController(
 
     private fun buildPeerList(active: P2pNode): List<RemoteP2pPeerUi> =
         active.trustedDevices().map { device ->
+            val profile = AndroidRemoteP2pSession.peerProfiles[device.peerId]
             RemoteP2pPeerUi(
                 peerId = device.peerId,
                 pairedAtUnixSecs = device.pairedAtUnixSecs.toLong(),
-                knownAddrs = peerAddresses[device.peerId].orEmpty()
+                knownAddrs = AndroidRemoteP2pSession.peerAddresses[device.peerId].orEmpty(),
+                displayName = profile?.displayName.orEmpty(),
+                avatarId = profile?.avatarId ?: ProfileAvatarPreset.SIGIL.id,
+                avatarColorId = profile?.avatarColorId ?: ProfileAvatarColorPreset.ACCENT.id,
+                platform = DevicePlatform.fromTxt(profile?.platform)
             )
         }
+
+    private fun buildSharedFileList(active: P2pNode): List<RemoteP2pSharedFileUi> =
+        runCatching {
+            active.sharedFiles().map { file ->
+                RemoteP2pSharedFileUi(
+                    rootHashHex = file.rootHashHex,
+                    fileName = file.fileName,
+                    fileSize = file.fileSize.toLong()
+                )
+            }
+        }.getOrDefault(emptyList())
 
     private fun collectReachableSocketAddrs(boundSockets: List<String>): List<String> {
         val ports = linkedSetOf<Int>()
@@ -759,24 +1377,99 @@ class AndroidRemoteP2pHomeController(
     }
 
     private fun requireRunningNode(): P2pNode? {
-        val active = node
+        val active = AndroidRemoteP2pSession.node
         if (active == null) {
-            state = state.copy(lastError = "Tap Start node first", status = "Node is offline")
+            updateState { it.copy(lastError = "Tap Start node first", status = "Node is offline") }
         }
         return active
     }
 
     private fun fail(prefix: String, failure: Throwable) {
         val detail = failure.message ?: failure::class.simpleName ?: "unknown error"
-        state = state.copy(
-            startingOrStopping = false,
-            lastError = detail,
-            status = "$prefix: $detail"
-        )
+        updateState {
+            it.copy(
+                startingOrStopping = false,
+                lastError = detail,
+                status = "$prefix: $detail"
+            )
+        }
     }
+
+    private fun keyWrapSecretKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val alias = "lobby.remote_p2p.ed25519.wrap.v1"
+        val existing = ks.getKey(alias, null) as? SecretKey
+        if (existing != null) return existing
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return gen.generateKey()
+    }
+
+    private fun saveIdentityKey(rawKey: ByteArray) {
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, keyWrapSecretKey())
+            val iv = cipher.iv
+            val ciphertext = cipher.doFinal(rawKey)
+            val blob = ByteArray(1 + iv.size + ciphertext.size)
+            blob[0] = iv.size.toByte()
+            System.arraycopy(iv, 0, blob, 1, iv.size)
+            System.arraycopy(ciphertext, 0, blob, 1 + iv.size, ciphertext.size)
+            encryptedKeyFile.writeBytes(blob)
+            legacyIdentityKeyFile.takeIf(File::exists)?.delete()
+        } catch (_: Throwable) {
+            legacyIdentityKeyFile.writeBytes(rawKey)
+        }
+    }
+
+    private fun loadIdentityKey(): ByteArray? {
+        if (encryptedKeyFile.isFile) {
+            val decoded = runCatching {
+                val blob = encryptedKeyFile.readBytes()
+                val ivLen = blob[0].toInt() and 0xFF
+                val iv = blob.copyOfRange(1, 1 + ivLen)
+                val ciphertext = blob.copyOfRange(1 + ivLen, blob.size)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, keyWrapSecretKey(), GCMParameterSpec(128, iv))
+                cipher.doFinal(ciphertext)
+            }.getOrNull()
+            if (decoded != null && decoded.size == 32) return decoded
+        }
+        val legacy = legacyIdentityKeyFile.takeIf { it.isFile && it.length() == 32L }?.readBytes()
+        if (legacy != null) {
+            // Migrate plaintext key into Keystore-wrapped storage immediately.
+            saveIdentityKey(legacy)
+            return legacy
+        }
+        return null
+    }
+
+    private data class LoadedState(
+        val snapshot: TrustSnapshotInfo?,
+        val addresses: Map<String, List<String>>,
+        val profiles: Map<String, StoredPeerProfile>
+    )
 
     private fun persistState(active: P2pNode) {
         val snapshot = active.exportTrustSnapshot()
+        val peerMeta = JSONObject().apply {
+            AndroidRemoteP2pSession.peerProfiles.forEach { (peer, p) ->
+                put(
+                    peer,
+                    JSONObject()
+                        .put("name", p.displayName)
+                        .put("avatarId", p.avatarId)
+                        .put("avatarColorId", p.avatarColorId)
+                        .put("platform", p.platform)
+                )
+            }
+        }
         val json = JSONObject().apply {
             put("version", snapshot.version.toInt())
             put(
@@ -807,15 +1500,27 @@ class AndroidRemoteP2pHomeController(
             put(
                 "peerAddrs",
                 JSONObject().apply {
-                    peerAddresses.forEach { (peer, addrs) -> put(peer, JSONArray(addrs)) }
+                    AndroidRemoteP2pSession.peerAddresses.forEach { (peer, addrs) -> put(peer, JSONArray(addrs)) }
                 }
             )
+            put("peerProfiles", peerMeta)
         }
         trustSnapshotFile.writeText(json.toString())
+        // Mirror non-secret peer display metadata for ConfigBackupStore.
+        context.getSharedPreferences("lobby_security", Context.MODE_PRIVATE)
+            .edit()
+            .putString("remote_p2p_peer_meta", peerMeta.toString())
+            .apply()
     }
 
-    private fun loadPersistedState(): Pair<TrustSnapshotInfo?, Map<String, List<String>>> {
-        if (!trustSnapshotFile.isFile) return Pair(null, emptyMap())
+    private fun loadPersistedState(): LoadedState {
+        val profiles = mutableMapOf<String, StoredPeerProfile>()
+        val backupMetaRaw = context.getSharedPreferences("lobby_security", Context.MODE_PRIVATE)
+            .getString("remote_p2p_peer_meta", null)
+        if (!backupMetaRaw.isNullOrBlank()) {
+            runCatching { parseProfiles(JSONObject(backupMetaRaw), profiles) }
+        }
+        if (!trustSnapshotFile.isFile) return LoadedState(null, emptyMap(), profiles)
         return try {
             val json = JSONObject(trustSnapshotFile.readText())
             val trusted = mutableListOf<TrustedDeviceInfo>()
@@ -853,18 +1558,75 @@ class AndroidRemoteP2pHomeController(
                     if (list.isNotEmpty()) addrMap[key] = list
                 }
             }
-            Pair(
+            json.optJSONObject("peerProfiles")?.let { parseProfiles(it, profiles) }
+            LoadedState(
                 TrustSnapshotInfo(
                     version = json.optInt("version", 1).toUInt(),
                     trustedDevices = trusted,
                     revokedPeers = revoked,
                     consumedInvitationNonces = nonces
                 ),
-                addrMap
+                addrMap,
+                profiles
             )
         } catch (_: Throwable) {
-            Pair(null, emptyMap())
+            LoadedState(null, emptyMap(), profiles)
         }
+    }
+
+    private fun parseProfiles(obj: JSONObject, out: MutableMap<String, StoredPeerProfile>) {
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val peerId = keys.next()
+            val item = obj.optJSONObject(peerId) ?: continue
+            out[peerId] = StoredPeerProfile(
+                displayName = item.optString("name", ""),
+                avatarId = item.optString("avatarId", ProfileAvatarPreset.SIGIL.id),
+                avatarColorId = item.optString("avatarColorId", ProfileAvatarColorPreset.ACCENT.id),
+                platform = item.optString("platform", "android")
+            )
+        }
+    }
+
+    private fun resolveUniqueTargetFile(outDir: File, safeName: String, rootHashHex: String): File {
+        val direct = File(outDir, safeName)
+        val existingMeta = readDownloadMeta(direct)
+        if (existingMeta?.optString("rootHashHex") == rootHashHex) return direct
+        val uniqueName = LobbyFileNames.uniqueName(safeName) { candidate ->
+            val file = File(outDir, candidate)
+            file.exists() || File("${file.absolutePath}.lobby-part").exists()
+        }
+        return File(outDir, uniqueName)
+    }
+
+    private fun metaFileFor(target: File): File = File("${target.absolutePath}.lobby-meta.json")
+
+    private fun writeDownloadMeta(target: File, json: JSONObject) {
+        runCatching { metaFileFor(target).writeText(json.toString()) }
+    }
+
+    private fun readDownloadMeta(target: File): JSONObject? {
+        val file = metaFileFor(target)
+        if (!file.isFile) return null
+        return runCatching { JSONObject(file.readText()) }.getOrNull()
+    }
+
+    private fun scanResumableDownloads(): List<RemoteP2pResumableDownloadUi> {
+        val dir = runCatching { resolveDownloadDir() }.getOrNull() ?: return emptyList()
+        val files = dir.listFiles() ?: return emptyList()
+        return files.filter { it.name.endsWith(".lobby-part") }.mapNotNull { partFile ->
+            val targetName = partFile.name.removeSuffix(".lobby-part")
+            val target = File(dir, targetName)
+            val meta = readDownloadMeta(target)
+            RemoteP2pResumableDownloadUi(
+                id = partFile.absolutePath,
+                fileName = targetName,
+                partialBytes = partFile.length(),
+                totalBytes = meta?.optLong("totalBytes", 0L) ?: 0L,
+                senderPeerId = meta?.optString("senderPeerId").orEmpty(),
+                canResumeDirectly = meta != null
+            )
+        }.sortedBy { it.fileName.lowercase() }
     }
 
     private fun queryDisplayName(uri: Uri): String? =
@@ -888,33 +1650,42 @@ class AndroidRemoteP2pHomeController(
             .apply { mkdirs() }
     }
 
+    private fun guessMime(fileName: String): String {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return if (ext.isNotEmpty()) {
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        } else {
+            "application/octet-stream"
+        }
+    }
+
     private fun recordHistory(
         fileName: String,
         peerId: String,
         size: Long,
         uri: String,
-        direction: String
+        direction: String,
+        status: String
     ) {
-        val ext = fileName.substringAfterLast('.', "").lowercase()
-        val mime = if (ext.isNotEmpty()) {
-            MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
-        } else {
-            "application/octet-stream"
-        }
         TransferHistoryStore.add(
             context,
             TransferHistoryEntry(
                 id = "p2p-${System.currentTimeMillis()}",
                 name = fileName,
-                sender = "P2P-${shortPeerId(peerId)}",
+                sender = peerLabel(peerId),
                 size = size,
-                mimeType = mime,
+                mimeType = guessMime(fileName),
                 timestamp = System.currentTimeMillis(),
-                status = "completed",
+                status = status,
                 uri = uri,
                 direction = direction
             )
         )
+    }
+
+    private fun peerLabel(peerId: String): String {
+        val profile = AndroidRemoteP2pSession.peerProfiles[peerId]?.displayName?.trim()
+        return if (!profile.isNullOrBlank()) profile else "P2P-${shortPeerId(peerId)}"
     }
 
     private fun shortPeerId(peerId: String): String =

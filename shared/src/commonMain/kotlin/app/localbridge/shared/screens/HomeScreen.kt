@@ -141,7 +141,8 @@ fun HomeScreen(
     onPasteRemoteP2pClipboard: () -> String? = { null },
     onShareRemoteP2pText: (title: String, value: String) -> Unit = { _, _ -> },
     onShowRemoteP2pQr: (title: String, subtitle: String, token: String, shareText: String) -> Unit = { _, _, _, _ -> },
-    onRemoteP2pPeerPaired: (String) -> Unit = {}
+    onRemoteP2pPeerPaired: (String) -> Unit = {},
+    onEditRemoteP2pPeer: (peerId: String, currentName: String, currentAddrs: List<String>) -> Unit = { _, _, _ -> }
 ) {
     val feedback = LocalFeedback.current
     val sheetScope = rememberCoroutineScope()
@@ -376,7 +377,8 @@ fun HomeScreen(
                 onPasteClipboard = onPasteRemoteP2pClipboard,
                 onShareText = onShareRemoteP2pText,
                 onShowQrToken = onShowRemoteP2pQr,
-                onPeerPaired = onRemoteP2pPeerPaired
+                onPeerPaired = onRemoteP2pPeerPaired,
+                showActiveTransferCard = false
             )
         }
     }
@@ -695,6 +697,7 @@ fun HomeScreen(
 
             if (isRemoteP2pPeer) {
                 val rawPeerId = peer.host.removePrefix("remotep2p://")
+                val p2pMeta = remoteP2pController.state.trustedPeers.firstOrNull { it.peerId == rawPeerId }
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     LobbyPrimaryButton(
                         text = "Send files",
@@ -715,6 +718,33 @@ fun HomeScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Ping", fontWeight = FontWeight.SemiBold)
+                        }
+                        LobbyOutlinedButton(
+                            onClick = {
+                                feedback.selection()
+                                closeSheet()
+                                sheetScope.launch { remoteP2pController.diagnosePeer(rawPeerId) }
+                            },
+                            enabled = remoteP2pController.state.running,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Diagnose", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LobbyOutlinedButton(
+                            onClick = {
+                                feedback.selection()
+                                closeSheet()
+                                onEditRemoteP2pPeer(
+                                    rawPeerId,
+                                    p2pMeta?.effectiveName ?: peer.name,
+                                    p2pMeta?.knownAddrs.orEmpty()
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Edit", fontWeight = FontWeight.SemiBold)
                         }
                         LobbyOutlinedButton(
                             onClick = {

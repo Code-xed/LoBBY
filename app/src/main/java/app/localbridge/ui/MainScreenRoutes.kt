@@ -54,10 +54,13 @@ import app.localbridge.WifiCapabilityProbe
 import app.localbridge.p2p.AndroidRemoteP2pDiagnosticsProvider
 import app.localbridge.p2p.AndroidRemoteP2pHomeController
 import app.localbridge.shared.DiscoveryTransportMode
+import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.StorageSpaceInfo
+import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TrustedPeerInfo
+import app.localbridge.shared.components.LobbyTextField
 import app.localbridge.shared.history.HistoryScreen
 import app.localbridge.shared.home.CircuitFlashSettings
 import app.localbridge.shared.nav.LobbyNavigator
@@ -121,46 +124,174 @@ internal fun MainScreenRoutes(
     }
     val remoteP2pScope = rememberCoroutineScope()
     var remoteP2pQrPayload by remember { mutableStateOf<List<String>?>(null) }
+    var editingRemoteP2pPeer by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     val remoteP2pRecipients = if (remoteP2pHomeController.available) {
         remoteP2pHomeController.state.trustedPeers.map { it.toDiscoveredDevice() }
     } else {
         emptyList()
     }
     val allRecipients = discoveryStorage.nearbyDevices + remoteP2pRecipients
-    remoteP2pHomeController.state.incomingOffers.firstOrNull()?.let { offer ->
-        val shortSender = if (offer.senderPeerId.length <= 12) {
-            offer.senderPeerId
-        } else {
-            "${offer.senderPeerId.take(6)}…${offer.senderPeerId.takeLast(4)}"
+
+    // Sync local display profile to the Direct P2P node for peer metadata exchange.
+    LaunchedEffect(
+        remoteP2pHomeController.available,
+        appearance.localProfile.displayName,
+        appearance.localProfile.avatarId,
+        appearance.localProfile.avatarColorId,
+        appearance.localPlatform
+    ) {
+        if (remoteP2pHomeController.available) {
+            remoteP2pHomeController.syncLocalProfile(
+                displayName = appearance.localProfile.displayName,
+                avatarId = appearance.localProfile.avatarId,
+                avatarColorId = appearance.localProfile.avatarColorId,
+                platform = appearance.localPlatform.txtKey
+            )
         }
+    }
+
+    // Build unified IncomingTransferCard entries for Direct P2P offers & active downloads.
+    val remoteP2pIncomingCards: List<IncomingTransferInfo> = if (!remoteP2pHomeController.available) {
+        emptyList()
+    } else {
+        val stateNow = remoteP2pHomeController.state
+        val peerNameById = stateNow.trustedPeers.associate { it.peerId to it.effectiveName }
+        val offerCards = stateNow.incomingOffers
+            .groupBy { it.senderPeerId }
+            .map { (senderId, offers) ->
+                val senderName = peerNameById[senderId] ?: "P2P-${senderId.take(6)}…"
+                val cardId = if (offers.size == 1) {
+                    offers.single().unifiedTransferId
+                } else {
+                    "remotep2p-batch:$senderId"
+                }
+                IncomingTransferInfo(
+                    id = cardId,
+                    senderName = senderName,
+                    files = offers.map { o ->
+                        val ext = o.fileName.substringAfterLast('.', "").lowercase()
+                        val mime = if (ext.isNotEmpty()) {
+                            android.webkit.MimeTypeMap.getSingleton()
+                                .getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+                        } else {
+                            "application/octet-stream"
+                        }
+                        TransferFileInfo(name = o.fileName, size = o.fileSize, mimeType = mime)
+                    },
+                    totalBytes = offers.sumOf { it.fileSize },
+                    status = "pending",
+                    senderId = senderId
+                )
+            }
+        val activeCard = stateNow.activeTransfer?.let { active ->
+            val senderName = peerNameById[active.senderPeerId]
+                ?: if (active.senderPeerId.isNotBlank()) "P2P-${active.senderPeerId.take(6)}…" else "Direct P2P"
+            val ext = active.fileName.substringAfterLast('.', "").lowercase()
+            val mime = if (ext.isNotEmpty()) {
+                android.webkit.MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+            } else {
+                "application/octet-stream"
+            }
+            IncomingTransferInfo(
+                id = "remotep2p-active:${active.senderPeerId}:${active.rootHashHex}",
+                senderName = senderName,
+                files = listOf(TransferFileInfo(name = active.fileName, size = active.totalBytes, mimeType = mime)),
+                totalBytes = active.totalBytes,
+                status = if (active.paused) "paused" else "receiving",
+                senderId = active.senderPeerId,
+                receivedBytes = active.bytesDone,
+                fileReceivedBytes = listOf(active.bytesDone),
+                speedBytesPerSecond = active.speedBytesPerSec,
+                etaSeconds = active.etaSeconds.takeIf { it >= 0L }
+            )
+        }
+        if (activeCard != null) listOf(activeCard) + offerCards else offerCards
+    }
+    val allIncomingTransfers = transfer.incomingTransfers + remoteP2pIncomingCards
+
+    val handleDecideTransfer: (String, Boolean) -> Unit = { id, accept ->
+        when {
+            id.startsWith("remotep2p-batch:") -> {
+                val senderId = id.removePrefix("remotep2p-batch:")
+                if (accept) {
+                    remoteP2pScope.launch { remoteP2pHomeController.acceptAllOffersFrom(senderId) }
+                } else {
+                    remoteP2pHomeController.declineAllOffersFrom(senderId)
+                }
+            }
+            id.startsWith("remotep2p-offer:") -> {
+                val match = remoteP2pHomeController.state.incomingOffers.firstOrNull {
+                    it.unifiedTransferId == id
+                }
+                if (match != null) {
+                    if (accept) {
+                        remoteP2pScope.launch { remoteP2pHomeController.acceptIncomingOffer(match) }
+                    } else {
+                        remoteP2pHomeController.declineIncomingOffer(match)
+                    }
+                }
+            }
+            id.startsWith("remotep2p-active:") -> {
+                if (!accept) remoteP2pHomeController.cancelActiveTransfer()
+            }
+            else -> discoveryStorage.status = transfer.decideTransfer(id, accept)
+        }
+    }
+    val handleSetTransferPaused: (String, Boolean) -> Unit = { id, pause ->
+        if (id.startsWith("remotep2p-active:")) {
+            val currentlyPaused = remoteP2pHomeController.state.activeTransfer?.paused == true
+            if (currentlyPaused != pause) remoteP2pHomeController.togglePauseActiveTransfer()
+        } else {
+            discoveryStorage.status = transfer.setTransferPaused(id, pause)
+        }
+    }
+
+    editingRemoteP2pPeer?.let { (peerId, initialName, initialAddrs) ->
+        var draftName by remember(peerId) { mutableStateOf(initialName) }
+        var draftAddrs by remember(peerId) { mutableStateOf(initialAddrs) }
         LobbyDialog(
-            onDismissRequest = { remoteP2pHomeController.declineIncomingOffer(offer) },
-            title = { Text("Incoming file") },
+            onDismissRequest = { editingRemoteP2pPeer = null },
+            title = { Text("Edit Direct P2P peer") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(text = offer.fileName)
-                    Text(
-                        text = "${AndroidPlatformHelpers.formatFileSize(offer.fileSize)} from Peer $shortSender",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LobbyTextField(
+                        value = draftName,
+                        onValueChange = { draftName = it.take(48) },
+                        label = { Text("Display name") },
+                        singleLine = true
+                    )
+                    LobbyTextField(
+                        value = draftAddrs,
+                        onValueChange = { draftAddrs = it },
+                        label = { Text("Direct IP:port (comma-separated)") },
+                        placeholder = { Text("192.168.1.20:41000") },
+                        singleLine = true
                     )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        remoteP2pScope.launch { remoteP2pHomeController.acceptIncomingOffer(offer) }
+                        if (draftName.isNotBlank()) {
+                            remoteP2pHomeController.renamePeer(peerId, draftName)
+                        }
+                        val parsed = draftAddrs.split(',').map { it.trim() }.filter { it.isNotBlank() }
+                        remoteP2pHomeController.updatePeerAddresses(peerId, parsed)
+                        editingRemoteP2pPeer = null
                     }
                 ) {
-                    Text("Accept & download")
+                    Text("Save")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { remoteP2pHomeController.declineIncomingOffer(offer) }) {
-                    Text("Decline")
+                TextButton(onClick = { editingRemoteP2pPeer = null }) {
+                    Text("Cancel")
                 }
             }
         )
     }
+
     LaunchedEffect(pendingP2pLink, remoteP2pHomeController.available) {
         val link = pendingP2pLink ?: return@LaunchedEffect
         if (!remoteP2pHomeController.available) {
@@ -171,8 +302,10 @@ internal fun MainScreenRoutes(
         navigator.switchTab(LobbyRoute.Home)
         remoteP2pHomeController.ensureRunning()
         when {
-            link.startsWith("lobby://pair") -> remoteP2pHomeController.acceptInvitation(link)
-            link.startsWith("lobby://file") -> remoteP2pHomeController.previewManifest(link)
+            link.startsWith("lobby://pair") || link.contains("/LoBBY/pair") ->
+                remoteP2pHomeController.acceptInvitation(link)
+            link.startsWith("lobby://file") || link.contains("/LoBBY/file") ->
+                remoteP2pHomeController.previewManifest(link)
         }
         onConsumePendingP2pLink()
     }
@@ -318,7 +451,7 @@ internal fun MainScreenRoutes(
                         status = discoveryStorage.status,
                         url = discoveryStorage.url,
                         pairingRequests = transfer.pairingRequests,
-                        incomingTransfers = transfer.incomingTransfers,
+                        incomingTransfers = allIncomingTransfers,
                         nearbyDevices = allRecipients,
                         isTrustedDevice = { device ->
                             device.host.startsWith("remotep2p://") ||
@@ -330,12 +463,8 @@ internal fun MainScreenRoutes(
                         onDecidePairing = { nonce, accept ->
                             transfer.decidePairing(nonce, accept)?.let { discoveryStorage.status = it }
                         },
-                        onDecideTransfer = { id, accept ->
-                            discoveryStorage.status = transfer.decideTransfer(id, accept)
-                        },
-                        onSetTransferPaused = { id, pause ->
-                            discoveryStorage.status = transfer.setTransferPaused(id, pause)
-                        },
+                        onDecideTransfer = handleDecideTransfer,
+                        onSetTransferPaused = handleSetTransferPaused,
                         onOpenUrl = { targetUrl ->
                             if (!AndroidPlatformHelpers.openExternalUrl(context, targetUrl)) {
                                 discoveryStorage.status = "No browser available to open the link"
@@ -420,22 +549,26 @@ internal fun MainScreenRoutes(
                             if (remoteP2pQrPayload?.getOrNull(0)?.startsWith("Pair") == true) {
                                 remoteP2pQrPayload = null
                             }
+                        },
+                        onEditRemoteP2pPeer = { peerId, currentName, currentAddrs ->
+                            editingRemoteP2pPeer = Triple(peerId, currentName, currentAddrs.joinToString(", "))
                         }
                     )
                 }
 
                 if (currentPage == "send") {
                     SendScreen(
-                        incomingTransfers = transfer.incomingTransfers,
+                        incomingTransfers = allIncomingTransfers,
                         selectedFiles = transfer.selectedFiles.map {
                             QueuedSendFileUi(it.name, it.size, it.mimeType, it.uri.toString())
                         },
                         sending = transfer.sending,
                         transferProgress = transfer.transferProgress,
-                        nearbyDevices = discoveryStorage.nearbyDevices,
+                        nearbyDevices = allRecipients,
                         selectedDevice = transfer.selectedDevice,
                         isTrustedDevice = { device ->
-                            device.deviceId?.let { LobbyIdentity.findTrustedPeer(context, it) != null } == true
+                            device.host.startsWith("remotep2p://") ||
+                                device.deviceId?.let { LobbyIdentity.findTrustedPeer(context, it) != null } == true
                         },
                         pairingInProgress = transfer.pairingInProgress,
                         transferStatus = transfer.transferStatus,
@@ -522,12 +655,8 @@ internal fun MainScreenRoutes(
                             transfer.openHistoryEntry(entry, share) { transfer.transferStatus = it }
                         },
                         onDeleteHistoryEntry = { entry -> transfer.deleteHistoryEntry(entry) },
-                        onDecideTransfer = { id, accept ->
-                            discoveryStorage.status = transfer.decideTransfer(id, accept)
-                        },
-                        onSetTransferPaused = { id, pause ->
-                            discoveryStorage.status = transfer.setTransferPaused(id, pause)
-                        },
+                        onDecideTransfer = handleDecideTransfer,
+                        onSetTransferPaused = handleSetTransferPaused,
                         resumableSends = transfer.resumableSends.map {
                             app.localbridge.shared.ResumableSendUi(
                                 transferId = it.transferId,
@@ -632,6 +761,19 @@ internal fun MainScreenRoutes(
                         autoAcceptTrusted = transfer.autoAcceptTrusted,
                         trustedPeers = trustedPeers.map {
                             TrustedPeerInfo(it.deviceId, it.name, it.publicKey, it.addedAt, it.avatarId, it.avatarColorId)
+                        } + if (remoteP2pHomeController.available) {
+                            remoteP2pHomeController.state.trustedPeers.map { peer ->
+                                TrustedPeerInfo(
+                                    deviceId = "remotep2p:${peer.peerId}",
+                                    name = peer.effectiveName,
+                                    publicKey = "Direct P2P",
+                                    addedAt = peer.pairedAtUnixSecs * 1000L,
+                                    avatarId = peer.avatarId,
+                                    avatarColorId = peer.avatarColorId
+                                )
+                            }
+                        } else {
+                            emptyList()
                         },
                         onToggleReceiveWithoutConfirmation = { enabled ->
                             transfer.receiveWithoutConfirmation = enabled
@@ -642,12 +784,27 @@ internal fun MainScreenRoutes(
                             store.securityPrefs.edit().putBoolean("auto_accept_trusted", enabled).apply()
                         },
                         onRenamePeer = { peer ->
-                            transfer.renamePeer = trustedPeers.firstOrNull { it.deviceId == peer.deviceId }
-                            transfer.renameDeviceName = peer.name
+                            if (peer.deviceId.startsWith("remotep2p:")) {
+                                val rawId = peer.deviceId.removePrefix("remotep2p:")
+                                val meta = remoteP2pHomeController.state.trustedPeers.firstOrNull { it.peerId == rawId }
+                                editingRemoteP2pPeer = Triple(
+                                    rawId,
+                                    meta?.effectiveName ?: peer.name,
+                                    meta?.knownAddrs.orEmpty().joinToString(", ")
+                                )
+                            } else {
+                                transfer.renamePeer = trustedPeers.firstOrNull { it.deviceId == peer.deviceId }
+                                transfer.renameDeviceName = peer.name
+                            }
                         },
                         onRevokePeer = { peer ->
-                            LobbyIdentity.removeTrustedPeer(context, peer.deviceId)
-                            transfer.serverRevision++
+                            if (peer.deviceId.startsWith("remotep2p:")) {
+                                val rawId = peer.deviceId.removePrefix("remotep2p:")
+                                remoteP2pScope.launch { remoteP2pHomeController.revokePeer(rawId) }
+                            } else {
+                                LobbyIdentity.removeTrustedPeer(context, peer.deviceId)
+                                transfer.serverRevision++
+                            }
                         },
                         onRevokeAllPeers = {
                             LobbyIdentity.removeAllTrustedPeers(context)

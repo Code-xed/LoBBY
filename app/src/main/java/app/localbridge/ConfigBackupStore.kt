@@ -64,6 +64,7 @@ object ConfigBackupStore {
             .put("storage_onboarding_shown", main.getBoolean("storage_onboarding_shown", false))
             .put("auto_accept_trusted", security.getBoolean("auto_accept_trusted", false))
             .put("receive_without_confirmation", security.getBoolean("receive_without_confirmation", false))
+            .put("remote_p2p_peer_meta", security.getString("remote_p2p_peer_meta", null))
             .put("profile", perf.getString("profile", null))
 
         runCatching {
@@ -145,6 +146,12 @@ object ConfigBackupStore {
         if (!sec.contains("receive_without_confirmation") && json.has("receive_without_confirmation")) {
             secEd.putBoolean("receive_without_confirmation", json.optBoolean("receive_without_confirmation"))
             secChanged = true
+        }
+        if (!sec.contains("remote_p2p_peer_meta") && !json.isNull("remote_p2p_peer_meta")) {
+            json.optString("remote_p2p_peer_meta").takeIf { it.isNotBlank() }?.let {
+                secEd.putString("remote_p2p_peer_meta", it)
+                secChanged = true
+            }
         }
         if (secChanged) secEd.apply()
 

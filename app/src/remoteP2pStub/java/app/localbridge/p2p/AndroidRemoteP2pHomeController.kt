@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import app.localbridge.shared.RemoteP2pHomeController
 import app.localbridge.shared.RemoteP2pIncomingOfferUi
+import app.localbridge.shared.RemoteP2pResumableDownloadUi
 import app.localbridge.shared.RemoteP2pUiState
 import app.localbridge.shared.UnavailableRemoteP2pHomeController
 
@@ -25,8 +26,29 @@ class AndroidRemoteP2pHomeController(
     override suspend fun revokePeer(peerId: String) = Unit
     override suspend fun acceptIncomingOffer(offer: RemoteP2pIncomingOfferUi) = Unit
     override fun declineIncomingOffer(offer: RemoteP2pIncomingOfferUi) = Unit
+    override suspend fun acceptAllOffersFrom(senderPeerId: String) = Unit
+    override fun declineAllOffersFrom(senderPeerId: String) = Unit
     override fun previewManifest(rawTokenOrLink: String) = Unit
     override suspend fun downloadManifest(rawTokenOrLink: String) = Unit
+    override suspend fun downloadFromSwarm(
+        manifestToken: String,
+        peerIds: List<String>,
+        seedAfterDownload: Boolean
+    ) = Unit
+    override suspend fun resumePartialDownload(item: RemoteP2pResumableDownloadUi) = Unit
+    override fun discardPartialDownload(item: RemoteP2pResumableDownloadUi) = Unit
+    override suspend fun unshareFile(rootHashHex: String) = Unit
+    override suspend fun clearSharedFilesCache() = Unit
+    override suspend fun diagnosePeer(peerId: String) = Unit
+    override fun clearRouteReport() = Unit
+    override fun renamePeer(peerId: String, displayName: String) = Unit
+    override fun updatePeerAddresses(peerId: String, addrs: List<String>) = Unit
+    override fun syncLocalProfile(
+        displayName: String,
+        avatarId: String,
+        avatarColorId: String,
+        platform: String
+    ) = Unit
     override fun togglePauseActiveTransfer() = Unit
     override fun cancelActiveTransfer() = Unit
     override fun clearPendingManifest() = Unit

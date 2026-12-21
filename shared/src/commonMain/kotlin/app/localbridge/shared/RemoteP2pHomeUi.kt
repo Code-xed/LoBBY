@@ -68,6 +68,16 @@ data class RemoteP2pPeerUi(
     val lastStatus: String = ""
 )
 
+/** Incoming transfer offer pushed directly by a paired peer. */
+data class RemoteP2pIncomingOfferUi(
+    val senderPeerId: String,
+    val rootHashHex: String,
+    val fileName: String,
+    val fileSize: Long,
+    val chunkSize: Int,
+    val chunkCount: Int
+)
+
 /** Verified preview parsed from a signed `lobby-file-v1:` manifest token. */
 data class RemoteP2pManifestPreview(
     val token: String,
@@ -96,13 +106,15 @@ data class RemoteP2pActiveTransferUi(
 /** Snapshot of the experimental direct P2P node shown on Home. */
 data class RemoteP2pUiState(
     val running: Boolean = false,
-    val busy: Boolean = false,
+    val startingOrStopping: Boolean = false,
+    val pingingPeerId: String? = null,
+    val sendingToPeerId: String? = null,
     val internetDiscoveryEnabled: Boolean = true,
     val peerId: String = "",
     val listenAddrs: List<String> = emptyList(),
     val trustedPeers: List<RemoteP2pPeerUi> = emptyList(),
+    val incomingOffers: List<RemoteP2pIncomingOfferUi> = emptyList(),
     val lastInvitation: String = "",
-    val lastInvitationLink: String = "",
     val lastManifest: String = "",
     val lastSharedFileName: String = "",
     val pendingManifest: RemoteP2pManifestPreview? = null,
@@ -114,7 +126,7 @@ data class RemoteP2pUiState(
 
 /**
  * Extracts a raw `lobby-pair-v1:` or `lobby-file-v1:` token from either a
- * direct token string or a `lobby://pair?token=...` / `lobby://file?token=...` URL.
+ * direct token string, a shared message, or a `lobby://` URL.
  */
 fun extractRemoteP2pToken(raw: String, expectedPrefix: String): String {
     val trimmed = raw.trim()
@@ -154,6 +166,8 @@ interface RemoteP2pHomeController {
     suspend fun refreshPeers()
     suspend fun pingPeer(peerId: String)
     suspend fun revokePeer(peerId: String)
+    suspend fun acceptIncomingOffer(offer: RemoteP2pIncomingOfferUi)
+    fun declineIncomingOffer(offer: RemoteP2pIncomingOfferUi)
     fun previewManifest(rawTokenOrLink: String)
     suspend fun downloadManifest(rawTokenOrLink: String)
     fun togglePauseActiveTransfer()
@@ -175,6 +189,8 @@ object UnavailableRemoteP2pHomeController : RemoteP2pHomeController {
     override suspend fun refreshPeers() = Unit
     override suspend fun pingPeer(peerId: String) = Unit
     override suspend fun revokePeer(peerId: String) = Unit
+    override suspend fun acceptIncomingOffer(offer: RemoteP2pIncomingOfferUi) = Unit
+    override fun declineIncomingOffer(offer: RemoteP2pIncomingOfferUi) = Unit
     override fun previewManifest(rawTokenOrLink: String) = Unit
     override suspend fun downloadManifest(rawTokenOrLink: String) = Unit
     override fun togglePauseActiveTransfer() = Unit
@@ -273,14 +289,14 @@ private fun ModeSegment(
 }
 
 /**
- * LoBBY-native Direct P2P panel rendered inside Home when
- * [DiscoveryTransportMode.REMOTE_P2P] is selected. Supports live pairing
- * updates on both devices, progress bars with speed/ETA + pause/cancel, and
- * clickable `lobby://` deep-link intents.
+ * LoBBY-native Direct P2P panel rendered inside Home. Once paired, sending a
+ * file matches LAN transfer: pick file → push directly → peer gets an
+ * Accept/Decline popup with progress bar, speed, ETA, Pause/Resume & Cancel.
  */
 @Composable
 fun RemoteP2pHomePanel(
     controller: RemoteP2pHomeController,
+    onPickFileToSendToPeer: (peerId: String) -> Unit,
     onPickFileToShare: () -> Unit,
     onCopyText: (label: String, value: String) -> Unit,
     onPasteClipboard: () -> String? = { null },
@@ -297,12 +313,13 @@ fun RemoteP2pHomePanel(
 
     var inviteInput by remember { mutableStateOf("") }
     var manifestInput by remember { mutableStateOf("") }
+    var showManualManifest by remember { mutableStateOf(false) }
 
-    // Poll trusted devices while live so the inviter sees pairing succeed automatically.
+    // Poll trusted devices + incoming push offers while live.
     LaunchedEffect(controller.available, state.running) {
         while (controller.available && state.running) {
             controller.refreshPeers()
-            delay(1200)
+            delay(1000)
         }
     }
 
@@ -406,6 +423,7 @@ fun RemoteP2pHomePanel(
             }
         }
 
+        // Stop node is ALWAYS enabled so a stuck peer can never lock the UI.
         LobbySection(title = "Direct P2P", accent = MaterialTheme.colorScheme.primary) {
             LobbyGroupItem(index = 0, count = 2) {
                 Column(
@@ -452,8 +470,8 @@ fun RemoteP2pHomePanel(
                     LobbyPrimaryButton(
                         text = if (state.running) "Stop node" else "Start node",
                         icon = PhosphorIcons.Bold.Power,
-                        loading = state.busy && state.activeTransfer == null,
-                        enabled = !state.busy || state.activeTransfer == null,
+                        loading = state.startingOrStopping,
+                        enabled = true,
                         onClick = {
                             feedback.playHaptic(HapticEvent.MEDIUM)
                             scope.launch { controller.toggleNode() }
@@ -473,6 +491,103 @@ fun RemoteP2pHomePanel(
             }
         }
 
+        // Paired devices — LAN-style: tap Send to push a file directly, Ping, or Revoke.
+        // Revoke is ALWAYS enabled when running so a faulty peer can always be removed.
+        LobbySection(
+            title = "Paired devices (${state.trustedPeers.size})",
+            accent = Color(0xFF25C7B2)
+        ) {
+            if (state.trustedPeers.isEmpty()) {
+                LobbyGroupItem(index = 0, count = 1) {
+                    Text(
+                        text = "No paired devices yet. Invite a device below to start sending files directly.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            } else {
+                state.trustedPeers.forEachIndexed { index, peer ->
+                    LobbyGroupItem(index = index, count = state.trustedPeers.size) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Peer ${shortId(peer.peerId)}",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = JetBrainsMonoFamily(),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                val subtitle = when {
+                                    state.pingingPeerId == peer.peerId -> "Pinging…"
+                                    state.sendingToPeerId == peer.peerId -> "Sending offer…"
+                                    peer.lastStatus.isNotBlank() -> peer.lastStatus
+                                    peer.knownAddrs.isNotEmpty() -> peer.knownAddrs.first()
+                                    else -> "Paired · DHT discovery"
+                                }
+                                Text(
+                                    text = subtitle,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LobbyPrimaryButton(
+                                    text = "Send file",
+                                    icon = PhosphorIcons.Bold.PaperPlaneTilt,
+                                    compact = true,
+                                    loading = state.sendingToPeerId == peer.peerId,
+                                    enabled = state.running && state.sendingToPeerId == null,
+                                    modifier = Modifier.weight(1.3f),
+                                    onClick = {
+                                        feedback.selection()
+                                        onPickFileToSendToPeer(peer.peerId)
+                                    }
+                                )
+                                LobbyOutlinedButton(
+                                    onClick = {
+                                        feedback.selection()
+                                        scope.launch { controller.pingPeer(peer.peerId) }
+                                    },
+                                    enabled = state.running && state.pingingPeerId != peer.peerId,
+                                    modifier = Modifier.weight(0.9f)
+                                ) {
+                                    Icon(
+                                        PhosphorIcons.Bold.Lightning,
+                                        contentDescription = "Ping",
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text("Ping", fontSize = 11.5.sp)
+                                }
+                                LobbyOutlinedButton(
+                                    onClick = {
+                                        feedback.selection()
+                                        scope.launch { controller.revokePeer(peer.peerId) }
+                                    },
+                                    destructive = true,
+                                    enabled = state.running
+                                ) {
+                                    Icon(
+                                        PhosphorIcons.Bold.Trash,
+                                        contentDescription = "Remove peer",
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         LobbySection(title = "Pair a device", accent = Color(0xFF64B5F6)) {
             LobbyGroupItem(index = 0, count = 1) {
                 Column(
@@ -483,37 +598,38 @@ fun RemoteP2pHomePanel(
                         LobbyPrimaryButton(
                             text = "Invite QR",
                             icon = PhosphorIcons.Bold.QrCode,
-                            enabled = state.running && !state.busy,
+                            enabled = state.running && !state.startingOrStopping,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 feedback.selection()
                                 scope.launch {
                                     val token = controller.createInvitation()
                                     if (!token.isNullOrBlank()) {
-                                        val link = "lobby://pair?token=$token"
+                                        val shareMsg = "LoBBY P2P invite (copy into Direct P2P):\n$token"
                                         onShowQrToken(
                                             "Pair with LoBBY P2P",
                                             "Waiting for peer · single-use (10 min)",
                                             token,
-                                            link
+                                            shareMsg
                                         )
                                     }
                                 }
                             }
                         )
-                        if (state.lastInvitationLink.isNotBlank()) {
+                        if (state.lastInvitation.isNotBlank()) {
                             LobbyOutlinedButton(
                                 onClick = {
-                                    onShareText("LoBBY P2P invite", state.lastInvitationLink)
+                                    val shareMsg = "LoBBY P2P invite (copy into Direct P2P):\n${state.lastInvitation}"
+                                    onShareText("LoBBY P2P invite", shareMsg)
                                 }
                             ) {
                                 Icon(
                                     PhosphorIcons.Bold.PaperPlaneTilt,
-                                    contentDescription = "Share invite link",
+                                    contentDescription = "Share invite",
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(Modifier.width(4.dp))
-                                Text("Link", fontSize = 12.sp)
+                                Text("Share", fontSize = 12.sp)
                             }
                         }
                     }
@@ -526,8 +642,8 @@ fun RemoteP2pHomePanel(
                         LobbyTextField(
                             value = inviteInput,
                             onValueChange = { inviteInput = it },
-                            label = { Text("Invite code or lobby:// link") },
-                            placeholder = { Text("lobby://pair?token=…") },
+                            label = { Text("Paste invite code") },
+                            placeholder = { Text("lobby-pair-v1:…") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -546,7 +662,7 @@ fun RemoteP2pHomePanel(
                         LobbyPrimaryButton(
                             text = "Pair now",
                             icon = PhosphorIcons.Bold.ShieldCheck,
-                            enabled = state.running && !state.busy,
+                            enabled = state.running,
                             onClick = {
                                 val raw = inviteInput.trim()
                                 feedback.playHaptic(HapticEvent.MEDIUM)
@@ -561,227 +677,113 @@ fun RemoteP2pHomePanel(
             }
         }
 
-        LobbySection(
-            title = "Paired devices (${state.trustedPeers.size})",
-            accent = Color(0xFF25C7B2)
-        ) {
-            if (state.trustedPeers.isEmpty()) {
-                LobbyGroupItem(index = 0, count = 1) {
-                    Text(
-                        text = "No paired devices yet. Share an invite QR or link above.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            } else {
-                state.trustedPeers.forEachIndexed { index, peer ->
-                    LobbyGroupItem(index = index, count = state.trustedPeers.size) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "Peer ${shortId(peer.peerId)}",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFamily = JetBrainsMonoFamily(),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                val subtitle = when {
-                                    peer.lastStatus.isNotBlank() -> peer.lastStatus
-                                    peer.knownAddrs.isNotEmpty() -> peer.knownAddrs.first()
-                                    else -> "Paired · DHT discovery"
-                                }
-                                Text(
-                                    text = subtitle,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            LobbyOutlinedButton(
-                                onClick = {
-                                    feedback.selection()
-                                    scope.launch { controller.pingPeer(peer.peerId) }
-                                },
-                                enabled = state.running && !state.busy
-                            ) {
-                                Icon(
-                                    PhosphorIcons.Bold.Lightning,
-                                    contentDescription = "Ping",
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text("Ping", fontSize = 11.5.sp)
-                            }
-                            LobbyOutlinedButton(
-                                onClick = {
-                                    feedback.selection()
-                                    scope.launch { controller.revokePeer(peer.peerId) }
-                                },
-                                destructive = true,
-                                enabled = state.running && !state.busy
-                            ) {
-                                Icon(
-                                    PhosphorIcons.Bold.Trash,
-                                    contentDescription = "Revoke",
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        LobbySection(title = "Send & receive", accent = Color(0xFFFF9F43)) {
+        // Optional manual manifest fallback (tucked away cleanly so main flow stays simple).
+        LobbySection(title = "Manual manifest (optional)", accent = Color(0xFFFF9F43)) {
             LobbyGroupItem(index = 0, count = 1) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    LobbyPrimaryButton(
-                        text = "Pick file to share",
-                        icon = PhosphorIcons.Bold.File,
-                        enabled = state.running && !state.busy,
-                        onClick = {
-                            feedback.selection()
-                            onPickFileToShare()
-                        }
-                    )
-                    if (state.lastManifest.isNotBlank()) {
-                        val sharePayload = if (state.lastManifest.length <= 1800) {
-                            "lobby://file?token=${state.lastManifest}"
-                        } else {
-                            state.lastManifest
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "Ready: ${state.lastSharedFileName.ifBlank { "Shared file" }}",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    LobbyOutlinedButton(
-                                        onClick = {
-                                            onShowQrToken(
-                                                state.lastSharedFileName.ifBlank { "Shared file" },
-                                                "Scan or share with a paired device",
-                                                state.lastManifest,
-                                                sharePayload
-                                            )
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(PhosphorIcons.Bold.QrCode, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("QR", fontSize = 12.sp)
-                                    }
-                                    LobbyOutlinedButton(
-                                        onClick = { onShareText("LoBBY P2P file", sharePayload) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(PhosphorIcons.Bold.PaperPlaneTilt, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Share", fontSize = 12.sp)
-                                    }
-                                    LobbyOutlinedButton(
-                                        onClick = { onCopyText("File manifest", state.lastManifest) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(PhosphorIcons.Bold.Copy, contentDescription = null, modifier = Modifier.size(14.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Copy", fontSize = 12.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LobbyTextField(
-                            value = manifestInput,
-                            onValueChange = { updated ->
-                                manifestInput = updated
-                                controller.previewManifest(updated)
-                            },
-                            label = { Text("Manifest or lobby:// link") },
-                            placeholder = { Text("lobby-file-v1:…") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconActionPill(
-                            icon = PhosphorIcons.Bold.Copy,
-                            label = "Paste",
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LobbyOutlinedButton(
                             onClick = {
-                                onPasteClipboard()?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                                    manifestInput = it
-                                    controller.previewManifest(it)
-                                }
-                            }
-                        )
-                    }
-
-                    state.pendingManifest?.let { preview ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
+                                feedback.selection()
+                                onPickFileToShare()
+                            },
+                            enabled = state.running,
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = preview.fileName,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${formatFileSize(preview.fileSize)} · from ${shortId(preview.ownerPeerId)} · ${preview.totalChunks} chunks",
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                                )
-                                LobbyPrimaryButton(
-                                    text = "Download & verify",
-                                    icon = PhosphorIcons.Bold.File,
-                                    enabled = state.running && state.activeTransfer == null,
-                                    onClick = {
-                                        val token = preview.token
-                                        feedback.playHaptic(HapticEvent.MEDIUM)
-                                        scope.launch {
-                                            controller.downloadManifest(token)
-                                            manifestInput = ""
-                                            controller.clearPendingManifest()
-                                        }
+                            Icon(PhosphorIcons.Bold.File, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Share code", fontSize = 12.sp)
+                        }
+                        LobbyOutlinedButton(
+                            onClick = { showManualManifest = !showManualManifest },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (showManualManifest) "Hide paste" else "Paste code", fontSize = 12.sp)
+                        }
+                    }
+                    if (state.lastManifest.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = state.lastSharedFileName.ifBlank { "Shared file" },
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconActionPill(
+                                icon = PhosphorIcons.Bold.Copy,
+                                label = "Copy",
+                                onClick = { onCopyText("File manifest", state.lastManifest) }
+                            )
+                        }
+                    }
+                    if (showManualManifest) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LobbyTextField(
+                                value = manifestInput,
+                                onValueChange = { updated ->
+                                    manifestInput = updated
+                                    controller.previewManifest(updated)
+                                },
+                                label = { Text("Paste manifest") },
+                                placeholder = { Text("lobby-file-v1:…") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconActionPill(
+                                icon = PhosphorIcons.Bold.Copy,
+                                label = "Paste",
+                                onClick = {
+                                    onPasteClipboard()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                        manifestInput = it
+                                        controller.previewManifest(it)
                                     }
-                                )
+                                }
+                            )
+                        }
+                        state.pendingManifest?.let { preview ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "${preview.fileName} · ${formatFileSize(preview.fileSize)}",
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    LobbyPrimaryButton(
+                                        text = "Download & verify",
+                                        icon = PhosphorIcons.Bold.File,
+                                        enabled = state.running && state.activeTransfer == null,
+                                        onClick = {
+                                            val token = preview.token
+                                            feedback.playHaptic(HapticEvent.MEDIUM)
+                                            scope.launch {
+                                                controller.downloadManifest(token)
+                                                manifestInput = ""
+                                                controller.clearPendingManifest()
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

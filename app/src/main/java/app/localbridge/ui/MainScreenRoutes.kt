@@ -118,12 +118,56 @@ internal fun MainScreenRoutes(
     }
     val remoteP2pScope = rememberCoroutineScope()
     var remoteP2pQrPayload by remember { mutableStateOf<List<String>?>(null) }
+    var pendingRemoteP2pSendPeerId by remember { mutableStateOf<String?>(null) }
     val remoteP2pFilePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             remoteP2pScope.launch { remoteP2pHomeController.sharePickedUri(uri) }
         }
+    }
+    val remoteP2pSendToPeerPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val peerId = pendingRemoteP2pSendPeerId
+        pendingRemoteP2pSendPeerId = null
+        if (uri != null && peerId != null) {
+            remoteP2pScope.launch { remoteP2pHomeController.sendPickedUriToPeer(uri, peerId) }
+        }
+    }
+    remoteP2pHomeController.state.incomingOffers.firstOrNull()?.let { offer ->
+        val shortSender = if (offer.senderPeerId.length <= 12) {
+            offer.senderPeerId
+        } else {
+            "${offer.senderPeerId.take(6)}…${offer.senderPeerId.takeLast(4)}"
+        }
+        LobbyDialog(
+            onDismissRequest = { remoteP2pHomeController.declineIncomingOffer(offer) },
+            title = { Text("Incoming file") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(text = offer.fileName)
+                    Text(
+                        text = "${AndroidPlatformHelpers.formatFileSize(offer.fileSize)} from Peer $shortSender",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        remoteP2pScope.launch { remoteP2pHomeController.acceptIncomingOffer(offer) }
+                    }
+                ) {
+                    Text("Accept & download")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { remoteP2pHomeController.declineIncomingOffer(offer) }) {
+                    Text("Decline")
+                }
+            }
+        )
     }
     LaunchedEffect(pendingP2pLink, remoteP2pHomeController.available) {
         val link = pendingP2pLink ?: return@LaunchedEffect
@@ -360,6 +404,10 @@ internal fun MainScreenRoutes(
                         onDeleteHistoryEntry = { entry -> transfer.deleteHistoryEntry(entry) },
                         remoteP2pController = remoteP2pHomeController,
                         onPickRemoteP2pFile = { remoteP2pFilePicker.launch(arrayOf("*/*")) },
+                        onPickRemoteP2pFileToPeer = { peerId ->
+                            pendingRemoteP2pSendPeerId = peerId
+                            remoteP2pSendToPeerPicker.launch(arrayOf("*/*"))
+                        },
                         onCopyRemoteP2pText = { label, value ->
                             AndroidPlatformHelpers.copyToClipboard(context, label, value)
                             discoveryStorage.status = "$label copied"

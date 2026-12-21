@@ -136,6 +136,7 @@ fun HomeScreen(
     onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit = {},
     remoteP2pController: RemoteP2pHomeController = UnavailableRemoteP2pHomeController,
     onPickRemoteP2pFile: () -> Unit = {},
+    onPickRemoteP2pFileToPeer: (peerId: String) -> Unit = {},
     onCopyRemoteP2pText: (label: String, value: String) -> Unit = { _, _ -> },
     onPasteRemoteP2pClipboard: () -> String? = { null },
     onShareRemoteP2pText: (title: String, value: String) -> Unit = { _, _ -> },
@@ -319,6 +320,7 @@ fun HomeScreen(
         if (remoteP2pActive) {
             RemoteP2pHomePanel(
                 controller = remoteP2pController,
+                onPickFileToSendToPeer = onPickRemoteP2pFileToPeer,
                 onPickFileToShare = onPickRemoteP2pFile,
                 onCopyText = onCopyRemoteP2pText,
                 onPasteClipboard = onPasteRemoteP2pClipboard,

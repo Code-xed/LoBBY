@@ -8,7 +8,8 @@ use lobby_p2p_core::{
     ConnectivityConfig as CoreConnectivityConfig, ConnectivityReport as CoreConnectivityReport,
     DhtDiscoveryConfig as CoreDhtDiscoveryConfig, DirectAddress as CoreDirectAddress,
     DownloadReport as CoreDownloadReport, FileManifest as CoreFileManifest,
-    InvitationInfo as CoreInvitationInfo, NodeConfig, P2pError, P2pNode as CoreNode,
+    IncomingTransferOffer as CoreIncomingTransferOffer, InvitationInfo as CoreInvitationInfo,
+    NodeConfig, P2pError, P2pNode as CoreNode,
     PeerConnection as CorePeerConnection, PeerId, PingReply as CorePingReply,
     RevokedPeer as CoreRevokedPeer, SwarmDownloadReport as CoreSwarmDownloadReport,
     TransferHandle as CoreTransferHandle, TransferProgress as CoreTransferProgress,
@@ -92,6 +93,17 @@ pub struct DirectEndpointAddress {
 pub struct PingResult {
     pub payload: Vec<u8>,
     pub round_trip_micros: u64,
+}
+
+/// Incoming file transfer offer pushed by an already-trusted peer.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct IncomingTransferOfferInfo {
+    pub sender_peer_id: String,
+    pub root_hash_hex: String,
+    pub file_name: String,
+    pub file_size: u64,
+    pub chunk_size: u32,
+    pub chunk_count: u32,
 }
 
 /// Verified metadata extracted from a signed pairing invitation token.
@@ -601,6 +613,22 @@ impl P2pNode {
         Ok(self.inner.unshare_file(root_hash))
     }
 
+    /// Drains pending incoming transfer offers sent by trusted peers.
+    pub fn take_pending_offers(&self) -> Vec<IncomingTransferOfferInfo> {
+        self.inner
+            .take_pending_offers()
+            .into_iter()
+            .map(|offer| IncomingTransferOfferInfo {
+                sender_peer_id: offer.sender.to_string(),
+                root_hash_hex: encode_hex(&offer.root_hash),
+                file_name: offer.file_name,
+                file_size: offer.file_size,
+                chunk_size: offer.chunk_size,
+                chunk_count: offer.chunk_count,
+            })
+            .collect()
+    }
+
     /// Downloads and verifies a signed manifest across multiple trusted peers,
     /// optionally seeding the finalized file afterwards.
     pub async fn download_from_swarm(
@@ -689,6 +717,40 @@ impl PeerConnection {
             .inner
             .download_file_with_handle(
                 &manifest,
+                std::path::Path::new(&output_path),
+                Some(&handle.inner),
+            )
+            .await?;
+        Ok(convert_download_report(report))
+    }
+
+    /// Pushes a lightweight transfer offer to this trusted peer.
+    pub async fn send_transfer_offer(&self, manifest_token: String) -> Result<(), FfiError> {
+        let manifest = CoreFileManifest::from_token(&manifest_token)?;
+        self.inner.send_transfer_offer(&manifest).await?;
+        Ok(())
+    }
+
+    /// Accepts an incoming offer: fetches the verified manifest and downloads
+    /// with live progress, pause/resume, and cancel support via `handle`.
+    pub async fn download_offer_with_handle(
+        &self,
+        offer: IncomingTransferOfferInfo,
+        output_path: String,
+        handle: Arc<TransferHandle>,
+    ) -> Result<DownloadReportInfo, FfiError> {
+        let core_offer = CoreIncomingTransferOffer {
+            sender: parse_peer_id(&offer.sender_peer_id)?,
+            root_hash: parse_hash_32(&offer.root_hash_hex)?,
+            file_name: offer.file_name,
+            file_size: offer.file_size,
+            chunk_size: offer.chunk_size,
+            chunk_count: offer.chunk_count,
+        };
+        let report = self
+            .inner
+            .download_offer_with_handle(
+                &core_offer,
                 std::path::Path::new(&output_path),
                 Some(&handle.inner),
             )

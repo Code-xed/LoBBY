@@ -20,8 +20,8 @@ use crate::error::{P2pError, Result};
 use crate::pairing::{self, Invitation};
 use crate::peer::PeerId;
 use crate::protocol::{
-    self, BitfieldResponse, ChunkResponse, IncomingRequest, PairingResponse, ALPN, MAX_FRAME_LEN,
-    PAIR_ALPN,
+    self, BitfieldResponse, ChunkResponse, IncomingRequest, ManifestPageResponse, OfferAckResponse,
+    PairingResponse, ALPN, MAX_FRAME_LEN, MAX_MANIFEST_HASHES_PER_FRAME, PAIR_ALPN,
 };
 use crate::swarm::{self, SwarmDownloadReport};
 use crate::transfer::{
@@ -178,6 +178,19 @@ impl EndpointHooks for TrustHook {
 /// the trust store are rejected both before dialing and after the TLS
 /// handshake, except for the dedicated pairing ALPN which requires a valid
 /// signed invitation.
+const MAX_PENDING_OFFERS: usize = 64;
+
+/// Pending incoming file transfer offer sent by an already-trusted peer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncomingTransferOffer {
+    pub sender: PeerId,
+    pub root_hash: [u8; 32],
+    pub file_name: String,
+    pub file_size: u64,
+    pub chunk_size: u32,
+    pub chunk_count: u32,
+}
+
 pub struct P2pNode {
     identity: SecretKey,
     endpoint: Endpoint,
@@ -185,6 +198,7 @@ pub struct P2pNode {
     discovery: Option<DhtDiscovery>,
     connectivity: ConnectivityConfig,
     shares: ShareRegistry,
+    pending_offers: Arc<Mutex<Vec<IncomingTransferOffer>>>,
     accept_task: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -255,6 +269,7 @@ impl P2pNode {
             discovery,
             connectivity,
             shares: ShareRegistry::new(),
+            pending_offers: Arc::new(Mutex::new(Vec::new())),
             accept_task: Mutex::new(None),
         });
 
@@ -262,11 +277,13 @@ impl P2pNode {
         let accept_trust = node.trust.clone();
         let accept_identity = node.identity.clone();
         let accept_shares = node.shares.clone();
+        let accept_offers = node.pending_offers.clone();
         let accept_task = tokio::spawn(accept_loop(
             accept_endpoint,
             accept_trust,
             accept_identity,
             accept_shares,
+            accept_offers,
         ));
         match node.accept_task.lock() {
             Ok(mut slot) => *slot = Some(accept_task),
@@ -395,6 +412,14 @@ impl P2pNode {
     /// Lists all manifests currently shared by this node.
     pub fn shared_files(&self) -> Vec<FileManifest> {
         self.shares.list()
+    }
+
+    /// Drains all pending incoming transfer offers sent by trusted peers.
+    pub fn take_pending_offers(&self) -> Vec<IncomingTransferOffer> {
+        let Ok(mut queue) = self.pending_offers.lock() else {
+            return Vec::new();
+        };
+        std::mem::take(&mut *queue)
     }
 
     /// Downloads and verifies a signed manifest across multiple trusted direct
@@ -1116,6 +1141,135 @@ impl PeerConnection {
         })
     }
 
+    /// Pushes a lightweight transfer offer to this trusted peer so the remote
+    /// device can show an Accept/Decline popup without pasting a manifest URL.
+    pub async fn send_transfer_offer(&self, manifest: &FileManifest) -> Result<()> {
+        manifest.verify()?;
+        let remote = self.remote_peer_id();
+        if !self.trust.is_trusted(remote) {
+            return Err(P2pError::UntrustedPeer(remote));
+        }
+        let chunk_count = u32::try_from(manifest.chunk_count())
+            .map_err(|_| P2pError::Transfer("chunk count overflow".into()))?;
+        let request = protocol::encode_transfer_offer(
+            &manifest.root_hash,
+            manifest.file_size,
+            manifest.chunk_size,
+            chunk_count,
+            &manifest.file_name,
+        )?;
+        let (mut send, mut recv) = self
+            .connection
+            .open_bi()
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        send.write_all(&request)
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        send.finish()
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        let response_frame = recv
+            .read_to_end(MAX_FRAME_LEN)
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        match protocol::decode_transfer_offer_ack(&response_frame)? {
+            OfferAckResponse::Accepted => Ok(()),
+            OfferAckResponse::Error(message) => Err(P2pError::Transfer(message)),
+        }
+    }
+
+    /// Downloads and signature-verifies the full manifest for an accepted
+    /// incoming offer, paging inside the bounded `64 KiB` frame ceiling.
+    pub async fn fetch_manifest(&self, offer: &IncomingTransferOffer) -> Result<FileManifest> {
+        let remote = self.remote_peer_id();
+        if !self.trust.is_trusted(remote) {
+            return Err(P2pError::UntrustedPeer(remote));
+        }
+        if remote != offer.sender {
+            return Err(P2pError::IdentityMismatch {
+                expected: offer.sender,
+                actual: remote,
+            });
+        }
+        let total = offer.chunk_count;
+        let mut hashes = Vec::with_capacity(total as usize);
+        let mut signature: Option<[u8; 64]> = None;
+        let mut start = 0u32;
+
+        loop {
+            let count = total
+                .saturating_sub(start)
+                .min(MAX_MANIFEST_HASHES_PER_FRAME);
+            let request = protocol::encode_manifest_request(&offer.root_hash, start, count)?;
+            let (mut send, mut recv) = self
+                .connection
+                .open_bi()
+                .await
+                .map_err(|err| P2pError::Connection(err.to_string()))?;
+            send.write_all(&request)
+                .await
+                .map_err(|err| P2pError::Connection(err.to_string()))?;
+            send.finish()
+                .map_err(|err| P2pError::Connection(err.to_string()))?;
+            let response_frame = recv
+                .read_to_end(MAX_FRAME_LEN)
+                .await
+                .map_err(|err| P2pError::Connection(err.to_string()))?;
+            match protocol::decode_manifest_response(&response_frame)? {
+                ManifestPageResponse::Page {
+                    root_hash,
+                    start_chunk,
+                    signature: page_sig,
+                    hashes: page_hashes,
+                } => {
+                    if root_hash != offer.root_hash || start_chunk != start {
+                        return Err(P2pError::Integrity("manifest page mismatch".into()));
+                    }
+                    if start == 0 {
+                        signature = page_sig;
+                    }
+                    let got = page_hashes.len() as u32;
+                    if got != count {
+                        return Err(P2pError::Integrity("manifest page short read".into()));
+                    }
+                    hashes.extend(page_hashes);
+                    start = start.saturating_add(got);
+                }
+                ManifestPageResponse::Error(message) => return Err(P2pError::Transfer(message)),
+            }
+            if start >= total {
+                break;
+            }
+        }
+
+        let signature = signature
+            .ok_or_else(|| P2pError::Integrity("manifest response missing signature".into()))?;
+        let manifest = FileManifest {
+            owner: offer.sender,
+            file_name: offer.file_name.clone(),
+            file_size: offer.file_size,
+            chunk_size: offer.chunk_size,
+            root_hash: offer.root_hash,
+            chunk_hashes: hashes,
+            signature,
+        };
+        manifest.verify()?;
+        Ok(manifest)
+    }
+
+    /// Accepts an incoming offer: fetches and verifies the signed manifest,
+    /// then downloads the file with optional progress/pause/cancel control.
+    pub async fn download_offer_with_handle(
+        &self,
+        offer: &IncomingTransferOffer,
+        output_path: &Path,
+        handle: Option<&TransferHandle>,
+    ) -> Result<DownloadReport> {
+        let manifest = self.fetch_manifest(offer).await?;
+        self.download_file_with_handle(&manifest, output_path, handle)
+            .await
+    }
+
     /// Closes the QUIC connection.
     pub fn close(&self) {
         self.connection.close(0u32.into(), b"closed by local peer");
@@ -1127,6 +1281,7 @@ async fn accept_loop(
     trust: TrustStore,
     identity: SecretKey,
     shares: ShareRegistry,
+    pending_offers: Arc<Mutex<Vec<IncomingTransferOffer>>>,
 ) {
     while let Some(incoming) = endpoint.accept().await {
         let Ok(accepting) = incoming.accept() else {
@@ -1135,6 +1290,7 @@ async fn accept_loop(
         let handler_trust = trust.clone();
         let handler_identity = identity.clone();
         let handler_shares = shares.clone();
+        let handler_offers = pending_offers.clone();
         tokio::spawn(async move {
             let Ok(connection) = accepting.await else {
                 return;
@@ -1148,7 +1304,8 @@ async fn accept_loop(
                 connection.close(1u32.into(), b"peer is not trusted");
                 return;
             }
-            handle_incoming_connection(connection, handler_trust, handler_shares).await;
+            handle_incoming_connection(connection, handler_trust, handler_shares, handler_offers)
+                .await;
         });
     }
 }
@@ -1217,6 +1374,7 @@ async fn handle_incoming_connection(
     connection: Connection,
     trust: TrustStore,
     shares: ShareRegistry,
+    pending_offers: Arc<Mutex<Vec<IncomingTransferOffer>>>,
 ) {
     let remote = PeerId::from_endpoint_id(connection.remote_id());
     loop {
@@ -1276,6 +1434,68 @@ async fn handle_incoming_connection(
                     None => protocol::encode_error_response("requested file is not shared"),
                 }
             }
+            Ok(IncomingRequest::TransferOffer {
+                root_hash,
+                file_size,
+                chunk_size,
+                chunk_count,
+                file_name,
+            }) => match transfer::sanitize_file_name(&file_name) {
+                Ok(safe_name) => {
+                    if let Ok(mut queue) = pending_offers.lock() {
+                        if queue.len() < MAX_PENDING_OFFERS {
+                            queue.push(IncomingTransferOffer {
+                                sender: remote,
+                                root_hash,
+                                file_name: safe_name,
+                                file_size,
+                                chunk_size,
+                                chunk_count,
+                            });
+                            protocol::encode_transfer_offer_ack()
+                        } else {
+                            protocol::encode_error_response("incoming offer queue is full")
+                        }
+                    } else {
+                        protocol::encode_error_response("offer queue unavailable")
+                    }
+                }
+                Err(err) => protocol::encode_error_response(&err.to_string()),
+            },
+            Ok(IncomingRequest::Manifest {
+                root_hash,
+                start_chunk,
+                count,
+            }) => match shares.manifest_for(&root_hash) {
+                Some(manifest) => {
+                    if count > MAX_MANIFEST_HASHES_PER_FRAME {
+                        protocol::encode_error_response("manifest page request too large")
+                    } else {
+                        let start = start_chunk as usize;
+                        let end = start.saturating_add(count as usize);
+                        let total_hashes = manifest.chunk_hashes.len();
+                        if start > total_hashes || end > total_hashes {
+                            protocol::encode_error_response("manifest range out of bounds")
+                        } else {
+                            let sig = if start_chunk == 0 {
+                                Some(&manifest.signature)
+                            } else {
+                                None
+                            };
+                            match protocol::encode_manifest_response(
+                                &root_hash,
+                                start_chunk,
+                                sig,
+                                &manifest.chunk_hashes[start..end],
+                            ) {
+                                Ok(frame) => frame,
+                                Err(err) => protocol::encode_error_response(&err.to_string()),
+                            }
+                        }
+                    }
+                }
+                None => protocol::encode_error_response("requested manifest is not shared"),
+            },
             Err(err) => protocol::encode_error_response(&err.to_string()),
         };
 

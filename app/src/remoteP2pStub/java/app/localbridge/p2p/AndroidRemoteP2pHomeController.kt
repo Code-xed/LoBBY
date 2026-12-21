@@ -3,6 +3,7 @@ package app.localbridge.p2p
 import android.content.Context
 import android.net.Uri
 import app.localbridge.shared.RemoteP2pHomeController
+import app.localbridge.shared.RemoteP2pIncomingOfferUi
 import app.localbridge.shared.RemoteP2pUiState
 import app.localbridge.shared.UnavailableRemoteP2pHomeController
 
@@ -21,6 +22,8 @@ class AndroidRemoteP2pHomeController(
     override suspend fun refreshPeers() = Unit
     override suspend fun pingPeer(peerId: String) = Unit
     override suspend fun revokePeer(peerId: String) = Unit
+    override suspend fun acceptIncomingOffer(offer: RemoteP2pIncomingOfferUi) = Unit
+    override fun declineIncomingOffer(offer: RemoteP2pIncomingOfferUi) = Unit
     override fun previewManifest(rawTokenOrLink: String) = Unit
     override suspend fun downloadManifest(rawTokenOrLink: String) = Unit
     override fun togglePauseActiveTransfer() = Unit
@@ -28,5 +31,9 @@ class AndroidRemoteP2pHomeController(
     override fun clearPendingManifest() = Unit
     override fun clearRecentlyPaired() = Unit
     suspend fun sharePickedUri(@Suppress("UNUSED_PARAMETER") uri: Uri) = Unit
+    suspend fun sendPickedUriToPeer(
+        @Suppress("UNUSED_PARAMETER") uri: Uri,
+        @Suppress("UNUSED_PARAMETER") peerId: String
+    ) = Unit
     override fun release() = Unit
 }

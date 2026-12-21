@@ -24,9 +24,18 @@ const KIND_CHUNK_REQUEST: u8 = 6;
 const KIND_CHUNK_RESPONSE: u8 = 7;
 const KIND_BITFIELD_REQUEST: u8 = 8;
 const KIND_BITFIELD_RESPONSE: u8 = 9;
+const KIND_TRANSFER_OFFER: u8 = 10;
+const KIND_TRANSFER_OFFER_ACK: u8 = 11;
+const KIND_MANIFEST_REQUEST: u8 = 12;
+const KIND_MANIFEST_RESPONSE: u8 = 13;
 
 const HASH_LEN: usize = 32;
+const SIGNATURE_LEN: usize = 64;
 const CHUNK_HEADER_LEN: usize = HASH_LEN + 4;
+const OFFER_FIXED_LEN: usize = HASH_LEN + 8 + 4 + 4 + 2;
+const MANIFEST_REQ_LEN: usize = HASH_LEN + 4 + 4;
+const MANIFEST_RESP_HEADER_LEN: usize = HASH_LEN + 4 + 4 + 1;
+pub(crate) const MAX_MANIFEST_HASHES_PER_FRAME: u32 = 1024;
 
 pub(crate) enum IncomingRequest<'a> {
     Ping(&'a [u8]),
@@ -37,6 +46,33 @@ pub(crate) enum IncomingRequest<'a> {
     Bitfield {
         root_hash: [u8; 32],
     },
+    TransferOffer {
+        root_hash: [u8; 32],
+        file_size: u64,
+        chunk_size: u32,
+        chunk_count: u32,
+        file_name: String,
+    },
+    Manifest {
+        root_hash: [u8; 32],
+        start_chunk: u32,
+        count: u32,
+    },
+}
+
+pub(crate) enum OfferAckResponse {
+    Accepted,
+    Error(String),
+}
+
+pub(crate) enum ManifestPageResponse {
+    Page {
+        root_hash: [u8; 32],
+        start_chunk: u32,
+        signature: Option<[u8; 64]>,
+        hashes: Vec<[u8; 32]>,
+    },
+    Error(String),
 }
 
 pub(crate) enum Response {
@@ -167,8 +203,191 @@ pub(crate) fn decode_incoming_request(frame: &[u8]) -> Result<IncomingRequest<'_
             root_hash.copy_from_slice(payload);
             Ok(IncomingRequest::Bitfield { root_hash })
         }
+        KIND_TRANSFER_OFFER => {
+            if payload.len() < OFFER_FIXED_LEN {
+                return Err(P2pError::Protocol("transfer offer is truncated".into()));
+            }
+            let mut root_hash = [0u8; 32];
+            root_hash.copy_from_slice(&payload[..32]);
+            let file_size = u64::from_be_bytes([
+                payload[32],
+                payload[33],
+                payload[34],
+                payload[35],
+                payload[36],
+                payload[37],
+                payload[38],
+                payload[39],
+            ]);
+            let chunk_size =
+                u32::from_be_bytes([payload[40], payload[41], payload[42], payload[43]]);
+            let chunk_count =
+                u32::from_be_bytes([payload[44], payload[45], payload[46], payload[47]]);
+            let name_len = u16::from_be_bytes([payload[48], payload[49]]) as usize;
+            if payload.len() != OFFER_FIXED_LEN + name_len {
+                return Err(P2pError::Protocol("transfer offer name mismatch".into()));
+            }
+            let file_name = std::str::from_utf8(&payload[OFFER_FIXED_LEN..])
+                .map_err(|_| P2pError::Protocol("offer filename is not UTF-8".into()))?
+                .to_string();
+            Ok(IncomingRequest::TransferOffer {
+                root_hash,
+                file_size,
+                chunk_size,
+                chunk_count,
+                file_name,
+            })
+        }
+        KIND_MANIFEST_REQUEST => {
+            if payload.len() != MANIFEST_REQ_LEN {
+                return Err(P2pError::Protocol("manifest request invalid length".into()));
+            }
+            let mut root_hash = [0u8; 32];
+            root_hash.copy_from_slice(&payload[..32]);
+            let start_chunk =
+                u32::from_be_bytes([payload[32], payload[33], payload[34], payload[35]]);
+            let count = u32::from_be_bytes([payload[36], payload[37], payload[38], payload[39]]);
+            Ok(IncomingRequest::Manifest {
+                root_hash,
+                start_chunk,
+                count,
+            })
+        }
         other => Err(P2pError::Protocol(format!(
             "unexpected request kind {other}"
+        ))),
+    }
+}
+
+pub(crate) fn encode_transfer_offer(
+    root_hash: &[u8; 32],
+    file_size: u64,
+    chunk_size: u32,
+    chunk_count: u32,
+    file_name: &str,
+) -> Result<Vec<u8>> {
+    let name_bytes = file_name.as_bytes();
+    let name_len = u16::try_from(name_bytes.len())
+        .map_err(|_| P2pError::Protocol("offer filename too long".into()))?;
+    let mut payload = Vec::with_capacity(OFFER_FIXED_LEN + name_bytes.len());
+    payload.extend_from_slice(root_hash);
+    payload.extend_from_slice(&file_size.to_be_bytes());
+    payload.extend_from_slice(&chunk_size.to_be_bytes());
+    payload.extend_from_slice(&chunk_count.to_be_bytes());
+    payload.extend_from_slice(&name_len.to_be_bytes());
+    payload.extend_from_slice(name_bytes);
+    encode_frame(KIND_TRANSFER_OFFER, &payload)
+}
+
+pub(crate) fn encode_transfer_offer_ack() -> Vec<u8> {
+    encode_frame(KIND_TRANSFER_OFFER_ACK, &[]).unwrap_or_default()
+}
+
+pub(crate) fn decode_transfer_offer_ack(frame: &[u8]) -> Result<OfferAckResponse> {
+    let (kind, payload) = decode_frame(frame)?;
+    match kind {
+        KIND_TRANSFER_OFFER_ACK => Ok(OfferAckResponse::Accepted),
+        KIND_ERROR => Ok(OfferAckResponse::Error(
+            String::from_utf8_lossy(payload).into_owned(),
+        )),
+        other => Err(P2pError::Protocol(format!(
+            "unexpected offer ack kind {other}"
+        ))),
+    }
+}
+
+pub(crate) fn encode_manifest_request(
+    root_hash: &[u8; 32],
+    start_chunk: u32,
+    count: u32,
+) -> Result<Vec<u8>> {
+    let mut payload = Vec::with_capacity(MANIFEST_REQ_LEN);
+    payload.extend_from_slice(root_hash);
+    payload.extend_from_slice(&start_chunk.to_be_bytes());
+    payload.extend_from_slice(&count.to_be_bytes());
+    encode_frame(KIND_MANIFEST_REQUEST, &payload)
+}
+
+pub(crate) fn encode_manifest_response(
+    root_hash: &[u8; 32],
+    start_chunk: u32,
+    signature: Option<&[u8; 64]>,
+    hashes: &[[u8; 32]],
+) -> Result<Vec<u8>> {
+    let count = u32::try_from(hashes.len())
+        .map_err(|_| P2pError::Protocol("manifest page overflow".into()))?;
+    let sig_len = if signature.is_some() {
+        SIGNATURE_LEN
+    } else {
+        0
+    };
+    let mut payload =
+        Vec::with_capacity(MANIFEST_RESP_HEADER_LEN + sig_len + hashes.len() * HASH_LEN);
+    payload.extend_from_slice(root_hash);
+    payload.extend_from_slice(&start_chunk.to_be_bytes());
+    payload.extend_from_slice(&count.to_be_bytes());
+    payload.push(u8::from(signature.is_some()));
+    if let Some(sig) = signature {
+        payload.extend_from_slice(sig);
+    }
+    for hash in hashes {
+        payload.extend_from_slice(hash);
+    }
+    encode_frame(KIND_MANIFEST_RESPONSE, &payload)
+}
+
+pub(crate) fn decode_manifest_response(frame: &[u8]) -> Result<ManifestPageResponse> {
+    let (kind, payload) = decode_frame(frame)?;
+    match kind {
+        KIND_MANIFEST_RESPONSE => {
+            if payload.len() < MANIFEST_RESP_HEADER_LEN {
+                return Err(P2pError::Protocol("manifest response is truncated".into()));
+            }
+            let mut root_hash = [0u8; 32];
+            root_hash.copy_from_slice(&payload[..32]);
+            let start_chunk =
+                u32::from_be_bytes([payload[32], payload[33], payload[34], payload[35]]);
+            let count =
+                u32::from_be_bytes([payload[36], payload[37], payload[38], payload[39]]) as usize;
+            if count > MAX_MANIFEST_HASHES_PER_FRAME as usize {
+                return Err(P2pError::Protocol("manifest page exceeds limit".into()));
+            }
+            let has_sig = payload[40] != 0;
+            let mut offset = MANIFEST_RESP_HEADER_LEN;
+            let signature = if has_sig {
+                if payload.len() < offset + SIGNATURE_LEN {
+                    return Err(P2pError::Protocol("manifest signature truncated".into()));
+                }
+                let mut sig = [0u8; 64];
+                sig.copy_from_slice(&payload[offset..offset + SIGNATURE_LEN]);
+                offset += SIGNATURE_LEN;
+                Some(sig)
+            } else {
+                None
+            };
+            let expected = offset + count * HASH_LEN;
+            if payload.len() != expected {
+                return Err(P2pError::Protocol("manifest page length mismatch".into()));
+            }
+            let mut hashes = Vec::with_capacity(count);
+            for idx in 0..count {
+                let start = offset + idx * HASH_LEN;
+                let mut hash = [0u8; 32];
+                hash.copy_from_slice(&payload[start..start + HASH_LEN]);
+                hashes.push(hash);
+            }
+            Ok(ManifestPageResponse::Page {
+                root_hash,
+                start_chunk,
+                signature,
+                hashes,
+            })
+        }
+        KIND_ERROR => Ok(ManifestPageResponse::Error(
+            String::from_utf8_lossy(payload).into_owned(),
+        )),
+        other => Err(P2pError::Protocol(format!(
+            "unexpected manifest response kind {other}"
         ))),
     }
 }

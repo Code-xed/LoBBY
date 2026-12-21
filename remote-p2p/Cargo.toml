@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["lobby-p2p-core", "lobby-p2p-ffi"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+rust-version = "1.91"
+
+[workspace.dependencies]
+# Pinned to the API version documented and reviewed for this first slice.
+iroh = { version = "=1.0.0", default-features = false, features = ["tls-ring"] }
+thiserror = "2.0"
+tokio = { version = "1.44", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+uniffi = { version = "=0.33.0", features = ["tokio"] }

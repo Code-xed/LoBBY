@@ -32,7 +32,10 @@ import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
+import app.localbridge.shared.core.LobbyOutgoingStore
+import app.localbridge.shared.core.OutgoingCheckpoint
 import app.localbridge.shared.screens.PairingRequestUi
+import java.io.File
 
 /**
  * Owns active outgoing/incoming transfers, pairing verification state,
@@ -46,6 +49,10 @@ internal class TransferSessionController(
     initialTransferId: String?
 ) {
     private val server: LocalBridgeServer? get() = LobbyServerService.activeServer
+    private val outgoingStore = LobbyOutgoingStore(File(context.filesDir, "lobby-outgoing"))
+
+    var resumableSends by mutableStateOf(outgoingStore.loadAll())
+        private set
 
     var selectedFiles by mutableStateOf(initialSelectedFiles)
     var selectedDevice by mutableStateOf<DiscoveredDevice?>(null)
@@ -178,6 +185,7 @@ internal class TransferSessionController(
                 transferStatus = progress.status
                 if (progress.finished) {
                     sending = false
+                    resumableSends = outgoingStore.loadAll()
                     when (progress.resolvedPhase()) {
                         app.localbridge.shared.SendPhase.COMPLETED -> {
                             val count = if (progress.fileCount > 0) progress.fileCount else selectedFiles.size
@@ -192,6 +200,36 @@ internal class TransferSessionController(
             }
         }
         activeTransferRef = transferOperation
+    }
+
+    fun resumeTransfer(checkpoint: OutgoingCheckpoint, runOnUi: (() -> Unit) -> Unit) {
+        if (sending) return
+        LobbyServerService.noteActivity()
+        sending = true
+        transferProgress = null
+        transferStatus = "Resuming transfer to ${checkpoint.receiverName.removePrefix("LoBBY-")}…"
+        transferOperation = NativeTransferClient(context).resumeTransfer(checkpoint, performanceTuning) { progress ->
+            LobbyServerService.noteActivity()
+            runOnUi {
+                transferProgress = progress
+                transferStatus = progress.status
+                if (progress.finished) {
+                    sending = false
+                    resumableSends = outgoingStore.loadAll()
+                    transferStatus = when (progress.resolvedPhase()) {
+                        app.localbridge.shared.SendPhase.COMPLETED ->
+                            "Resumed and sent ${progress.fileCount} ${if (progress.fileCount == 1) "file" else "files"}"
+                        else -> progress.error ?: progress.status
+                    }
+                }
+            }
+        }
+        activeTransferRef = transferOperation
+    }
+
+    fun discardResumableSend(transferId: String) {
+        outgoingStore.remove(transferId)
+        resumableSends = outgoingStore.loadAll()
     }
 
     fun dismissTransferResult() {
@@ -217,6 +255,18 @@ internal class TransferSessionController(
             if (result == "accepted") "Transfer accepted" else "Could not accept: $result"
         } else {
             "Transfer declined"
+        }
+    }
+
+    fun setTransferPaused(id: String, paused: Boolean): String {
+        LobbyServerService.noteActivity()
+        val result = server?.setTransferPaused(id, paused) ?: "expired"
+        serverRevision++
+        return when (result) {
+            "paused" -> "Transfer paused"
+            "receiving", "accepted" -> "Transfer resumed"
+            "expired" -> "Transfer is no longer active"
+            else -> result
         }
     }
 

@@ -38,6 +38,7 @@ import app.localbridge.desktop.DesktopController
 import app.localbridge.desktop.core.SendUiState
 import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.core.OutgoingCheckpoint
 import app.localbridge.shared.formatDuration
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.components.LobbyFilterChip
@@ -88,6 +89,12 @@ internal fun TransfersScreen(controller: DesktopController) {
         if (sendState != null) {
             item { ActiveSendCard(controller, sendState) }
         }
+        if (!controller.sending && controller.resumableSends.isNotEmpty()) {
+            item { SectionHeader("Interrupted transfers") }
+            itemsIndexed(controller.resumableSends) { _, checkpoint ->
+                ResumableSendCard(controller, checkpoint)
+            }
+        }
         if (controller.history.isEmpty()) {
             item {
                 EmptyState(
@@ -122,6 +129,53 @@ internal fun TransfersScreen(controller: DesktopController) {
                     HistoryRow(controller, entry)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ResumableSendCard(controller: DesktopController, checkpoint: OutgoingCheckpoint) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = CardShape,
+        color = colors.secondaryContainer.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                PhosphorIcons.Bold.PaperPlaneTilt,
+                contentDescription = null,
+                tint = colors.onSecondaryContainer,
+                modifier = Modifier.size(16.dp)
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "To ${checkpoint.receiverName.removePrefix("LoBBY-")}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${checkpoint.files.size} file(s) · ${formatFileSize(checkpoint.totalBytes)}",
+                    fontSize = 11.sp,
+                    color = colors.onSecondaryContainer.copy(alpha = 0.78f),
+                    maxLines = 1
+                )
+            }
+            TextButton(onClick = { controller.discardResumableSend(checkpoint.transferId) }) {
+                Text("Discard", fontSize = 12.sp)
+            }
+            LobbyPrimaryButton(
+                text = "Resume",
+                compact = true,
+                onClick = { controller.resumeSend(checkpoint) }
+            )
         }
     }
 }

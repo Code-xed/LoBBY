@@ -471,11 +471,27 @@ private fun IncomingOfferCard(controller: DesktopController, offer: IncomingTran
                 Spacer(Modifier.height(12.dp))
                 ExpressiveProgressBar(progress = offer.progress, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "${formatFileSize(offer.receivedBytes)} of ${formatFileSize(offer.totalBytes)} · ${offer.status.replaceFirstChar { it.uppercase() }}",
-                    fontSize = 11.sp,
-                    color = colors.onSecondaryContainer.copy(alpha = 0.8f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "${formatFileSize(offer.receivedBytes)} of ${formatFileSize(offer.totalBytes)} · ${offer.status.replaceFirstChar { it.uppercase() }}",
+                        fontSize = 11.sp,
+                        color = colors.onSecondaryContainer.copy(alpha = 0.8f),
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (offer.status in setOf("accepted", "receiving", "paused")) {
+                        val isPaused = offer.status == "paused"
+                        Spacer(Modifier.width(8.dp))
+                        LobbyOutlinedButton(
+                            onClick = { controller.setTransferPaused(offer.id, !isPaused) }
+                        ) {
+                            Text(if (isPaused) "Resume" else "Pause", fontSize = 12.sp)
+                        }
+                    }
+                }
                 if (offer.files.size > 1 && offer.fileReceivedBytes.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     offer.files.forEachIndexed { index, file ->

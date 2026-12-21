@@ -29,7 +29,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import app.localbridge.shared.RemoteP2pHomePanel
+import app.localbridge.shared.formatFileSize as formatP2pBytes
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
+import javax.swing.JFileChooser
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -147,6 +154,128 @@ internal fun DevicesScreen(controller: DesktopController) {
                 TrustedPeerRow(peer)
             }
         }
+        if (controller.remoteP2pHome.available) {
+            item {
+                DesktopRemoteP2pSection(controller)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DesktopRemoteP2pSection(controller: DesktopController) {
+    val p2p = controller.remoteP2pHome
+    val state = p2p.state
+    val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionHeader("Direct P2P (experimental · relay-free)") {
+            LobbyPrimaryButton(
+                text = if (state.running) "Stop node" else "Start node",
+                compact = true,
+                enabled = !state.startingOrStopping,
+                onClick = { scope.launch { p2p.toggleNode() } }
+            )
+        }
+        state.incomingOffers.forEach { offer ->
+            Surface(
+                shape = CardShape,
+                color = colors.secondaryContainer.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, colors.secondary.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(offer.fileName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${formatP2pBytes(offer.fileSize)} from ${offer.senderPeerId.take(8)}…",
+                            fontSize = 11.sp,
+                            color = colors.onSecondaryContainer.copy(alpha = 0.8f)
+                        )
+                    }
+                    LobbyPrimaryButton(
+                        text = "Accept",
+                        compact = true,
+                        onClick = { scope.launch { p2p.acceptIncomingOffer(offer) } }
+                    )
+                    LobbyOutlinedButton(onClick = { p2p.declineIncomingOffer(offer) }) {
+                        Text("Decline", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        state.trustedPeers.forEach { peer ->
+            Surface(
+                shape = CardShape,
+                color = colors.surface.copy(alpha = 0.66f),
+                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    DeviceAvatarV2(
+                        name = peer.effectiveName,
+                        trusted = true,
+                        platform = peer.platform,
+                        size = 40.dp,
+                        avatarId = peer.avatarId,
+                        avatarColorId = peer.avatarColorId
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(peer.effectiveName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            peer.lastStatus.ifBlank { "Direct P2P · paired" },
+                            fontSize = 11.sp,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                    LobbyPrimaryButton(
+                        text = "Send",
+                        compact = true,
+                        enabled = state.running,
+                        onClick = {
+                            val chooser = JFileChooser().apply { isMultiSelectionEnabled = true }
+                            if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                val picked = chooser.selectedFiles.toList()
+                                scope.launch { p2p.sendFilesToPeer(picked, peer.peerId) }
+                            }
+                        }
+                    )
+                    LobbyOutlinedButton(
+                        enabled = state.running,
+                        onClick = { scope.launch { p2p.pingPeer(peer.peerId) } }
+                    ) { Text("Ping", fontSize = 11.sp) }
+                    LobbyOutlinedButton(
+                        enabled = state.running,
+                        onClick = { scope.launch { p2p.diagnosePeer(peer.peerId) } }
+                    ) { Text("Route", fontSize = 11.sp) }
+                    LobbyOutlinedButton(
+                        destructive = true,
+                        enabled = state.running,
+                        onClick = { scope.launch { p2p.revokePeer(peer.peerId) } }
+                    ) { Text("Remove", fontSize = 11.sp) }
+                }
+            }
+        }
+        RemoteP2pHomePanel(
+            controller = p2p,
+            onCopyText = { label, value -> controller.copyText(value, "$label copied") },
+            onPasteClipboard = {
+                runCatching {
+                    Toolkit.getDefaultToolkit().systemClipboard
+                        .getData(DataFlavor.stringFlavor) as? String
+                }.getOrNull()
+            },
+            onShareText = { title, value -> controller.copyText(value, "$title copied") },
+            onShowQrToken = { title, _, _, shareText -> controller.copyText(shareText, "$title copied") },
+            showActiveTransferCard = true
+        )
     }
 }
 

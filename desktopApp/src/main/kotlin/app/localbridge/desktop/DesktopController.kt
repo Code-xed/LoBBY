@@ -20,6 +20,7 @@ import app.localbridge.desktop.core.TransferServer
 import app.localbridge.desktop.core.mimeTypeOf
 import app.localbridge.desktop.core.webdavSslContext
 import app.localbridge.p2p.DesktopRemoteP2pDiagnosticsProvider
+import app.localbridge.p2p.DesktopRemoteP2pHomeController
 import app.localbridge.shared.DeviceIdentity
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.IncomingTransferInfo
@@ -57,6 +58,18 @@ class DesktopController(
     private val benchmarkStore = BenchmarkStore(root)
     private val outgoingStore = LobbyOutgoingStore(File(root, "outgoing-checkpoints"))
     private val discovery = DesktopDiscoveryPort()
+    val remoteP2pHome: DesktopRemoteP2pHomeController = DesktopRemoteP2pHomeController(
+        dataDir = root,
+        downloadRootProvider = { File(settings.downloadDir) },
+        historyStore = historyStore,
+        onHistoryUpdated = {
+            historyDirty = true
+            ui {
+                history = historyStore.load()
+                hasUnseenTransfers = historyStore.hasUnseen(history)
+            }
+        }
+    )
 
     var settings by mutableStateOf(settingsStore.load())
         private set
@@ -791,6 +804,7 @@ class DesktopController(
         benchmarkOperation?.cancel()
         benchmarkOperation = null
         autoOffScheduler.shutdownNow()
+        remoteP2pHome.release()
         stopServices()
         DesktopNotifier.dispose()
     }

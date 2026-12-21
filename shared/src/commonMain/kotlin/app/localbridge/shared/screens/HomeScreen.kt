@@ -58,6 +58,7 @@ import app.localbridge.shared.components.LobbySwitch
 import app.localbridge.shared.components.SettingsInfoCard
 import app.localbridge.shared.brand.LobbyActiveLogoMark
 import app.localbridge.shared.brand.LobbyBrandConfig
+import app.localbridge.shared.history.HistoryFileCard
 import app.localbridge.shared.receive.IncomingTransferCard
 import app.localbridge.shared.design.LocalLobbyThemeSpec
 import app.localbridge.shared.design.lobbyGlassSurface
@@ -377,80 +378,53 @@ fun HomeScreen(
                 }
             }
         } else {
-            val rowCount = recent.size + 1
-            recent.forEachIndexed { index, entry ->
-                LobbyGroupItem(index = index, count = rowCount, onClick = { onSelectHistoryEntry(entry) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                recent.forEach { entry ->
+                    HistoryFileCard(
+                        entry = entry,
+                        timestampText = formatTimestamp(entry.timestamp),
+                        onClick = { onSelectHistoryEntry(entry) }
+                    )
+                }
+                LobbyGroupItem(index = 0, count = 1, onClick = onOpenHistory) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Text(
-                                entry.name,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                "View all",
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
                             )
+                            if (hasUnseenHistory) {
+                                Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text(
-                                "${entry.sender} · ${formatFileSize(entry.size)}",
+                                "${historyEntries.size}",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontFamily = JetBrainsMonoFamily(),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                fontSize = 12.sp
+                            )
+                            Icon(
+                                imageVector = PhosphorIcons.Bold.ArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(13.dp)
                             )
                         }
-                        Text(
-                            formatTimestamp(entry.timestamp).ifBlank { entry.status },
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-            LobbyGroupItem(index = rowCount - 1, count = rowCount, onClick = onOpenHistory) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            "View all",
-                            color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (hasUnseenHistory) {
-                            Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            "${historyEntries.size}",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontFamily = JetBrainsMonoFamily(),
-                            fontSize = 12.sp
-                        )
-                        Icon(
-                            imageVector = PhosphorIcons.Bold.ArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(13.dp)
-                        )
                     }
                 }
             }

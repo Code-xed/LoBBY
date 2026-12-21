@@ -282,7 +282,7 @@ private fun HistoryHeaderActionPill(
 }
 
 @Composable
-private fun HistoryFileCard(
+internal fun HistoryFileCard(
     entry: TransferHistoryEntry,
     timestampText: String,
     onClick: () -> Unit

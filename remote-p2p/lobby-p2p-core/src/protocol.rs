@@ -3,6 +3,9 @@ use crate::error::{P2pError, Result};
 /// ALPN identifying the LoBBY remote P2P protocol.
 pub const ALPN: &[u8] = b"lobby-p2p/1";
 
+/// ALPN identifying the bootstrap device pairing protocol.
+pub const PAIR_ALPN: &[u8] = b"lobby-p2p-pair/1";
+
 /// Maximum size of a single protocol payload.
 pub const MAX_PAYLOAD_LEN: usize = 64 * 1024;
 
@@ -15,9 +18,16 @@ pub(crate) const MAX_FRAME_LEN: usize = HEADER_LEN + MAX_PAYLOAD_LEN;
 const KIND_PING: u8 = 1;
 const KIND_PONG: u8 = 2;
 const KIND_ERROR: u8 = 3;
+const KIND_PAIR_REQUEST: u8 = 4;
+const KIND_PAIR_RESPONSE: u8 = 5;
 
 pub(crate) enum Response {
     Pong(Vec<u8>),
+    Error(String),
+}
+
+pub(crate) enum PairingResponse {
+    Accepted(Vec<u8>),
     Error(String),
 }
 
@@ -54,6 +64,37 @@ pub(crate) fn decode_response(frame: &[u8]) -> Result<Response> {
         )),
         other => Err(P2pError::Protocol(format!(
             "unexpected response kind {other}"
+        ))),
+    }
+}
+
+pub(crate) fn encode_pair_request(token: &str) -> Result<Vec<u8>> {
+    encode_frame(KIND_PAIR_REQUEST, token.as_bytes())
+}
+
+pub(crate) fn decode_pair_request(frame: &[u8]) -> Result<&[u8]> {
+    let (kind, payload) = decode_frame(frame)?;
+    if kind != KIND_PAIR_REQUEST {
+        return Err(P2pError::Protocol(format!(
+            "unexpected pairing request kind {kind}"
+        )));
+    }
+    Ok(payload)
+}
+
+pub(crate) fn encode_pair_response(payload: &[u8]) -> Result<Vec<u8>> {
+    encode_frame(KIND_PAIR_RESPONSE, payload)
+}
+
+pub(crate) fn decode_pair_response(frame: &[u8]) -> Result<PairingResponse> {
+    let (kind, payload) = decode_frame(frame)?;
+    match kind {
+        KIND_PAIR_RESPONSE => Ok(PairingResponse::Accepted(payload.to_vec())),
+        KIND_ERROR => Ok(PairingResponse::Error(
+            String::from_utf8_lossy(payload).into_owned(),
+        )),
+        other => Err(P2pError::Protocol(format!(
+            "unexpected pairing response kind {other}"
         ))),
     }
 }

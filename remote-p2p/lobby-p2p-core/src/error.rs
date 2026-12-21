@@ -19,6 +19,16 @@ pub enum P2pError {
     Transport(String),
     #[error("protocol error: {0}")]
     Protocol(String),
+    #[error("invalid invitation: {0}")]
+    InvalidInvitation(String),
+    #[error("invitation has expired")]
+    InvitationExpired,
+    #[error("invitation has already been used")]
+    InvitationAlreadyUsed,
+    #[error("pairing rejected: {0}")]
+    PairingRejected(String),
+    #[error("invalid trust snapshot: {0}")]
+    InvalidTrustSnapshot(String),
 }
 
 /// Convenience result type for the LoBBY direct P2P engine.

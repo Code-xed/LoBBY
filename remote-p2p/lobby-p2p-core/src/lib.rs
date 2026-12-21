@@ -7,6 +7,7 @@
 
 mod error;
 mod node;
+mod pairing;
 mod peer;
 mod protocol;
 mod trust;
@@ -14,4 +15,5 @@ mod trust;
 pub use error::{P2pError, Result};
 pub use node::{DirectAddress, NodeConfig, P2pNode, PeerConnection, PingReply};
 pub use peer::PeerId;
-pub use protocol::{ALPN, MAX_PAYLOAD_LEN};
+pub use protocol::{ALPN, MAX_PAYLOAD_LEN, PAIR_ALPN};
+pub use trust::{RevokedPeer, TRUST_SNAPSHOT_VERSION, TrustSnapshot, TrustedDevice};

@@ -12,21 +12,25 @@ use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey};
 use tokio::task::JoinHandle;
 
 use crate::error::{P2pError, Result};
+use crate::pairing::{self, Invitation};
 use crate::peer::PeerId;
-use crate::protocol::{self, ALPN, MAX_FRAME_LEN};
-use crate::trust::TrustStore;
+use crate::protocol::{self, PairingResponse, ALPN, MAX_FRAME_LEN, PAIR_ALPN};
+use crate::trust::{unix_now_secs, RevokedPeer, TrustSnapshot, TrustStore, TrustedDevice};
 
 /// Configuration for a [`P2pNode`].
 ///
 /// When `bind_addrs` is empty Iroh's default wildcard binds are used. Tests
 /// and local-only deployments can pass loopback addresses to restrict the
 /// endpoint to a specific interface. `secret_key` is 32 raw Ed25519 secret
-/// key bytes; when omitted a fresh identity is generated.
+/// key bytes; when omitted a fresh identity is generated. A persisted
+/// [`TrustSnapshot`] can be supplied through `trust_state` so identity,
+/// trusted devices, revocations, and consumed invitations survive restarts.
 #[derive(Debug, Clone, Default)]
 pub struct NodeConfig {
     pub secret_key: Option<[u8; 32]>,
     pub trusted_peers: Vec<PeerId>,
     pub bind_addrs: Vec<SocketAddr>,
+    pub trust_state: Option<TrustSnapshot>,
 }
 
 impl NodeConfig {
@@ -44,12 +48,18 @@ impl NodeConfig {
         self.bind_addrs.push(addr);
         self
     }
+
+    pub fn with_trust_state(mut self, trust_state: TrustSnapshot) -> Self {
+        self.trust_state = Some(trust_state);
+        self
+    }
 }
 
 /// A peer identity plus the direct UDP socket addresses to dial.
 ///
-/// This first slice exchanges direct addresses out of band. Discovery (DHT,
-/// peer exchange, and NAT traversal) is intentionally not part of this stage.
+/// This slice exchanges direct addresses out of band via pairing invitations.
+/// Discovery (DHT, peer exchange, and NAT traversal) is intentionally not part
+/// of this stage.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectAddress {
     pub peer_id: PeerId,
@@ -65,17 +75,20 @@ impl DirectAddress {
     }
 
     fn to_endpoint_addr(&self) -> Result<EndpointAddr> {
-        let mut addresses = self.socket_addrs.iter().copied();
-        let first = addresses.next().ok_or_else(|| {
-            P2pError::InvalidAddress("at least one direct socket address is required".into())
-        })?;
-        let mut endpoint_addr =
-            EndpointAddr::new(self.peer_id.as_endpoint_id()).with_ip_addr(first);
-        for addr in addresses {
-            endpoint_addr = endpoint_addr.with_ip_addr(addr);
-        }
-        Ok(endpoint_addr)
+        build_endpoint_addr(self.peer_id, &self.socket_addrs)
     }
+}
+
+fn build_endpoint_addr(peer_id: PeerId, socket_addrs: &[SocketAddr]) -> Result<EndpointAddr> {
+    let mut addresses = socket_addrs.iter().copied();
+    let first = addresses.next().ok_or_else(|| {
+        P2pError::InvalidAddress("at least one direct socket address is required".into())
+    })?;
+    let mut endpoint_addr = EndpointAddr::new(peer_id.as_endpoint_id()).with_ip_addr(first);
+    for addr in addresses {
+        endpoint_addr = endpoint_addr.with_ip_addr(addr);
+    }
+    Ok(endpoint_addr)
 }
 
 /// Result of an authenticated ping request.
@@ -90,6 +103,12 @@ struct TrustHook {
     trust: TrustStore,
 }
 
+impl TrustHook {
+    fn allows(&self, alpn: &[u8], peer: PeerId) -> bool {
+        alpn == PAIR_ALPN || (alpn == ALPN && self.trust.is_trusted(peer))
+    }
+}
+
 impl EndpointHooks for TrustHook {
     fn before_connect<'a>(
         &'a self,
@@ -97,7 +116,7 @@ impl EndpointHooks for TrustHook {
         alpn: &'a [u8],
     ) -> impl Future<Output = BeforeConnectOutcome> + Send + 'a {
         let peer = PeerId::from_endpoint_id(remote_addr.id);
-        let outcome = if alpn == ALPN && self.trust.is_trusted(peer) {
+        let outcome = if self.allows(alpn, peer) {
             BeforeConnectOutcome::Accept
         } else {
             BeforeConnectOutcome::Reject
@@ -110,7 +129,7 @@ impl EndpointHooks for TrustHook {
         conn: &'a Connection,
     ) -> impl Future<Output = AfterHandshakeOutcome> + Send + 'a {
         let peer = PeerId::from_endpoint_id(conn.remote_id());
-        let outcome = if conn.alpn() == ALPN && self.trust.is_trusted(peer) {
+        let outcome = if self.allows(conn.alpn(), peer) {
             AfterHandshakeOutcome::Accept
         } else {
             AfterHandshakeOutcome::Reject {
@@ -126,8 +145,10 @@ impl EndpointHooks for TrustHook {
 ///
 /// Relay transports, address lookups, and port mapping are disabled when the
 /// endpoint is built. Connections to peers that are not in the trust store
-/// are rejected both before dialing and after the TLS handshake.
+/// are rejected both before dialing and after the TLS handshake, except for
+/// the dedicated pairing ALPN which requires a valid signed invitation.
 pub struct P2pNode {
+    identity: SecretKey,
     endpoint: Endpoint,
     trust: TrustStore,
     accept_task: Mutex<Option<JoinHandle<()>>>,
@@ -136,15 +157,21 @@ pub struct P2pNode {
 impl P2pNode {
     /// Binds a direct-only endpoint and starts accepting authenticated peers.
     pub async fn bind(config: NodeConfig) -> Result<Arc<Self>> {
-        let trust = TrustStore::new(config.trusted_peers);
-        let secret_key = config
-            .secret_key
+        let NodeConfig {
+            secret_key,
+            trusted_peers,
+            bind_addrs,
+            trust_state,
+        } = config;
+        let trust = TrustStore::new(trusted_peers, trust_state)?;
+        let secret_key = secret_key
             .map(|bytes| SecretKey::from_bytes(&bytes))
             .unwrap_or_else(SecretKey::generate);
+        let identity = secret_key.clone();
 
         let mut builder = Endpoint::builder(presets::Minimal)
             .secret_key(secret_key)
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(vec![ALPN.to_vec(), PAIR_ALPN.to_vec()])
             .relay_mode(RelayMode::Disabled)
             .clear_relay_transports()
             .clear_address_lookup()
@@ -154,9 +181,9 @@ impl P2pNode {
                 trust: trust.clone(),
             });
 
-        if !config.bind_addrs.is_empty() {
+        if !bind_addrs.is_empty() {
             builder = builder.clear_ip_transports();
-            for bind_addr in config.bind_addrs {
+            for bind_addr in bind_addrs {
                 builder = builder
                     .bind_addr(bind_addr)
                     .map_err(|err| P2pError::Endpoint(err.to_string()))?;
@@ -169,6 +196,7 @@ impl P2pNode {
             .map_err(|err| P2pError::Endpoint(err.to_string()))?;
 
         let node = Arc::new(Self {
+            identity,
             endpoint,
             trust,
             accept_task: Mutex::new(None),
@@ -176,7 +204,8 @@ impl P2pNode {
 
         let accept_endpoint = node.endpoint.clone();
         let accept_trust = node.trust.clone();
-        let accept_task = tokio::spawn(accept_loop(accept_endpoint, accept_trust));
+        let accept_identity = node.identity.clone();
+        let accept_task = tokio::spawn(accept_loop(accept_endpoint, accept_trust, accept_identity));
         match node.accept_task.lock() {
             Ok(mut slot) => *slot = Some(accept_task),
             Err(_) => {
@@ -193,6 +222,15 @@ impl P2pNode {
         PeerId::from_endpoint_id(self.endpoint.id())
     }
 
+    /// Exports the 32-byte Ed25519 secret key for secure persistence.
+    ///
+    /// Callers must store these bytes in platform-protected storage. Passing
+    /// them back via [`NodeConfig::with_secret_key`] preserves this device's
+    /// [`PeerId`] across restarts.
+    pub fn export_secret_key(&self) -> [u8; 32] {
+        self.identity.to_bytes()
+    }
+
     /// Local direct addresses bound by the endpoint.
     ///
     /// Exchange this record with a peer out of band before calling
@@ -204,12 +242,50 @@ impl P2pNode {
         }
     }
 
-    /// Adds a peer to the allowlist.
+    /// Creates a signed, single-use pairing invitation valid for 10 minutes.
+    pub fn create_invitation(&self) -> Result<String> {
+        self.create_invitation_with_ttl(pairing::DEFAULT_INVITATION_TTL)
+    }
+
+    /// Creates a signed, single-use pairing invitation valid for `ttl`.
+    pub fn create_invitation_with_ttl(&self, ttl: Duration) -> Result<String> {
+        Invitation::create(&self.identity, self.endpoint.bound_sockets(), ttl)
+    }
+
+    /// Pairs with the device that signed `token` over an authenticated direct
+    /// QUIC connection.
+    ///
+    /// On success both devices trust each other: the inviter records this
+    /// device when it consumes the invitation, and this device records the
+    /// inviter after verifying the signed acceptance response.
+    pub async fn accept_invitation(&self, token: &str) -> Result<TrustedDevice> {
+        let invitation = Invitation::parse(token)?;
+        if invitation.inviter == self.peer_id() {
+            return Err(P2pError::InvalidInvitation(
+                "cannot accept an invitation from this device".into(),
+            ));
+        }
+        let now = unix_now_secs();
+        if invitation.is_expired(now) {
+            return Err(P2pError::InvitationExpired);
+        }
+
+        let connection = self
+            .dial(invitation.inviter, &invitation.socket_addrs, PAIR_ALPN)
+            .await?;
+        let result = self
+            .complete_invitation(&connection, token, &invitation)
+            .await;
+        connection.close(0u32.into(), b"pairing complete");
+        result
+    }
+
+    /// Adds a peer to the allowlist and clears any revocation record.
     pub fn trust_peer(&self, peer: PeerId) {
         self.trust.trust(peer);
     }
 
-    /// Removes a peer from the allowlist.
+    /// Removes a peer from the allowlist and records its revocation.
     ///
     /// Existing connections stop serving requests immediately; new incoming
     /// and outgoing handshakes are rejected.
@@ -222,9 +298,29 @@ impl P2pNode {
         self.trust.list()
     }
 
+    /// Returns trusted devices with their pairing timestamps.
+    pub fn trusted_devices(&self) -> Vec<TrustedDevice> {
+        self.trust.trusted_devices()
+    }
+
+    /// Returns revoked devices with their revocation timestamps.
+    pub fn revoked_peers(&self) -> Vec<RevokedPeer> {
+        self.trust.revoked_peers()
+    }
+
     /// Returns whether a peer is currently trusted.
     pub fn is_trusted(&self, peer: PeerId) -> bool {
         self.trust.is_trusted(peer)
+    }
+
+    /// Exports the complete trust registry for persistence.
+    pub fn export_trust_snapshot(&self) -> Result<TrustSnapshot> {
+        self.trust.export_snapshot()
+    }
+
+    /// Replaces the trust registry from a persisted snapshot.
+    pub fn import_trust_snapshot(&self, snapshot: TrustSnapshot) -> Result<()> {
+        self.trust.import_snapshot(snapshot)
     }
 
     /// Establishes an authenticated direct QUIC connection to a trusted peer.
@@ -232,24 +328,12 @@ impl P2pNode {
         if !self.trust.is_trusted(address.peer_id) {
             return Err(P2pError::UntrustedPeer(address.peer_id));
         }
-        let endpoint_addr = address.to_endpoint_addr()?;
         let connection = self
-            .endpoint
-            .connect(endpoint_addr, ALPN)
-            .await
-            .map_err(|err| P2pError::Connection(err.to_string()))?;
-
-        let actual = PeerId::from_endpoint_id(connection.remote_id());
-        if actual != address.peer_id {
-            connection.close(1u32.into(), b"peer identity mismatch");
-            return Err(P2pError::IdentityMismatch {
-                expected: address.peer_id,
-                actual,
-            });
-        }
-        if !self.trust.is_trusted(actual) {
+            .dial(address.peer_id, &address.socket_addrs, ALPN)
+            .await?;
+        if !self.trust.is_trusted(address.peer_id) {
             connection.close(1u32.into(), b"peer not trusted");
-            return Err(P2pError::UntrustedPeer(actual));
+            return Err(P2pError::UntrustedPeer(address.peer_id));
         }
 
         Ok(PeerConnection {
@@ -276,6 +360,81 @@ impl P2pNode {
             .and_then(|mut slot| slot.take());
         if let Some(handle) = handle {
             let _ = handle.await;
+        }
+    }
+
+    async fn dial(
+        &self,
+        peer_id: PeerId,
+        socket_addrs: &[SocketAddr],
+        alpn: &[u8],
+    ) -> Result<Connection> {
+        let endpoint_addr = build_endpoint_addr(peer_id, socket_addrs)?;
+        let connection = self
+            .endpoint
+            .connect(endpoint_addr, alpn)
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+
+        let actual = PeerId::from_endpoint_id(connection.remote_id());
+        if actual != peer_id {
+            connection.close(1u32.into(), b"peer identity mismatch");
+            return Err(P2pError::IdentityMismatch {
+                expected: peer_id,
+                actual,
+            });
+        }
+        Ok(connection)
+    }
+
+    async fn complete_invitation(
+        &self,
+        connection: &Connection,
+        token: &str,
+        invitation: &Invitation,
+    ) -> Result<TrustedDevice> {
+        let request = protocol::encode_pair_request(token)?;
+        let (mut send, mut recv) = connection
+            .open_bi()
+            .await
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+        send.write_all(&request)
+            .await
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+        send.finish()
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+
+        let response_frame = recv
+            .read_to_end(MAX_FRAME_LEN)
+            .await
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+        match protocol::decode_pair_response(&response_frame)? {
+            PairingResponse::Accepted(payload) => {
+                let acceptance = pairing::verify_acceptance(&payload)?;
+                if acceptance.inviter != invitation.inviter {
+                    return Err(P2pError::IdentityMismatch {
+                        expected: invitation.inviter,
+                        actual: acceptance.inviter,
+                    });
+                }
+                if acceptance.joiner != self.peer_id() {
+                    return Err(P2pError::PairingRejected(
+                        "pairing acceptance names a different device".into(),
+                    ));
+                }
+                if acceptance.invitation_nonce != invitation.nonce {
+                    return Err(P2pError::PairingRejected(
+                        "pairing acceptance does not match the invitation".into(),
+                    ));
+                }
+                self.trust
+                    .mark_trusted(invitation.inviter, acceptance.paired_at_unix_secs)?;
+                Ok(TrustedDevice {
+                    peer_id: invitation.inviter,
+                    paired_at_unix_secs: acceptance.paired_at_unix_secs,
+                })
+            }
+            PairingResponse::Error(message) => Err(P2pError::PairingRejected(message)),
         }
     }
 }
@@ -342,24 +501,89 @@ impl PeerConnection {
     }
 }
 
-async fn accept_loop(endpoint: Endpoint, trust: TrustStore) {
+async fn accept_loop(endpoint: Endpoint, trust: TrustStore, identity: SecretKey) {
     while let Some(incoming) = endpoint.accept().await {
         let Ok(accepting) = incoming.accept() else {
             continue;
         };
         let handler_trust = trust.clone();
+        let handler_identity = identity.clone();
         tokio::spawn(async move {
             let Ok(connection) = accepting.await else {
                 return;
             };
             let remote = PeerId::from_endpoint_id(connection.remote_id());
-            if !handler_trust.is_trusted(remote) {
+            if connection.alpn() == PAIR_ALPN {
+                handle_pairing_connection(connection, handler_identity, handler_trust).await;
+                return;
+            }
+            if connection.alpn() != ALPN || !handler_trust.is_trusted(remote) {
                 connection.close(1u32.into(), b"peer is not trusted");
                 return;
             }
             handle_incoming_connection(connection, handler_trust).await;
         });
     }
+}
+
+async fn handle_pairing_connection(connection: Connection, identity: SecretKey, trust: TrustStore) {
+    let remote = PeerId::from_endpoint_id(connection.remote_id());
+    let Ok((mut send, mut recv)) = connection.accept_bi().await else {
+        return;
+    };
+    let request_frame = match recv.read_to_end(MAX_FRAME_LEN).await {
+        Ok(frame) => frame,
+        Err(err) => {
+            let response =
+                protocol::encode_error_response(&format!("failed to read pairing request: {err}"));
+            let _ = send.write_all(&response).await;
+            let _ = send.finish();
+            let _ = connection.closed().await;
+            return;
+        }
+    };
+
+    let response = match complete_server_pairing(&request_frame, remote, &identity, &trust) {
+        Ok(acceptance) => match protocol::encode_pair_response(&acceptance) {
+            Ok(frame) => frame,
+            Err(err) => protocol::encode_error_response(&err.to_string()),
+        },
+        Err(err) => protocol::encode_error_response(&err.to_string()),
+    };
+    if send.write_all(&response).await.is_ok() {
+        let _ = send.finish();
+    }
+    let _ = connection.closed().await;
+}
+
+fn complete_server_pairing(
+    request_frame: &[u8],
+    remote: PeerId,
+    identity: &SecretKey,
+    trust: &TrustStore,
+) -> Result<Vec<u8>> {
+    let token_bytes = protocol::decode_pair_request(request_frame)?;
+    let token = std::str::from_utf8(token_bytes)
+        .map_err(|_| P2pError::InvalidInvitation("invitation token is not valid UTF-8".into()))?;
+    let invitation = Invitation::parse(token)?;
+    let local = PeerId::from_endpoint_id(identity.public());
+    if invitation.inviter != local {
+        return Err(P2pError::InvalidInvitation(
+            "invitation was not issued by this device".into(),
+        ));
+    }
+    if remote == local {
+        return Err(P2pError::InvalidInvitation(
+            "a device cannot pair with itself".into(),
+        ));
+    }
+    let now = unix_now_secs();
+    if invitation.is_expired(now) {
+        return Err(P2pError::InvitationExpired);
+    }
+    let acceptance = pairing::create_acceptance(identity, remote, invitation.nonce, now);
+    trust.complete_pairing(invitation.nonce, remote, now)?;
+    Ok(acceptance)
 }
 
 async fn handle_incoming_connection(connection: Connection, trust: TrustStore) {

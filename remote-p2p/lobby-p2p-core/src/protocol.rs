@@ -22,14 +22,20 @@ const KIND_PAIR_REQUEST: u8 = 4;
 const KIND_PAIR_RESPONSE: u8 = 5;
 const KIND_CHUNK_REQUEST: u8 = 6;
 const KIND_CHUNK_RESPONSE: u8 = 7;
+const KIND_BITFIELD_REQUEST: u8 = 8;
+const KIND_BITFIELD_RESPONSE: u8 = 9;
 
-const CHUNK_HEADER_LEN: usize = 32 + 4;
+const HASH_LEN: usize = 32;
+const CHUNK_HEADER_LEN: usize = HASH_LEN + 4;
 
 pub(crate) enum IncomingRequest<'a> {
     Ping(&'a [u8]),
     Chunk {
         root_hash: [u8; 32],
         chunk_index: u32,
+    },
+    Bitfield {
+        root_hash: [u8; 32],
     },
 }
 
@@ -43,6 +49,15 @@ pub(crate) enum ChunkResponse {
         root_hash: [u8; 32],
         chunk_index: u32,
         data: Vec<u8>,
+    },
+    Error(String),
+}
+
+pub(crate) enum BitfieldResponse {
+    Bitfield {
+        root_hash: [u8; 32],
+        chunk_count: u32,
+        bitmap: Vec<u8>,
     },
     Error(String),
 }
@@ -141,8 +156,61 @@ pub(crate) fn decode_incoming_request(frame: &[u8]) -> Result<IncomingRequest<'_
                 chunk_index,
             })
         }
+        KIND_BITFIELD_REQUEST => {
+            if payload.len() != HASH_LEN {
+                return Err(P2pError::Protocol(format!(
+                    "bitfield request must be {HASH_LEN} bytes, got {}",
+                    payload.len()
+                )));
+            }
+            let mut root_hash = [0u8; 32];
+            root_hash.copy_from_slice(payload);
+            Ok(IncomingRequest::Bitfield { root_hash })
+        }
         other => Err(P2pError::Protocol(format!(
             "unexpected request kind {other}"
+        ))),
+    }
+}
+
+pub(crate) fn encode_bitfield_request(root_hash: &[u8; 32]) -> Result<Vec<u8>> {
+    encode_frame(KIND_BITFIELD_REQUEST, root_hash)
+}
+
+pub(crate) fn encode_bitfield_response(
+    root_hash: &[u8; 32],
+    chunk_count: u32,
+    bitmap: &[u8],
+) -> Result<Vec<u8>> {
+    let mut payload = Vec::with_capacity(CHUNK_HEADER_LEN + bitmap.len());
+    payload.extend_from_slice(root_hash);
+    payload.extend_from_slice(&chunk_count.to_be_bytes());
+    payload.extend_from_slice(bitmap);
+    encode_frame(KIND_BITFIELD_RESPONSE, &payload)
+}
+
+pub(crate) fn decode_bitfield_response(frame: &[u8]) -> Result<BitfieldResponse> {
+    let (kind, payload) = decode_frame(frame)?;
+    match kind {
+        KIND_BITFIELD_RESPONSE => {
+            if payload.len() < CHUNK_HEADER_LEN {
+                return Err(P2pError::Protocol("bitfield response is truncated".into()));
+            }
+            let mut root_hash = [0u8; 32];
+            root_hash.copy_from_slice(&payload[..32]);
+            let chunk_count =
+                u32::from_be_bytes([payload[32], payload[33], payload[34], payload[35]]);
+            Ok(BitfieldResponse::Bitfield {
+                root_hash,
+                chunk_count,
+                bitmap: payload[CHUNK_HEADER_LEN..].to_vec(),
+            })
+        }
+        KIND_ERROR => Ok(BitfieldResponse::Error(
+            String::from_utf8_lossy(payload).into_owned(),
+        )),
+        other => Err(P2pError::Protocol(format!(
+            "unexpected bitfield response kind {other}"
         ))),
     }
 }

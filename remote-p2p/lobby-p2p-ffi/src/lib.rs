@@ -9,8 +9,8 @@ use lobby_p2p_core::{
     DirectAddress as CoreDirectAddress, DownloadReport as CoreDownloadReport,
     FileManifest as CoreFileManifest, NodeConfig, P2pError, P2pNode as CoreNode,
     PeerConnection as CorePeerConnection, PeerId, PingReply as CorePingReply,
-    RevokedPeer as CoreRevokedPeer, TrustSnapshot as CoreTrustSnapshot,
-    TrustedDevice as CoreTrustedDevice,
+    RevokedPeer as CoreRevokedPeer, SwarmDownloadReport as CoreSwarmDownloadReport,
+    TrustSnapshot as CoreTrustSnapshot, TrustedDevice as CoreTrustedDevice,
 };
 
 uniffi::setup_scaffolding!();
@@ -34,6 +34,8 @@ pub enum FfiError {
     Discovery(String),
     #[error("transfer error: {0}")]
     Transfer(String),
+    #[error("swarm error: {0}")]
+    Swarm(String),
 }
 
 impl From<P2pError> for FfiError {
@@ -71,6 +73,7 @@ impl From<P2pError> for FfiError {
                 Self::Discovery(reason)
             }
             P2pError::Integrity(reason) | P2pError::Transfer(reason) => Self::Transfer(reason),
+            P2pError::Swarm(reason) => Self::Swarm(reason),
         }
     }
 }
@@ -178,6 +181,26 @@ pub struct DownloadReportInfo {
     pub total_chunks: u64,
     pub resumed_chunks: u64,
     pub downloaded_chunks: u64,
+}
+
+/// Chunk count fetched from one peer during a swarm download.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PeerChunkCountInfo {
+    pub peer_id: String,
+    pub chunks: u64,
+}
+
+/// Summary returned after a verified multi-source swarm download.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SwarmDownloadReportInfo {
+    pub output_path: String,
+    pub root_hash_hex: String,
+    pub file_size: u64,
+    pub total_chunks: u64,
+    pub resumed_chunks: u64,
+    pub downloaded_chunks: u64,
+    pub per_peer_chunks: Vec<PeerChunkCountInfo>,
+    pub seeded: bool,
 }
 
 /// Connected peer handle paired with its direct traversal report.
@@ -457,6 +480,30 @@ impl P2pNode {
         Ok(self.inner.unshare_file(root_hash))
     }
 
+    /// Downloads and verifies a signed manifest across multiple trusted peers,
+    /// optionally seeding the finalized file afterwards.
+    pub async fn download_from_swarm(
+        &self,
+        manifest_token: String,
+        output_path: String,
+        sources: Vec<Arc<PeerConnection>>,
+        seed_after_download: bool,
+    ) -> Result<SwarmDownloadReportInfo, FfiError> {
+        let manifest = CoreFileManifest::from_token(&manifest_token)?;
+        let core_sources: Vec<CorePeerConnection> =
+            sources.into_iter().map(|s| s.inner.clone()).collect();
+        let report = self
+            .inner
+            .download_from_swarm(
+                &manifest,
+                std::path::Path::new(&output_path),
+                &core_sources,
+                seed_after_download,
+            )
+            .await?;
+        Ok(convert_swarm_download_report(report))
+    }
+
     /// Closes the endpoint and accepts no further connections.
     pub async fn close(&self) {
         self.inner.close().await;
@@ -485,6 +532,12 @@ impl PeerConnection {
     pub async fn ping(&self, payload: Vec<u8>) -> Result<PingResult, FfiError> {
         let reply = self.inner.ping(&payload).await?;
         Ok(convert_ping_reply(reply))
+    }
+
+    /// Fetches the peer's chunk availability bitmap for a shared file.
+    pub async fn fetch_bitfield(&self, root_hash_hex: String) -> Result<Vec<bool>, FfiError> {
+        let root_hash = parse_hash_32(&root_hash_hex)?;
+        Ok(self.inner.fetch_bitfield(root_hash).await?)
     }
 
     /// Downloads and verifies a signed manifest token, resuming from verified
@@ -617,6 +670,32 @@ fn convert_download_report(report: CoreDownloadReport) -> DownloadReportInfo {
         total_chunks: report.total_chunks as u64,
         resumed_chunks: report.resumed_chunks as u64,
         downloaded_chunks: report.downloaded_chunks as u64,
+    }
+}
+
+fn convert_swarm_download_report(report: CoreSwarmDownloadReport) -> SwarmDownloadReportInfo {
+    let root_hash_hex = report
+        .root_hash
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let per_peer_chunks = report
+        .per_peer_chunks
+        .into_iter()
+        .map(|(peer, chunks)| PeerChunkCountInfo {
+            peer_id: peer.to_string(),
+            chunks: chunks as u64,
+        })
+        .collect();
+    SwarmDownloadReportInfo {
+        output_path: report.output_path.to_string_lossy().into_owned(),
+        root_hash_hex,
+        file_size: report.file_size,
+        total_chunks: report.total_chunks as u64,
+        resumed_chunks: report.resumed_chunks as u64,
+        downloaded_chunks: report.downloaded_chunks as u64,
+        per_peer_chunks,
+        seeded: report.seeded,
     }
 }
 

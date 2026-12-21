@@ -20,8 +20,10 @@ use crate::error::{P2pError, Result};
 use crate::pairing::{self, Invitation};
 use crate::peer::PeerId;
 use crate::protocol::{
-    self, ChunkResponse, IncomingRequest, PairingResponse, ALPN, MAX_FRAME_LEN, PAIR_ALPN,
+    self, BitfieldResponse, ChunkResponse, IncomingRequest, PairingResponse, ALPN, MAX_FRAME_LEN,
+    PAIR_ALPN,
 };
+use crate::swarm::{self, SwarmDownloadReport};
 use crate::transfer::{self, DownloadReport, FileManifest, ShareRegistry, DEFAULT_CHUNK_SIZE};
 use crate::trust::{unix_now_secs, RevokedPeer, TrustSnapshot, TrustStore, TrustedDevice};
 
@@ -364,6 +366,127 @@ impl P2pNode {
     /// Lists all manifests currently shared by this node.
     pub fn shared_files(&self) -> Vec<FileManifest> {
         self.shares.list()
+    }
+
+    /// Downloads and verifies a signed manifest across multiple trusted direct
+    /// peers using rarest-first scheduling and per-chunk BLAKE3 verification.
+    ///
+    /// When `seed_after_download` is `true`, the finalized file is registered
+    /// in this node's explicit share allowlist so other trusted peers can
+    /// fetch it immediately.
+    pub async fn download_from_swarm(
+        &self,
+        manifest: &FileManifest,
+        output_path: &Path,
+        sources: &[PeerConnection],
+        seed_after_download: bool,
+    ) -> Result<SwarmDownloadReport> {
+        manifest.verify()?;
+        if sources.is_empty() {
+            return Err(P2pError::Swarm(
+                "at least one swarm peer connection is required".into(),
+            ));
+        }
+
+        let part_path = transfer::partial_file_path(output_path);
+        let state_path = transfer::partial_state_path(output_path);
+        let mut completed = transfer::load_partial_bitmap(&state_path, &part_path, manifest);
+        let mut part_file = transfer::prepare_partial_file(&part_path, manifest.file_size)?;
+        let total_chunks = manifest.chunk_count();
+        let resumed_chunks = completed.iter().filter(|done| **done).count();
+
+        let mut usable_sources = Vec::new();
+        let mut peer_bitmaps = Vec::new();
+        for source in sources {
+            let peer_id = source.remote_peer_id();
+            if !self.trust.is_trusted(peer_id) || !source.is_direct() {
+                continue;
+            }
+            if let Ok(bitmap) = source.fetch_bitfield(manifest.root_hash).await {
+                if bitmap.len() == total_chunks {
+                    usable_sources.push(source);
+                    peer_bitmaps.push(bitmap);
+                }
+            }
+        }
+
+        let plan = swarm::select_rarest_first(&completed, &peer_bitmaps);
+        let mut peer_counts = vec![0usize; usable_sources.len()];
+        let mut downloaded_chunks = 0usize;
+
+        for item in plan {
+            let chunk_index = u32::try_from(item.chunk_index)
+                .map_err(|_| P2pError::Transfer("chunk index overflow".into()))?;
+            let mut fetched = false;
+            let mut last_error = String::from("no peer could serve chunk");
+            for peer_idx in item.peer_order {
+                let source = usable_sources[peer_idx];
+                if !self.trust.is_trusted(source.remote_peer_id()) {
+                    last_error = "peer is no longer trusted".into();
+                    continue;
+                }
+                match source.fetch_chunk(manifest.root_hash, chunk_index).await {
+                    Ok(data) => match transfer::verify_chunk_data(manifest, chunk_index, &data) {
+                        Ok(offset) => {
+                            transfer::write_verified_chunk(&mut part_file, offset, &data)?;
+                            completed[item.chunk_index] = true;
+                            peer_counts[peer_idx] += 1;
+                            downloaded_chunks += 1;
+                            transfer::save_partial_bitmap(
+                                &state_path,
+                                &manifest.root_hash,
+                                &completed,
+                            )?;
+                            fetched = true;
+                            break;
+                        }
+                        Err(err) => last_error = err.to_string(),
+                    },
+                    Err(err) => last_error = err.to_string(),
+                }
+            }
+            if !fetched {
+                return Err(P2pError::Swarm(format!(
+                    "failed to fetch verified chunk {chunk_index} from swarm: {last_error}"
+                )));
+            }
+        }
+
+        if completed.iter().any(|done| !*done) {
+            return Err(P2pError::Swarm(
+                "not all chunks are available from connected swarm peers".into(),
+            ));
+        }
+
+        part_file
+            .sync_data()
+            .map_err(|err| P2pError::Transfer(format!("failed to flush partial file: {err}")))?;
+        drop(part_file);
+
+        transfer::verify_and_finalize_file(&part_path, &state_path, output_path, manifest)?;
+
+        if seed_after_download {
+            self.shares
+                .add(output_path.to_path_buf(), manifest.clone())?;
+        }
+
+        let per_peer_chunks = usable_sources
+            .iter()
+            .zip(peer_counts)
+            .filter(|(_, count)| *count > 0)
+            .map(|(source, count)| (source.remote_peer_id(), count))
+            .collect();
+
+        Ok(SwarmDownloadReport {
+            output_path: output_path.to_path_buf(),
+            root_hash: manifest.root_hash,
+            file_size: manifest.file_size,
+            total_chunks,
+            resumed_chunks,
+            downloaded_chunks,
+            per_peer_chunks,
+            seeded: seed_after_download,
+        })
     }
 
     /// Adds a peer to the allowlist and clears any revocation record.
@@ -783,6 +906,46 @@ impl PeerConnection {
         }
     }
 
+    /// Requests the chunk availability bitmap for a shared file.
+    pub async fn fetch_bitfield(&self, root_hash: [u8; 32]) -> Result<Vec<bool>> {
+        let remote = self.remote_peer_id();
+        if !self.trust.is_trusted(remote) {
+            return Err(P2pError::UntrustedPeer(remote));
+        }
+
+        let request = protocol::encode_bitfield_request(&root_hash)?;
+        let (mut send, mut recv) = self
+            .connection
+            .open_bi()
+            .await
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+        send.write_all(&request)
+            .await
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+        send.finish()
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+
+        let response_frame = recv
+            .read_to_end(MAX_FRAME_LEN)
+            .await
+            .map_err(|err| P2pError::Transport(err.to_string()))?;
+        match protocol::decode_bitfield_response(&response_frame)? {
+            BitfieldResponse::Bitfield {
+                root_hash: got_hash,
+                chunk_count,
+                bitmap,
+            } => {
+                if got_hash != root_hash {
+                    return Err(P2pError::Integrity(
+                        "peer returned a mismatched bitfield root hash".into(),
+                    ));
+                }
+                swarm::decode_bitmap(chunk_count as usize, &bitmap)
+            }
+            BitfieldResponse::Error(message) => Err(P2pError::Transfer(message)),
+        }
+    }
+
     /// Fetches a single raw chunk of an explicitly shared file over this
     /// authenticated direct connection.
     pub async fn fetch_chunk(&self, root_hash: [u8; 32], chunk_index: u32) -> Result<Vec<u8>> {
@@ -1021,6 +1184,25 @@ async fn handle_incoming_connection(
                 },
                 Err(err) => protocol::encode_error_response(&err.to_string()),
             },
+            Ok(IncomingRequest::Bitfield { root_hash }) => {
+                match shares.chunk_count_for(&root_hash) {
+                    Some(count) => {
+                        let bitmap = swarm::encode_bitmap(&vec![true; count]);
+                        match u32::try_from(count) {
+                            Ok(chunk_count) => match protocol::encode_bitfield_response(
+                                &root_hash,
+                                chunk_count,
+                                &bitmap,
+                            ) {
+                                Ok(frame) => frame,
+                                Err(err) => protocol::encode_error_response(&err.to_string()),
+                            },
+                            Err(_) => protocol::encode_error_response("chunk count overflow"),
+                        }
+                    }
+                    None => protocol::encode_error_response("requested file is not shared"),
+                }
+            }
             Err(err) => protocol::encode_error_response(&err.to_string()),
         };
 

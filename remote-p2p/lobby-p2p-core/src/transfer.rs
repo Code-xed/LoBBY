@@ -268,6 +268,13 @@ impl ShareRegistry {
         manifests
     }
 
+    pub(crate) fn chunk_count_for(&self, root_hash: &[u8; HASH_LEN]) -> Option<usize> {
+        self.files
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(root_hash).map(|entry| entry.manifest.chunk_count()))
+    }
+
     /// Reads and verifies a single explicitly shared chunk before serving it.
     pub fn read_chunk(&self, root_hash: &[u8; HASH_LEN], chunk_index: u32) -> Result<Vec<u8>> {
         let entry = {

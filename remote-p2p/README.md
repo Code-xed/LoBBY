@@ -98,8 +98,20 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
 - UniFFI exposes `share_file()`, `unshare_file()`, and
   `PeerConnection::download_file()`.
 
-Private swarm discovery, multi-source swarms, and Android/Desktop/iOS
-integration remain deferred to Phases 6–8.
+### Phase 6 — multi-source private swarm
+
+- `SwarmSecret` derives opaque lookup keys and ChaCha20-Poly1305 record keys
+  via BLAKE3; `SwarmRecord::seal()` / `open()` keep membership and availability
+  encrypted.
+- Adds `KIND_BITFIELD_REQUEST` / `KIND_BITFIELD_RESPONSE` on `lobby-p2p/1`.
+- `select_rarest_first()` schedules missing chunks rarest-first with balanced
+  peer ordering; `P2pNode::download_from_swarm()` fetches across trusted direct
+  peers with per-chunk fallback, BLAKE3 verification, resume, and optional
+  seeding.
+- UniFFI exposes `fetch_bitfield()` and `download_from_swarm()`.
+
+Android/Desktop/iOS packaging and the public plugin API remain deferred to
+Phases 7–8.
 
 ## Local commands (CI is authoritative)
 

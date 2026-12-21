@@ -1,7 +1,7 @@
 # Remote P2P (experimental)
 
 LoBBY Remote P2P is an experimental, relay-free direct transport branch targeting
-the architecture in `P2P-DRAFT.md`. The draft defines 8 phases; Phases 1–5 are
+the architecture in `P2P-DRAFT.md`. The draft defines 8 phases; Phases 1–6 are
 implemented. It lives in `remote-p2p/` as a separate Rust workspace and is not
 wired into the Android, desktop, or shared KMP builds yet.
 
@@ -119,6 +119,27 @@ wired into the Android, desktop, or shared KMP builds yet.
 - **UniFFI exposure:** `share_file()`, `unshare_file()`, and
   `PeerConnection::download_file()` are available in `lobby-p2p-ffi`.
 
+### Phase 6 — multi-source private swarm
+
+- **Private discovery & encrypted records:** `SwarmSecret` derives both an
+  opaque DHT lookup key and a ChaCha20-Poly1305 record key via BLAKE3
+  domain-separated key derivation. `SwarmRecord::seal()` / `open()` hide peer
+  identities, socket addresses, root hashes, and chunk availability from
+  observers without the shared secret.
+- **Bitfield exchange:** adds `KIND_BITFIELD_REQUEST` and
+  `KIND_BITFIELD_RESPONSE` on `lobby-p2p/1`, with trust rechecked on every
+  request.
+- **Rarest-first multi-source scheduler:** `select_rarest_first()` ranks
+  missing chunks by rarity across connected peers and balances fetches across
+  holders.
+- **Multi-source download & seeding:** `P2pNode::download_from_swarm()`
+  verifies per-chunk and whole-file BLAKE3 hashes, falls back to alternate
+  trusted peers when one fails or serves bad data, resumes from `.lobby-part`
+  / `.lobby-state`, and optionally seeds the finalized file in
+  `ShareRegistry`.
+- **UniFFI exposure:** `fetch_bitfield()` and `download_from_swarm()` are
+  available in `lobby-p2p-ffi`.
+
 ## Verification
 
 `.github/workflows/remote-p2p.yml` runs formatting, Clippy, and workspace tests
@@ -141,6 +162,5 @@ on GitHub Actions. Core integration tests bind loopback endpoints and verify:
 
 ## Deferred
 
-- Private swarm discovery, encrypted swarm metadata, and multi-source swarms (Phase 6)
 - Android/Windows/iOS native library packaging and KMP APIs (Phase 7)
 - Public plugin API (Phase 8)

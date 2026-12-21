@@ -45,6 +45,8 @@ pub enum P2pError {
     Integrity(String),
     #[error("transfer error: {0}")]
     Transfer(String),
+    #[error("swarm error: {0}")]
+    Swarm(String),
 }
 
 /// Convenience result type for the LoBBY direct P2P engine.

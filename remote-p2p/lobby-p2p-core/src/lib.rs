@@ -13,6 +13,7 @@ mod node;
 mod pairing;
 mod peer;
 mod protocol;
+mod swarm;
 mod transfer;
 mod trust;
 
@@ -25,6 +26,9 @@ pub use error::{P2pError, Result};
 pub use node::{DirectAddress, NodeConfig, P2pNode, PeerConnection, PingReply};
 pub use peer::PeerId;
 pub use protocol::{ALPN, MAX_PAYLOAD_LEN, PAIR_ALPN};
+pub use swarm::{
+    select_rarest_first, SwarmDownloadReport, SwarmPlanItem, SwarmRecord, SwarmSecret,
+};
 pub use transfer::{
     sanitize_file_name, DownloadReport, FileManifest, ShareRegistry, DEFAULT_CHUNK_SIZE,
 };

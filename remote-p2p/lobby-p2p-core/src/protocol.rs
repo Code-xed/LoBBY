@@ -66,6 +66,7 @@ pub(crate) fn encode_error_response(message: &str) -> Vec<u8> {
     encode_frame(KIND_ERROR, &bytes[..len]).unwrap_or_default()
 }
 
+#[cfg(test)]
 pub(crate) fn decode_ping_request(frame: &[u8]) -> Result<&[u8]> {
     let (kind, payload) = decode_frame(frame)?;
     if kind != KIND_PING {

@@ -514,9 +514,12 @@ impl P2pNode {
                             connection.close();
                             return Err(P2pError::UntrustedPeer(peer_id));
                         }
+                        let selected_addr = connection.selected_direct_addr().unwrap_or(addr);
+                        let selected_class =
+                            connectivity::classify_direct_addr(selected_addr).unwrap_or(class);
                         attempts.push(ConnectivityAttempt {
-                            addr,
-                            class,
+                            addr: selected_addr,
+                            class: selected_class,
                             round,
                             succeeded: true,
                             duration,
@@ -525,8 +528,8 @@ impl P2pNode {
                         return Ok((
                             connection,
                             ConnectivityReport {
-                                selected_addr: addr,
-                                selected_class: class,
+                                selected_addr,
+                                selected_class,
                                 rounds_attempted: round,
                                 attempts,
                             },
@@ -730,6 +733,18 @@ impl PeerConnection {
     pub fn is_direct(&self) -> bool {
         let paths = self.connection.paths();
         !paths.is_empty() && paths.iter().all(|path| !path.is_relay())
+    }
+
+    fn selected_direct_addr(&self) -> Option<SocketAddr> {
+        let paths = self.connection.paths();
+        paths
+            .iter()
+            .find(|path| path.is_selected() && path.is_ip())
+            .or_else(|| paths.iter().find(|path| path.is_ip()))
+            .and_then(|path| match path.remote_addr() {
+                iroh::TransportAddr::Ip(addr) => Some(*addr),
+                _ => None,
+            })
     }
 
     /// Sends a framed ping over a new bidirectional stream and waits for the

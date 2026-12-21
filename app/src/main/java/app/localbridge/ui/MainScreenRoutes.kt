@@ -20,10 +20,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -38,6 +43,8 @@ import app.localbridge.LoopbackSelfTest
 import app.localbridge.TransferPerformance
 import app.localbridge.WifiCapabilityProbe
 import app.localbridge.p2p.AndroidRemoteP2pDiagnosticsProvider
+import app.localbridge.p2p.AndroidRemoteP2pHomeController
+import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.StorageSpaceInfo
 import app.localbridge.shared.TransferProfile
@@ -48,6 +55,7 @@ import app.localbridge.shared.nav.LobbyNavigator
 import app.localbridge.shared.nav.LobbyRoute
 import app.localbridge.shared.screens.FileSelectorNode
 import app.localbridge.shared.screens.HomeScreen
+import kotlinx.coroutines.launch
 import app.localbridge.shared.screens.QueuedSendFileUi
 import app.localbridge.shared.screens.SendScreen
 import app.localbridge.shared.screens.SettingsScreen
@@ -91,6 +99,27 @@ internal fun MainScreenRoutes(
     val dateFormatter = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
     val remoteP2pDiagnostics = remember(context) {
         AndroidRemoteP2pDiagnosticsProvider(context.applicationContext)
+    }
+    val remoteP2pHomeController = remember(context) {
+        AndroidRemoteP2pHomeController(context.applicationContext)
+    }
+    val remoteP2pScope = rememberCoroutineScope()
+    val remoteP2pFilePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            remoteP2pScope.launch { remoteP2pHomeController.sharePickedUri(uri) }
+        }
+    }
+    DisposableEffect(remoteP2pHomeController) {
+        onDispose { remoteP2pHomeController.release() }
+    }
+    LaunchedEffect(discoveryStorage.transportMode, remoteP2pHomeController.available) {
+        if (discoveryStorage.transportMode == DiscoveryTransportMode.REMOTE_P2P &&
+            !remoteP2pHomeController.available
+        ) {
+            discoveryStorage.transportMode = DiscoveryTransportMode.LAN_MDNS
+        }
     }
 
     val beginDevicePairing: (app.localbridge.shared.DiscoveredDevice) -> Unit = { peer ->
@@ -234,7 +263,13 @@ internal fun MainScreenRoutes(
                             transfer.openHistoryEntry(entry, share) { discoveryStorage.status = it }
                         },
                         onSelectHistoryEntry = { entry -> transfer.selectedHistoryTransferId = entry.id },
-                        onDeleteHistoryEntry = { entry -> transfer.deleteHistoryEntry(entry) }
+                        onDeleteHistoryEntry = { entry -> transfer.deleteHistoryEntry(entry) },
+                        remoteP2pController = remoteP2pHomeController,
+                        onPickRemoteP2pFile = { remoteP2pFilePicker.launch(arrayOf("*/*")) },
+                        onCopyRemoteP2pText = { label, value ->
+                            AndroidPlatformHelpers.copyToClipboard(context, label, value)
+                            discoveryStorage.status = "$label copied"
+                        }
                     )
                 }
 

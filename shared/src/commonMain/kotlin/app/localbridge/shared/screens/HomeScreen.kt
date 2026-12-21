@@ -38,6 +38,10 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.DiscoveryTransportMode
+import app.localbridge.shared.RemoteP2pHomeController
+import app.localbridge.shared.RemoteP2pHomePanel
+import app.localbridge.shared.RemoteP2pModeBar
+import app.localbridge.shared.UnavailableRemoteP2pHomeController
 import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.ProgressBarStyle
@@ -129,11 +133,16 @@ fun HomeScreen(
     onPairDevice: (DiscoveredDevice) -> Unit = {},
     onSelectHistoryEntry: (TransferHistoryEntry) -> Unit = {},
     onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit = { _, _ -> },
-    onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit = {}
+    onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit = {},
+    remoteP2pController: RemoteP2pHomeController = UnavailableRemoteP2pHomeController,
+    onPickRemoteP2pFile: () -> Unit = {},
+    onCopyRemoteP2pText: (label: String, value: String) -> Unit = { _, _ -> }
 ) {
     val feedback = LocalFeedback.current
     var showDeviceListSheet by remember { mutableStateOf(false) }
     var activePeerSheetDevice by remember { mutableStateOf<DiscoveredDevice?>(null) }
+    val remoteP2pActive = remoteP2pController.available &&
+        transportMode == DiscoveryTransportMode.REMOTE_P2P
 
     val discoveryState = remember(running, nearbyDevices.size, status) {
         when {
@@ -175,7 +184,11 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
         }
-        StatusPill(active = running, activeText = "LIVE", idleText = "IDLE")
+        StatusPill(
+            active = if (remoteP2pActive) remoteP2pController.state.running else running,
+            activeText = "LIVE",
+            idleText = "IDLE"
+        )
     }
 
     // Needs attention: pairing requests
@@ -243,53 +256,69 @@ fun HomeScreen(
             .lobbyReveal(1, key = "homeRadar"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (remoteP2pController.available) {
+            RemoteP2pModeBar(
+                selected = transportMode,
+                onSelect = onSelectTransportMode
+            )
+        }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SectionLabel("NEARBY RADAR")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                val homeChipSpec = LocalLobbyThemeSpec.current
-                val chipBase = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = if (homeChipSpec.isGlass) Color.Transparent else chipBase,
-                    modifier = Modifier
-                        .lobbyPressable(shape = CircleShape) {
-                            val next = if (transportMode == DiscoveryTransportMode.LAN_MDNS) {
-                                DiscoveryTransportMode.WIFI_DIRECT
-                            } else {
-                                DiscoveryTransportMode.LAN_MDNS
-                            }
-                            onSelectTransportMode(next)
-                        }
-                        .let {
-                            if (homeChipSpec.isGlass) it.lobbyGlassSurface(CircleShape, homeChipSpec, chipBase, fillAlpha = 0.86f, strokeWidthDp = 0.85f) else it
-                        }
-                ) {
-                    Text(
-                        text = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) "Wi-Fi Direct 5G" else "LAN Wi-Fi",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+            SectionLabel(if (remoteP2pActive) "DIRECT P2P" else "NEARBY RADAR")
+            if (!remoteP2pActive) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!remoteP2pController.available) {
+                        val homeChipSpec = LocalLobbyThemeSpec.current
+                        val chipBase = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
+                            MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            MaterialTheme.colorScheme.surfaceContainerHigh
                         }
-                    )
-                }
-                TextButton(onClick = { showDeviceListSheet = true }) {
-                    Text(if (nearbyDevices.isEmpty()) "List view" else "List (${nearbyDevices.size})")
+                        Surface(
+                            shape = CircleShape,
+                            color = if (homeChipSpec.isGlass) Color.Transparent else chipBase,
+                            modifier = Modifier
+                                .lobbyPressable(shape = CircleShape) {
+                                    val next = if (transportMode == DiscoveryTransportMode.LAN_MDNS) {
+                                        DiscoveryTransportMode.WIFI_DIRECT
+                                    } else {
+                                        DiscoveryTransportMode.LAN_MDNS
+                                    }
+                                    onSelectTransportMode(next)
+                                }
+                                .let {
+                                    if (homeChipSpec.isGlass) it.lobbyGlassSurface(CircleShape, homeChipSpec, chipBase, fillAlpha = 0.86f, strokeWidthDp = 0.85f) else it
+                                }
+                        ) {
+                            Text(
+                                text = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) "Wi-Fi Direct 5G" else "LAN Wi-Fi",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                    TextButton(onClick = { showDeviceListSheet = true }) {
+                        Text(if (nearbyDevices.isEmpty()) "List view" else "List (${nearbyDevices.size})")
+                    }
                 }
             }
         }
-        if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+        if (remoteP2pActive) {
+            RemoteP2pHomePanel(
+                controller = remoteP2pController,
+                onPickFileToShare = onPickRemoteP2pFile,
+                onCopyText = onCopyRemoteP2pText
+            )
+        } else if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
             CircuitFlashRadar(
                 localDeviceName = localDeviceName,
                 discoveryState = discoveryState,

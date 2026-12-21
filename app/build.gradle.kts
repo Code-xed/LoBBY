@@ -54,11 +54,13 @@ android {
 
     buildTypes {
         getByName("debug") {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            applicationIdSuffix = if (experimentalRemoteP2p) ".debug.p2p" else ".debug"
+            versionNameSuffix = if (experimentalRemoteP2p) "-debug-p2p" else "-debug"
+            resValue("string", "app_name", if (experimentalRemoteP2p) "LoBBY P2P" else "LoBBY")
             signingConfig = signingConfigs.getByName("debug")
         }
         getByName("release") {
+            resValue("string", "app_name", "LoBBY")
             signingConfig = signingConfigs.getByName("release")
         }
     }

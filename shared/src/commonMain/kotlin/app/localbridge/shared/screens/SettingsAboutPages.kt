@@ -15,6 +15,9 @@ import app.localbridge.shared.AboutLicensesSections
 import app.localbridge.shared.AboutProjectAndSupportSections
 import app.localbridge.shared.HelpFaqSections
 import app.localbridge.shared.LoopbackSelfTestSection
+import app.localbridge.shared.RemoteP2pDiagnosticsProvider
+import app.localbridge.shared.RemoteP2pDiagnosticsSection
+import app.localbridge.shared.UnavailableRemoteP2pDiagnosticsProvider
 import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.components.LobbyDialog
 import app.localbridge.shared.components.LobbyExpressiveShape
@@ -182,6 +185,8 @@ internal fun SettingsAboutDiagnosticsPage(
     onCopyLoopbackLogs: () -> Unit,
     onToggleFileSelectorPersistence: (Boolean) -> Unit,
     onResetAppearanceAndFeedback: () -> Unit,
+    remoteP2pDiagnostics: RemoteP2pDiagnosticsProvider = UnavailableRemoteP2pDiagnosticsProvider,
+    onCopyRemoteP2pLogs: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
     val feedback = LocalFeedback.current
@@ -201,6 +206,11 @@ internal fun SettingsAboutDiagnosticsPage(
             loopbackSteps = loopbackSteps,
             onRunLoopback = onRunLoopback,
             onCopyLoopbackLogs = onCopyLoopbackLogs
+        )
+
+        RemoteP2pDiagnosticsSection(
+            provider = remoteP2pDiagnostics,
+            onCopyLogs = onCopyRemoteP2pLogs
         )
 
         LobbySection(title = "File selector cache", accent = Color(0xFF25C7B2)) {

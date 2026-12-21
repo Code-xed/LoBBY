@@ -110,8 +110,32 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
   seeding.
 - UniFFI exposes `fetch_bitfield()` and `download_from_swarm()`.
 
-Android/Desktop/iOS packaging and the public plugin API remain deferred to
-Phases 7–8.
+### Phase 7 — Android and Windows/desktop integration (opt-in)
+
+- `remote-p2p/lobby-p2p-ffi/uniffi.toml` configures generated Kotlin bindings
+  (`app.localbridge.p2p.ffi`) and renames that avoid collisions with generated
+  `AutoCloseable.close()` handling: `P2pNode.bindDirect`,
+  `P2pNode.shutdown`, and `PeerConnection.closeConnection`.
+- `remote-p2p/uniffi/android.toml` and `desktop.toml` supply target-specific
+  global UniFFI configuration, including Android cleaner / Java 8 compatibility.
+- Android opt-in builds (`-Plobby.experimental.remoteP2p=true`) build the Rust
+  library with `cargo ndk` for `arm64-v8a`, `armeabi-v7a`, and `x86_64`, generate
+  bindings, package `liblobby_p2p_ffi.so` via generated `jniLibs`, and compile
+  against JNA + coroutines only when opted in.
+- Desktop/Windows opt-in builds build the host `lobby_p2p_ffi` library, generate
+  bindings, stage the native library under Compose `appResourcesRootDir`, and
+  resolve it at runtime from an explicit override, Compose resources, or Cargo
+  build output. Missing native libraries fail closed as unavailable.
+- Shared diagnostics add an additive `RemoteP2pDiagnosticsSection` only when the
+  provider is available; default builds use platform stubs and keep existing UI
+  and screenshots unchanged.
+- The loopback diagnostics self-test binds two nodes on `127.0.0.1:0` with
+  discovery disabled, establishes mutual trust and direct QUIC paths, verifies
+  authenticated pings, and closes cleanly without relay or external network use.
+- `.github/workflows/remote-p2p-integration.yml` validates the opt-in Android
+  and desktop integration on GitHub Actions.
+
+iOS packaging and the public plugin API remain deferred to Phases 7 (iOS) and 8.
 
 ## Local commands (CI is authoritative)
 

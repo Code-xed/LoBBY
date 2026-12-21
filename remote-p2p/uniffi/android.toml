@@ -1,0 +1,7 @@
+[crate-roots]
+lobby_p2p_ffi = "../lobby-p2p-ffi"
+
+[crates.lobby_p2p_ffi.bindings.kotlin]
+android = true
+android_cleaner = true
+java_8_compatible = true

@@ -1,9 +1,11 @@
 # Remote P2P (experimental)
 
 LoBBY Remote P2P is an experimental, relay-free direct transport branch targeting
-the architecture in `P2P-DRAFT.md`. The draft defines 8 phases; Phases 1–6 are
-implemented. It lives in `remote-p2p/` as a separate Rust workspace and is not
-wired into the Android, desktop, or shared KMP builds yet.
+the architecture in `P2P-DRAFT.md`. The draft defines 8 phases; Phases 1–7 are
+implemented. It lives in `remote-p2p/` as a separate Rust workspace. Phase 7
+adds opt-in Android and Windows/desktop integration behind a Gradle property;
+default builds, UI, and screenshots remain unchanged, and iOS packaging plus the
+public plugin API remain deferred.
 
 ## Implemented slices
 
@@ -140,10 +142,53 @@ wired into the Android, desktop, or shared KMP builds yet.
 - **UniFFI exposure:** `fetch_bitfield()` and `download_from_swarm()` are
   available in `lobby-p2p-ffi`.
 
+### Phase 7 — Android and Windows/desktop integration (opt-in)
+
+- **Opt-in Gradle wiring:** passing `-Plobby.experimental.remoteP2p=true`
+  activates the native integration in `app` and `desktopApp`. The property
+  defaults to `false`; default Gradle/CI builds, dependencies, UI, and
+  screenshots are unchanged and compile against platform stubs.
+- **UniFFI Kotlin bindings:** `remote-p2p/lobby-p2p-ffi/uniffi.toml` configures
+  the Kotlin package (`app.localbridge.p2p.ffi`), `lobby_p2p_ffi` shared
+  library name, and names that avoid generated `AutoCloseable.close()`
+  collisions (`P2pNode.bindDirect`, `P2pNode.shutdown`,
+  `PeerConnection.closeConnection`). Target-specific global configs live in
+  `remote-p2p/uniffi/android.toml` (Android cleaner, Java 8 compatibility) and
+  `remote-p2p/uniffi/desktop.toml`.
+- **Android packaging:** opt-in builds cross-compile `lobby_p2p_ffi` for
+  `arm64-v8a`, `armeabi-v7a`, and `x86_64` with `cargo ndk`, generate Kotlin
+  bindings from the built library, package the `.so` files via generated
+  `jniLibs`, and add the JNA AAR plus coroutines dependencies.
+- **Windows/desktop packaging:** opt-in builds compile the host `lobby_p2p_ffi`
+  library, generate Kotlin bindings, stage the native library into Compose
+  `appResourcesRootDir` (`<os>-<arch>` target folder), and resolve the DLL/SO
+  at runtime from `lobby.p2p.native.dir`, Compose's
+  `compose.application.resources.dir`, or the local Cargo build output. The
+  UniFFI `libraryOverride` system property is set before first FFI use; when no
+  library is bundled the provider reports unavailable and fails closed.
+- **Additive diagnostics UI:** shared `RemoteP2pDiagnosticsProvider` and
+  `RemoteP2pDiagnosticsSection` compose into the existing diagnostics pages.
+  The section renders only when the provider is available, so default builds
+  keep the current UI unchanged. Android exposes it from the About → Loopback
+  diagnostics page; desktop shows a Direct P2P Settings card only when the
+  native library is present.
+- **Loopback self-test:** two nodes bind `127.0.0.1:0` with discovery disabled,
+  trust each other's Ed25519 identities, establish authenticated direct QUIC
+  paths in both directions, verify `isDirect` and remote peer identity, exchange
+  authenticated pings, and close cleanly. No relay/TURN/circuit fallback or
+  external network access is used.
+- **CI validation:** `.github/workflows/remote-p2p-integration.yml` validates
+  the opt-in Android debug APK packaging and the opt-in Linux/Windows desktop
+  tests and resource staging. Existing default workflows stay authoritative for
+  default builds and iOS compilation.
+- **Deferred:** iOS native packaging and the public plugin API (Phase 8).
+
 ## Verification
 
 `.github/workflows/remote-p2p.yml` runs formatting, Clippy, and workspace tests
-on GitHub Actions. Core integration tests bind loopback endpoints and verify:
+on GitHub Actions. `.github/workflows/remote-p2p-integration.yml` runs the
+opt-in Android and desktop integration checks. Core integration tests bind
+loopback endpoints and verify:
 
 1. trusted peers establish a direct IP path and exchange authenticated pings;
 2. untrusted outgoing dials fail locally;
@@ -162,5 +207,5 @@ on GitHub Actions. Core integration tests bind loopback endpoints and verify:
 
 ## Deferred
 
-- Android/Windows/iOS native library packaging and KMP APIs (Phase 7)
+- iOS native library packaging and KMP APIs
 - Public plugin API (Phase 8)

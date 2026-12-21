@@ -1,0 +1,12 @@
+[bindings.kotlin]
+package_name = "app.localbridge.p2p.ffi"
+cdylib_name = "lobby_p2p_ffi"
+
+[bindings.kotlin.rename]
+# Renaming `new` makes every constructor an alternate (companion) constructor,
+# producing suspend factory functions instead of a blocking primary constructor.
+"P2pNode.new" = "bindDirect"
+# Generated UniFFI objects already implement AutoCloseable.close()/destroy() for
+# handle cleanup, so the Rust `close` methods need distinct Kotlin names.
+"P2pNode.close" = "shutdown"
+"PeerConnection.close" = "closeConnection"

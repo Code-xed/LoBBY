@@ -37,6 +37,7 @@ import app.localbridge.LobbyPreferencesStore
 import app.localbridge.LoopbackSelfTest
 import app.localbridge.TransferPerformance
 import app.localbridge.WifiCapabilityProbe
+import app.localbridge.p2p.AndroidRemoteP2pDiagnosticsProvider
 import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.StorageSpaceInfo
 import app.localbridge.shared.TransferProfile
@@ -88,6 +89,9 @@ internal fun MainScreenRoutes(
 ) {
     val scrollPositions = remember { mutableMapOf<String, ScrollState>() }
     val dateFormatter = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
+    val remoteP2pDiagnostics = remember(context) {
+        AndroidRemoteP2pDiagnosticsProvider(context.applicationContext)
+    }
 
     val beginDevicePairing: (app.localbridge.shared.DiscoveredDevice) -> Unit = { peer ->
         transfer.beginDevicePairing(
@@ -637,7 +641,15 @@ internal fun MainScreenRoutes(
                             }.getOrNull().orEmpty()
                         },
                         developerOptionsEnabled = appearance.developerOptionsEnabled,
-                        onToggleDeveloperOptions = { appearance.toggleDeveloperOptions(it) }
+                        onToggleDeveloperOptions = { appearance.toggleDeveloperOptions(it) },
+                        remoteP2pDiagnostics = remoteP2pDiagnostics,
+                        onCopyRemoteP2pLogs = { logs ->
+                            AndroidPlatformHelpers.copyToClipboard(
+                                context,
+                                "LOBBY direct P2P logs",
+                                logs
+                            )
+                        }
                     )
                 }
             }

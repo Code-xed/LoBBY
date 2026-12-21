@@ -7,6 +7,17 @@ plugins {
 val appVersionCode = providers.gradleProperty("versionCode").orElse("8").get().toInt()
 val appVersionName = providers.gradleProperty("versionName").orElse("0.8.0-alpha").get()
 
+val experimentalRemoteP2p = providers.gradleProperty("lobby.experimental.remoteP2p")
+    .orNull
+    ?.equals("true", ignoreCase = true) == true
+val remoteP2pRootDir = rootProject.layout.projectDirectory.dir("remote-p2p")
+val remoteP2pGeneratedDir = layout.buildDirectory.dir("generated/remoteP2p/kotlin")
+val remoteP2pJniLibsDir = layout.buildDirectory.dir("generated/remoteP2p/jniLibs")
+val remoteP2pPlatformSourceDir = layout.projectDirectory.dir(
+    if (experimentalRemoteP2p) "src/remoteP2pNative/java"
+    else "src/remoteP2pStub/java"
+).asFile
+
 val releaseKeystorePath = System.getenv("LOBBY_KEYSTORE_PATH")?.let { file(it) }
 val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")
 val releaseKeyAlias = System.getenv("KEY_ALIAS")
@@ -64,6 +75,14 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    sourceSets.getByName("main") {
+        java.srcDir(remoteP2pPlatformSourceDir)
+        if (experimentalRemoteP2p) {
+            java.srcDir(remoteP2pGeneratedDir.get().asFile)
+            jniLibs.srcDir(remoteP2pJniLibsDir.get().asFile)
+        }
+    }
 }
 
 dependencies {
@@ -77,4 +96,72 @@ dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.adamglin:phosphor-icon:1.0.0")
+    if (experimentalRemoteP2p) {
+        // Required by the generated UniFFI Kotlin bindings.
+        implementation("net.java.dev.jna:jna:5.15.0@aar")
+        implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
+    }
+}
+
+if (experimentalRemoteP2p) {
+    val remoteP2pCargoNdk = tasks.register<Exec>("remoteP2pCargoNdk") {
+        group = "remote p2p"
+        description = "Cross-compiles lobby-p2p-ffi for Android ABIs using cargo-ndk"
+        workingDir(remoteP2pRootDir.asFile)
+        val outputDir = remoteP2pJniLibsDir.get().asFile
+        doFirst {
+            outputDir.mkdirs()
+        }
+        commandLine(
+            "cargo", "ndk",
+            "--platform", "26",
+            "-t", "arm64-v8a",
+            "-t", "armeabi-v7a",
+            "-t", "x86_64",
+            "-o", outputDir.absolutePath,
+            "build",
+            "--release",
+            "-p", "lobby-p2p-ffi"
+        )
+        outputs.upToDateWhen { false }
+    }
+
+    val remoteP2pGenerateBindings = tasks.register<Exec>("remoteP2pGenerateBindings") {
+        dependsOn(remoteP2pCargoNdk)
+        group = "remote p2p"
+        description = "Generates Kotlin UniFFI bindings for lobby-p2p-ffi"
+        workingDir(remoteP2pRootDir.asFile)
+        val outDir = remoteP2pGeneratedDir.get().asFile
+        val libraryFile = java.io.File(
+            remoteP2pJniLibsDir.get().asFile,
+            "arm64-v8a/liblobby_p2p_ffi.so"
+        )
+        inputs.file(libraryFile)
+        inputs.file(rootProject.file("remote-p2p/lobby-p2p-ffi/uniffi.toml"))
+        inputs.file(rootProject.file("remote-p2p/uniffi/android.toml"))
+        outputs.dir(outDir)
+        doFirst {
+            outDir.deleteRecursively()
+            outDir.mkdirs()
+        }
+        commandLine(
+            "cargo", "run", "--quiet", "-p", "lobby-p2p-ffi", "--bin", "uniffi-bindgen", "--",
+            "generate",
+            "--language", "kotlin",
+            "--out-dir", outDir.absolutePath,
+            "--config", rootProject.file("remote-p2p/uniffi/android.toml").absolutePath,
+            "--no-format",
+            "--metadata-no-deps",
+            libraryFile.absolutePath
+        )
+    }
+
+    tasks.configureEach {
+        when {
+            name == "preBuild" -> dependsOn(remoteP2pGenerateBindings)
+            (name.startsWith("compile") && name.contains("Kotlin")) ||
+                (name.startsWith("merge") && name.contains("JniLibFolders")) ->
+                dependsOn(remoteP2pCargoNdk, remoteP2pGenerateBindings)
+        }
+    }
 }

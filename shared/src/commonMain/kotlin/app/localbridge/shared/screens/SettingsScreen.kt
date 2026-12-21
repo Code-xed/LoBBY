@@ -36,7 +36,9 @@ import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.LocalProfile
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.RadarStyle
+import app.localbridge.shared.RemoteP2pDiagnosticsProvider
 import app.localbridge.shared.StorageSpaceInfo
+import app.localbridge.shared.UnavailableRemoteP2pDiagnosticsProvider
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
@@ -224,7 +226,9 @@ fun SettingsScreen(
     onLaunchOnboarding: () -> Unit = {},
     appVersion: String = "",
     developerOptionsEnabled: Boolean = false,
-    onToggleDeveloperOptions: (Boolean) -> Unit = {}
+    onToggleDeveloperOptions: (Boolean) -> Unit = {},
+    remoteP2pDiagnostics: RemoteP2pDiagnosticsProvider = UnavailableRemoteP2pDiagnosticsProvider,
+    onCopyRemoteP2pLogs: (String) -> Unit = {}
 ) {
     var showProfileSheet by remember { mutableStateOf(false) }
 
@@ -439,6 +443,8 @@ fun SettingsScreen(
             onCopyLoopbackLogs = onCopyLoopbackLogs,
             onToggleFileSelectorPersistence = onToggleFileSelectorPersistence,
             onResetAppearanceAndFeedback = onResetAppearanceAndFeedback,
+            remoteP2pDiagnostics = remoteP2pDiagnostics,
+            onCopyRemoteP2pLogs = onCopyRemoteP2pLogs,
             onBack = { onSelectCategory(null) }
         )
 

@@ -19,10 +19,12 @@ import app.localbridge.desktop.core.TransferClient
 import app.localbridge.desktop.core.TransferServer
 import app.localbridge.desktop.core.mimeTypeOf
 import app.localbridge.desktop.core.webdavSslContext
+import app.localbridge.p2p.DesktopRemoteP2pDiagnosticsProvider
 import app.localbridge.shared.DeviceIdentity
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.PairBenchmark
+import app.localbridge.shared.RemoteP2pDiagnosticsProvider
 import app.localbridge.shared.TransferHistoryEntry
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyOutgoingStore
@@ -45,7 +47,10 @@ import javax.swing.SwingUtilities
 enum class DesktopSection { DEVICES, TRANSFERS, SETTINGS }
 
 /** Holds all desktop UI state and owns the receiver, discovery, pairing and send workers. */
-class DesktopController(root: File = AppPaths.dataDir) {
+class DesktopController(
+    root: File = AppPaths.dataDir,
+    val remoteP2pDiagnostics: RemoteP2pDiagnosticsProvider = DesktopRemoteP2pDiagnosticsProvider()
+) {
     private val settingsStore = SettingsStore(root)
     private val historyStore = HistoryStore(root)
     private val identityStore = IdentityStore(root)

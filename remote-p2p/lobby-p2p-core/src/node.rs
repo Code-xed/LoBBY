@@ -1343,11 +1343,7 @@ impl PeerConnection {
     }
 
     /// Notifies the sender of an offer about its lifecycle state.
-    pub async fn send_offer_status(
-        &self,
-        root_hash: [u8; 32],
-        status: OfferStatus,
-    ) -> Result<()> {
+    pub async fn send_offer_status(&self, root_hash: [u8; 32], status: OfferStatus) -> Result<()> {
         let remote = self.remote_peer_id();
         if !self.trust.is_trusted(remote) {
             return Err(P2pError::UntrustedPeer(remote));
@@ -1660,10 +1656,7 @@ async fn handle_incoming_connection(
                 }
             }
             Ok(IncomingRequest::Profile) => {
-                let snapshot = local_profile
-                    .lock()
-                    .map(|p| p.clone())
-                    .unwrap_or_default();
+                let snapshot = local_profile.lock().map(|p| p.clone()).unwrap_or_default();
                 let payload = PeerProfilePayload {
                     display_name: snapshot.display_name,
                     avatar_id: snapshot.avatar_id,

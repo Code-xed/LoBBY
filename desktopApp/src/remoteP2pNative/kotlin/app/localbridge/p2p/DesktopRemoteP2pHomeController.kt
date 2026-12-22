@@ -883,7 +883,7 @@ class DesktopRemoteP2pHomeController(
                 name = fileName,
                 sender = peerLabel(peerId),
                 size = size,
-                mimeType = mimeTypeOf(fileName),
+                mimeType = mimeTypeOf(File(fileName)),
                 timestamp = System.currentTimeMillis(),
                 status = status,
                 uri = uri,

@@ -539,7 +539,9 @@ pub(crate) fn decode_profile_response(frame: &[u8]) -> Result<ProfileResponse> {
             let avatar_color_id = read_len_string(payload, &mut offset)?;
             let platform = read_len_string(payload, &mut offset)?;
             if offset != payload.len() {
-                return Err(P2pError::Protocol("profile payload has trailing bytes".into()));
+                return Err(P2pError::Protocol(
+                    "profile payload has trailing bytes".into(),
+                ));
             }
             Ok(ProfileResponse::Profile(PeerProfilePayload {
                 display_name,

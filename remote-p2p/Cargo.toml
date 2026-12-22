@@ -24,4 +24,4 @@ uniffi = { version = "=0.33.0", features = ["tokio"] }
 opt-level = "z"
 lto = "thin"
 codegen-units = 1
-strip = "symbols"
+strip = "debuginfo"

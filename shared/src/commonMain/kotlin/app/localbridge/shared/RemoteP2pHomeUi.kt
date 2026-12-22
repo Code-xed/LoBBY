@@ -152,7 +152,16 @@ data class RemoteP2pManifestPreview(
     val totalChunks: Long
 )
 
-/** Live progress & stats for an active Direct P2P download. */
+/** Per-file progress entry inside a single unified Direct P2P batch transfer. */
+data class RemoteP2pActiveBatchFileUi(
+    val fileName: String,
+    val totalBytes: Long,
+    val bytesDone: Long = 0L,
+    val rootHashHex: String = "",
+    val done: Boolean = false
+)
+
+/** Live progress & stats for an active Direct P2P download (single file or batch). */
 data class RemoteP2pActiveTransferUi(
     val fileName: String,
     val bytesDone: Long,
@@ -164,7 +173,9 @@ data class RemoteP2pActiveTransferUi(
     val etaSeconds: Long = -1L,
     val paused: Boolean = false,
     val senderPeerId: String = "",
-    val rootHashHex: String = ""
+    val rootHashHex: String = "",
+    val batchId: String = "",
+    val batchFiles: List<RemoteP2pActiveBatchFileUi> = emptyList()
 ) {
     val fraction: Float
         get() = if (totalBytes > 0L) (bytesDone.toDouble() / totalBytes.toDouble()).toFloat().coerceIn(0f, 1f) else 0f

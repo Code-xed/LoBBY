@@ -53,10 +53,14 @@ class AndroidRemoteP2pHomeController(
     override fun cancelActiveTransfer() = Unit
     override fun clearPendingManifest() = Unit
     override fun clearRecentlyPaired() = Unit
-    suspend fun sharePickedUri(@Suppress("UNUSED_PARAMETER") uri: Uri) = Unit
+    suspend fun sharePickedUri(
+        @Suppress("UNUSED_PARAMETER") uri: Uri,
+        @Suppress("UNUSED_PARAMETER") displayNameHint: String? = null
+    ) = Unit
     suspend fun sendPickedUriToPeer(
         @Suppress("UNUSED_PARAMETER") uri: Uri,
-        @Suppress("UNUSED_PARAMETER") peerId: String
+        @Suppress("UNUSED_PARAMETER") peerId: String,
+        @Suppress("UNUSED_PARAMETER") displayNameHint: String? = null
     ) = Unit
     override fun release() = Unit
 }

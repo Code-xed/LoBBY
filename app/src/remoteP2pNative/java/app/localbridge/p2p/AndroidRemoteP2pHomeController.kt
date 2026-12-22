@@ -33,6 +33,7 @@ import app.localbridge.p2p.ffi.inspectManifest
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
+import app.localbridge.shared.RemoteP2pActiveBatchFileUi
 import app.localbridge.shared.RemoteP2pActiveTransferUi
 import app.localbridge.shared.RemoteP2pHomeController
 import app.localbridge.shared.RemoteP2pIncomingOfferUi
@@ -63,6 +64,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
@@ -95,6 +98,7 @@ private object AndroidRemoteP2pSession {
     val peerConnections = ConcurrentHashMap<String, PeerConnection>()
     val outgoingUriByHash = ConcurrentHashMap<String, String>()
     val pendingDownloadMeta = ConcurrentHashMap<String, JSONObject>()
+    val downloadMutex = Mutex()
 }
 
 /**
@@ -723,7 +727,11 @@ class AndroidRemoteP2pHomeController(
         }
     }
 
-    suspend fun sendPickedUriToPeer(uri: Uri, peerId: String) {
+    suspend fun sendPickedUriToPeer(
+        uri: Uri,
+        peerId: String,
+        displayNameHint: String? = null
+    ) {
         val active = requireRunningNode() ?: return
         updateState {
             it.copy(
@@ -734,9 +742,9 @@ class AndroidRemoteP2pHomeController(
         }
         try {
             val result = withContext(Dispatchers.IO) {
-                val name = sanitizeFileName(queryDisplayName(uri) ?: "shared-file.bin")
-                val target = File(shareCacheDir, name)
-                val input = context.contentResolver.openInputStream(uri)
+                val name = sanitizeFileName(queryDisplayName(uri, displayNameHint) ?: "shared-file.bin")
+                val target = uniqueShareCacheFile(name)
+                val input = openPickedInputStream(uri)
                     ?: error("Could not read selected file")
                 input.use { src ->
                     target.outputStream().use { dst -> src.copyTo(dst) }
@@ -853,9 +861,120 @@ class AndroidRemoteP2pHomeController(
     }
 
     override suspend fun acceptAllOffersFrom(senderPeerId: String) {
+        val active = requireRunningNode() ?: return
         val batch = state.incomingOffers.filter { it.senderPeerId == senderPeerId }
-        for (offer in batch) {
-            acceptIncomingOffer(offer)
+        if (batch.isEmpty()) return
+        if (batch.size == 1) {
+            acceptIncomingOffer(batch.single())
+            return
+        }
+        // Atomically move the whole batch out of pending offers so the card never splits or flickers.
+        val batchKeys = batch.map { it.senderPeerId to it.rootHashHex }.toSet()
+        updateState {
+            it.copy(
+                incomingOffers = it.incomingOffers.filterNot { o ->
+                    (o.senderPeerId to o.rootHashHex) in batchKeys
+                }
+            )
+        }
+        val batchId = "batch-${senderPeerId.take(12)}-${System.currentTimeMillis()}"
+        val outDir = resolveDownloadDir()
+        val prepared = batch.map { offer ->
+            val safeName = sanitizeFileName(offer.fileName)
+            val target = resolveUniqueTargetFile(outDir, safeName, offer.rootHashHex)
+            val metaJson = JSONObject()
+                .put("type", "offer")
+                .put("fileName", target.name)
+                .put("totalBytes", offer.fileSize)
+                .put("senderPeerId", offer.senderPeerId)
+                .put("rootHashHex", offer.rootHashHex)
+                .put("chunkSize", offer.chunkSize)
+                .put("chunkCount", offer.chunkCount)
+            writeDownloadMeta(target, metaJson)
+            Triple(offer, safeName, target)
+        }
+        var batchFiles = prepared.map { (offer, _, target) ->
+            RemoteP2pActiveBatchFileUi(
+                fileName = target.name,
+                totalBytes = offer.fileSize,
+                bytesDone = 0L,
+                rootHashHex = offer.rootHashHex,
+                done = false
+            )
+        }
+        val batchTotalBytes = batchFiles.sumOf { it.totalBytes }
+        val batchTotalChunks = batch.sumOf { it.chunkCount.toLong() }
+        updateState {
+            it.copy(
+                lastError = null,
+                status = "Downloading ${batch.size} files…",
+                activeTransfer = RemoteP2pActiveTransferUi(
+                    fileName = batchFiles.first().fileName,
+                    bytesDone = 0L,
+                    totalBytes = batchTotalBytes,
+                    chunksDone = 0L,
+                    totalChunks = batchTotalChunks,
+                    senderPeerId = senderPeerId,
+                    rootHashHex = batch.first().rootHashHex,
+                    batchId = batchId,
+                    batchFiles = batchFiles
+                )
+            )
+        }
+        var batchCancelled = false
+        for ((index, entry) in prepared.withIndex()) {
+            if (batchCancelled) break
+            val (offer, safeName, target) = entry
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    getOrConnect(active, offer.senderPeerId)
+                        .sendOfferStatus(offer.rootHashHex, OfferStatusKind.ACCEPTED)
+                }
+            }
+            val result = runTrackedDownloadInternal(
+                fileName = target.name,
+                senderPeerId = offer.senderPeerId,
+                rootHashHex = offer.rootHashHex,
+                targetFile = target,
+                totalBytes = offer.fileSize,
+                totalChunks = offer.chunkCount.toLong(),
+                notifySenderStatus = true,
+                batchId = batchId,
+                batchIndex = index,
+                batchFilesSnapshot = batchFiles,
+                clearActiveOnFinish = false
+            ) { handle ->
+                val ffiOffer = IncomingTransferOfferInfo(
+                    senderPeerId = offer.senderPeerId,
+                    rootHashHex = offer.rootHashHex,
+                    fileName = safeName,
+                    fileSize = offer.fileSize.toULong(),
+                    chunkSize = offer.chunkSize.toUInt(),
+                    chunkCount = offer.chunkCount.toUInt()
+                )
+                val conn = getOrConnect(active, offer.senderPeerId)
+                conn.downloadOfferWithHandle(ffiOffer, target.absolutePath, handle)
+            }
+            batchFiles = batchFiles.mapIndexed { idx, bf ->
+                if (idx == index) {
+                    if (result.succeeded) bf.copy(bytesDone = bf.totalBytes, done = true)
+                    else bf.copy(bytesDone = result.bytesDone)
+                } else {
+                    bf
+                }
+            }
+            if (result.cancelled) batchCancelled = true
+        }
+        updateState {
+            it.copy(
+                activeTransfer = null,
+                resumableDownloads = scanResumableDownloads(),
+                status = if (batchCancelled) {
+                    "Cancelled batch · Saved progress for resume"
+                } else {
+                    "Saved ${batchFiles.count { f -> f.done }}/${batchFiles.size} file(s)"
+                }
+            )
         }
     }
 
@@ -995,14 +1114,14 @@ class AndroidRemoteP2pHomeController(
         updateState { it.copy(sharedFiles = emptyList(), status = "Cleared shared P2P cache") }
     }
 
-    suspend fun sharePickedUri(uri: Uri) {
+    suspend fun sharePickedUri(uri: Uri, displayNameHint: String? = null) {
         val active = requireRunningNode() ?: return
         updateState { it.copy(lastError = null, status = "Preparing signed manifest…") }
         try {
             val result = withContext(Dispatchers.IO) {
-                val safeName = sanitizeFileName(queryDisplayName(uri) ?: "shared-file.bin")
-                val target = File(shareCacheDir, safeName)
-                val input = context.contentResolver.openInputStream(uri)
+                val safeName = sanitizeFileName(queryDisplayName(uri, displayNameHint) ?: "shared-file.bin")
+                val target = uniqueShareCacheFile(safeName)
+                val input = openPickedInputStream(uri)
                     ?: error("Could not read selected file")
                 input.use { src ->
                     target.outputStream().use { dst -> src.copyTo(dst) }
@@ -1091,6 +1210,12 @@ class AndroidRemoteP2pHomeController(
         }
     }
 
+    private data class TrackedDownloadOutcome(
+        val succeeded: Boolean,
+        val cancelled: Boolean,
+        val bytesDone: Long
+    )
+
     private suspend fun runTrackedDownload(
         fileName: String,
         senderPeerId: String,
@@ -1101,25 +1226,66 @@ class AndroidRemoteP2pHomeController(
         notifySenderStatus: Boolean,
         block: suspend (TransferHandle) -> app.localbridge.p2p.ffi.DownloadReportInfo
     ) {
+        runTrackedDownloadInternal(
+            fileName = fileName,
+            senderPeerId = senderPeerId,
+            rootHashHex = rootHashHex,
+            targetFile = targetFile,
+            totalBytes = totalBytes,
+            totalChunks = totalChunks,
+            notifySenderStatus = notifySenderStatus,
+            batchId = "",
+            batchIndex = -1,
+            batchFilesSnapshot = emptyList(),
+            clearActiveOnFinish = true,
+            block = block
+        )
+    }
+
+    private suspend fun runTrackedDownloadInternal(
+        fileName: String,
+        senderPeerId: String,
+        rootHashHex: String,
+        targetFile: File,
+        totalBytes: Long,
+        totalChunks: Long,
+        notifySenderStatus: Boolean,
+        batchId: String,
+        batchIndex: Int,
+        batchFilesSnapshot: List<RemoteP2pActiveBatchFileUi>,
+        clearActiveOnFinish: Boolean,
+        block: suspend (TransferHandle) -> app.localbridge.p2p.ffi.DownloadReportInfo
+    ): TrackedDownloadOutcome = AndroidRemoteP2pSession.downloadMutex.withLock {
         val handle = TransferHandle()
         AndroidRemoteP2pSession.activeHandle = handle
+        val isBatch = batchIndex >= 0 && batchFilesSnapshot.isNotEmpty()
+        val priorBatchBytes = if (isBatch) {
+            batchFilesSnapshot.take(batchIndex).sumOf { it.totalBytes }
+        } else {
+            0L
+        }
+        val overallTotalBytes = if (isBatch) batchFilesSnapshot.sumOf { it.totalBytes } else totalBytes
+        val initialBatchFiles = if (isBatch) batchFilesSnapshot else emptyList()
         updateState {
             it.copy(
                 lastError = null,
                 status = "Downloading $fileName…",
                 activeTransfer = RemoteP2pActiveTransferUi(
                     fileName = fileName,
-                    bytesDone = 0L,
-                    totalBytes = totalBytes,
+                    bytesDone = priorBatchBytes,
+                    totalBytes = overallTotalBytes,
                     chunksDone = 0L,
                     totalChunks = totalChunks,
                     senderPeerId = senderPeerId,
-                    rootHashHex = rootHashHex
+                    rootHashHex = rootHashHex,
+                    batchId = batchId,
+                    batchFiles = initialBatchFiles
                 )
             )
         }
         val startTimeNanos = System.nanoTime()
         var baselineBytes = -1L
+        var lastBytesDone = 0L
 
         try {
             val report = coroutineScope {
@@ -1128,17 +1294,26 @@ class AndroidRemoteP2pHomeController(
                         delay(150)
                         val snap = handle.snapshot()
                         val doneBytes = snap.bytesDone.toLong()
+                        lastBytesDone = doneBytes
                         if (baselineBytes < 0L) baselineBytes = doneBytes
                         val elapsedSec = ((System.nanoTime() - startTimeNanos) / 1_000_000_000.0)
                             .coerceAtLeast(0.1)
                         val transferred = (doneBytes - baselineBytes).coerceAtLeast(0L)
                         val speed = if (snap.paused) 0.0 else transferred / elapsedSec
-                        val remaining = (totalBytes - doneBytes).coerceAtLeast(0L)
+                        val overallDone = if (isBatch) priorBatchBytes + doneBytes else doneBytes
+                        val remaining = (overallTotalBytes - overallDone).coerceAtLeast(0L)
                         val eta = if (speed > 1.0 && !snap.paused) (remaining / speed).toLong() else -1L
+                        val updatedBatchFiles = if (isBatch) {
+                            batchFilesSnapshot.mapIndexed { idx, bf ->
+                                if (idx == batchIndex) bf.copy(bytesDone = doneBytes) else bf
+                            }
+                        } else {
+                            emptyList()
+                        }
                         val ui = RemoteP2pActiveTransferUi(
                             fileName = fileName,
-                            bytesDone = doneBytes,
-                            totalBytes = totalBytes,
+                            bytesDone = overallDone,
+                            totalBytes = overallTotalBytes,
                             chunksDone = snap.chunksDone.toLong(),
                             totalChunks = totalChunks,
                             resumedChunks = snap.resumedChunks.toLong(),
@@ -1146,7 +1321,9 @@ class AndroidRemoteP2pHomeController(
                             etaSeconds = eta,
                             paused = snap.paused,
                             senderPeerId = senderPeerId,
-                            rootHashHex = rootHashHex
+                            rootHashHex = rootHashHex,
+                            batchId = batchId,
+                            batchFiles = updatedBatchFiles
                         )
                         withContext(Dispatchers.Main) {
                             updateState { it.copy(activeTransfer = ui) }
@@ -1192,13 +1369,35 @@ class AndroidRemoteP2pHomeController(
                 )
             )
             onHistoryUpdated()
+            val finishedBatchFiles = if (isBatch) {
+                batchFilesSnapshot.mapIndexed { idx, bf ->
+                    if (idx == batchIndex) bf.copy(bytesDone = bf.totalBytes, done = true) else bf
+                }
+            } else {
+                emptyList()
+            }
             updateState {
                 it.copy(
-                    activeTransfer = null,
+                    activeTransfer = if (clearActiveOnFinish) {
+                        null
+                    } else {
+                        RemoteP2pActiveTransferUi(
+                            fileName = fileName,
+                            bytesDone = priorBatchBytes + report.fileSize.toLong(),
+                            totalBytes = overallTotalBytes,
+                            chunksDone = totalChunks,
+                            totalChunks = totalChunks,
+                            senderPeerId = senderPeerId,
+                            rootHashHex = rootHashHex,
+                            batchId = batchId,
+                            batchFiles = finishedBatchFiles
+                        )
+                    },
                     resumableDownloads = scanResumableDownloads(),
                     status = "Saved $savedName (${formatFileSize(report.fileSize.toLong())}, verified)"
                 )
             }
+            TrackedDownloadOutcome(succeeded = true, cancelled = false, bytesDone = report.fileSize.toLong())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
@@ -1216,7 +1415,7 @@ class AndroidRemoteP2pHomeController(
             }
             updateState {
                 it.copy(
-                    activeTransfer = null,
+                    activeTransfer = if (clearActiveOnFinish) null else it.activeTransfer,
                     resumableDownloads = scanResumableDownloads(),
                     lastError = if (wasCancelled) null else (failure.message ?: "Download failed"),
                     status = if (wasCancelled) {
@@ -1226,6 +1425,7 @@ class AndroidRemoteP2pHomeController(
                     }
                 )
             }
+            TrackedDownloadOutcome(succeeded = false, cancelled = wasCancelled, bytesDone = lastBytesDone)
         } finally {
             AndroidRemoteP2pSession.activeHandle = null
         }
@@ -1629,9 +1829,42 @@ class AndroidRemoteP2pHomeController(
         }.sortedBy { it.fileName.lowercase() }
     }
 
-    private fun queryDisplayName(uri: Uri): String? =
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    private fun queryDisplayName(uri: Uri, hint: String? = null): String? {
+        val cleanedHint = hint?.trim()?.takeIf { it.isNotBlank() && it != "shared-file" }
+        if (cleanedHint != null) return cleanedHint
+        if (uri.scheme == "file") {
+            val fileName = uri.path?.let { File(it).name }?.takeIf { it.isNotBlank() }
+            if (fileName != null) return fileName
+        }
+        val fromResolver = runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (fromResolver != null) return fromResolver
+        val fromDoc = runCatching {
+            androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)?.name
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (fromDoc != null) return fromDoc
+        val fromSegment = uri.lastPathSegment
+            ?.substringAfterLast('/')
+            ?.substringAfterLast(':')
+            ?.takeIf { it.isNotBlank() && !it.all(Char::isDigit) }
+        return fromSegment
+    }
+
+    private fun openPickedInputStream(uri: Uri): java.io.InputStream? =
+        if (uri.scheme == "file") {
+            uri.path?.let { File(it).takeIf(File::isFile)?.inputStream() }
+        } else {
+            context.contentResolver.openInputStream(uri)
+        }
+
+    private fun uniqueShareCacheFile(safeName: String): File {
+        val candidate = File(shareCacheDir, safeName)
+        if (!candidate.exists()) return candidate
+        val unique = LobbyFileNames.uniqueName(safeName) { File(shareCacheDir, it).exists() }
+        return File(shareCacheDir, unique)
+    }
 
     private fun sanitizeFileName(raw: String): String {
         val base = raw.substringAfterLast('/').substringAfterLast('\\').trim()

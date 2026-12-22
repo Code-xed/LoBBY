@@ -1447,6 +1447,7 @@ impl PeerConnection {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn accept_loop(
     endpoint: Endpoint,
     trust: TrustStore,

@@ -471,7 +471,7 @@ internal fun MainScreenRoutes(
                         url = discoveryStorage.url,
                         pairingRequests = transfer.pairingRequests,
                         incomingTransfers = allIncomingTransfers,
-                        nearbyDevices = allRecipients,
+                        nearbyDevices = discoveryStorage.nearbyDevices,
                         isTrustedDevice = { device ->
                             device.host.startsWith("remotep2p://") ||
                                 device.deviceId?.let { LobbyIdentity.findTrustedPeer(context, it) != null } == true

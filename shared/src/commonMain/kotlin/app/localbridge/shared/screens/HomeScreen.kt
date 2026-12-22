@@ -159,7 +159,23 @@ fun HomeScreen(
     }
     val radarRunning = if (remoteP2pActive) remoteP2pController.state.running else running
     val radarStatus = if (remoteP2pActive) remoteP2pController.state.status else status
-    val radarDevices = if (remoteP2pActive) remoteP2pDevices else nearbyDevices
+    val radarDevices = remember(transportMode, remoteP2pActive, remoteP2pDevices, nearbyDevices) {
+        when {
+            remoteP2pActive -> remoteP2pDevices
+            transportMode == DiscoveryTransportMode.WIFI_DIRECT ->
+                nearbyDevices.filter { it.host.startsWith("p2p://") }
+            else ->
+                nearbyDevices.filter {
+                    !it.host.startsWith("remotep2p://") && !it.host.startsWith("p2p://")
+                }
+        }
+    }
+    val radarSelectedDevice = selectedDevice?.takeIf { sel ->
+        radarDevices.any { it.host == sel.host && it.port == sel.port && it.deviceId == sel.deviceId }
+    }
+    androidx.compose.runtime.LaunchedEffect(transportMode) {
+        activePeerSheetDevice = null
+    }
     val radarToggle: () -> Unit = if (remoteP2pActive) {
         { sheetScope.launch { remoteP2pController.toggleNode() } }
     } else {
@@ -338,7 +354,7 @@ fun HomeScreen(
                 localDeviceName = localDeviceName,
                 discoveryState = discoveryState,
                 devices = if (radarRunning) radarDevices else emptyList(),
-                selectedDevice = selectedDevice,
+                selectedDevice = radarSelectedDevice,
                 isTrustedDevice = { it.host.startsWith("remotep2p://") || isTrustedDevice(it) },
                 onSelectDevice = { activePeerSheetDevice = it },
                 onOpenOverflowSheet = { showDeviceListSheet = true },
@@ -356,7 +372,7 @@ fun HomeScreen(
                 localDeviceName = localDeviceName,
                 discoveryState = discoveryState,
                 devices = if (radarRunning) radarDevices else emptyList(),
-                selectedDevice = selectedDevice,
+                selectedDevice = radarSelectedDevice,
                 isTrustedDevice = { it.host.startsWith("remotep2p://") || isTrustedDevice(it) },
                 onSelectDevice = { activePeerSheetDevice = it },
                 onOpenOverflowSheet = { showDeviceListSheet = true },

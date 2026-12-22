@@ -25,8 +25,9 @@
   <code id="tokenBox" hidden></code>
 </div>
 <script>
-  const params = new URLSearchParams(window.location.search);
-  const rawToken = params.get("token") || "";
+  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const queryParams = new URLSearchParams(window.location.search);
+  const rawToken = hashParams.get("token") || queryParams.get("token") || "";
   const statusEl = document.getElementById("status");
   const openBtn = document.getElementById("openBtn");
   const copyBtn = document.getElementById("copyBtn");

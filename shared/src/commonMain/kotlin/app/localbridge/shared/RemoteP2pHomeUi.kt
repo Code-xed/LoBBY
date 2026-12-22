@@ -201,11 +201,11 @@ const val REMOTE_P2P_PUBLIC_LINK_BASE = "https://code-xed.github.io/LoBBY"
 
 /** Builds a clickable HTTPS link that redirects to `lobby://pair?token=...`. */
 fun buildRemoteP2pPairUrl(token: String): String =
-    "$REMOTE_P2P_PUBLIC_LINK_BASE/pair/?token=${encodeQueryToken(token)}"
+    "$REMOTE_P2P_PUBLIC_LINK_BASE/pair/#token=${encodeQueryToken(token)}"
 
 /** Builds a clickable HTTPS link that redirects to `lobby://file?token=...`. */
 fun buildRemoteP2pFileUrl(token: String): String =
-    "$REMOTE_P2P_PUBLIC_LINK_BASE/file/?token=${encodeQueryToken(token)}"
+    "$REMOTE_P2P_PUBLIC_LINK_BASE/file/#token=${encodeQueryToken(token)}"
 
 private fun encodeQueryToken(token: String): String =
     token.replace(":", "%3A")
@@ -213,20 +213,25 @@ private fun encodeQueryToken(token: String): String =
 /**
  * Extracts a raw `lobby-pair-v1:` or `lobby-file-v1:` token from either a
  * direct token string, a shared message, a `lobby://` link, or a clickable
- * `https://code-xed.github.io/LoBBY/pair/?token=...` redirect URL.
+ * `https://code-xed.github.io/LoBBY/pair/#token=...` (or `?token=...`) URL.
  */
 fun extractRemoteP2pToken(raw: String, expectedPrefix: String): String {
     val trimmed = raw.trim()
     if (trimmed.startsWith(expectedPrefix)) return trimmed
     if (trimmed.startsWith("lobby://") || trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
-        val query = trimmed.substringAfter('?', "")
-        for (part in query.split('&')) {
-            val key = part.substringBefore('=')
-            val value = part.substringAfter('=', "")
-            if (key == "token" && value.isNotBlank()) {
-                val decoded = value.replace("%3A", ":", ignoreCase = true)
-                    .replace("%3a", ":")
-                if (decoded.startsWith(expectedPrefix)) return decoded
+        val paramBlocks = listOf(
+            trimmed.substringAfter('#', ""),
+            trimmed.substringAfter('?', "").substringBefore('#')
+        )
+        for (block in paramBlocks) {
+            for (part in block.split('&')) {
+                val key = part.substringBefore('=')
+                val value = part.substringAfter('=', "")
+                if (key == "token" && value.isNotBlank()) {
+                    val decoded = value.replace("%3A", ":", ignoreCase = true)
+                        .replace("%3a", ":")
+                    if (decoded.startsWith(expectedPrefix)) return decoded
+                }
             }
         }
     }

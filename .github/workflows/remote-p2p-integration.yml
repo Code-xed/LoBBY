@@ -118,6 +118,9 @@ jobs:
               exit 1
             fi
           done
+          echo "APK size breakdown:"
+          ls -lh "$APK"
+          grep -E "lib/.*/liblobby_p2p_ffi\.so|classes.*\.dex" <<<"$APK_ENTRIES" || true
           find app/build/generated/remoteP2p/kotlin -name '*.kt' -print
 
       - name: Prepare opt-in debug APK

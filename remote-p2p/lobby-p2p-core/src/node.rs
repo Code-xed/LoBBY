@@ -22,7 +22,7 @@ use crate::peer::PeerId;
 use crate::protocol::{
     self, BitfieldResponse, ChunkResponse, IncomingRequest, ManifestPageResponse, OfferAckResponse,
     OfferStatusAckResponse, OfferStatusCode, PairingResponse, PeerProfilePayload, ProfileResponse,
-    ALPN, MAX_FRAME_LEN, MAX_MANIFEST_HASHES_PER_FRAME, PAIR_ALPN,
+    UnpairAckResponse, ALPN, MAX_FRAME_LEN, MAX_MANIFEST_HASHES_PER_FRAME, PAIR_ALPN,
 };
 use crate::swarm::{self, SwarmDownloadReport};
 use crate::transfer::{
@@ -249,6 +249,7 @@ pub struct P2pNode {
     local_profile: Arc<Mutex<PeerProfile>>,
     pending_offers: Arc<Mutex<Vec<IncomingTransferOffer>>>,
     offer_status_updates: Arc<Mutex<Vec<OfferStatusUpdate>>>,
+    revoked_by_peer: Arc<Mutex<Vec<PeerId>>>,
     accept_task: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -322,6 +323,7 @@ impl P2pNode {
             local_profile: Arc::new(Mutex::new(PeerProfile::default())),
             pending_offers: Arc::new(Mutex::new(Vec::new())),
             offer_status_updates: Arc::new(Mutex::new(Vec::new())),
+            revoked_by_peer: Arc::new(Mutex::new(Vec::new())),
             accept_task: Mutex::new(None),
         });
 
@@ -332,6 +334,7 @@ impl P2pNode {
         let accept_profile = node.local_profile.clone();
         let accept_offers = node.pending_offers.clone();
         let accept_statuses = node.offer_status_updates.clone();
+        let accept_unpairs = node.revoked_by_peer.clone();
         let accept_task = tokio::spawn(accept_loop(
             accept_endpoint,
             accept_trust,
@@ -340,6 +343,7 @@ impl P2pNode {
             accept_profile,
             accept_offers,
             accept_statuses,
+            accept_unpairs,
         ));
         match node.accept_task.lock() {
             Ok(mut slot) => *slot = Some(accept_task),
@@ -489,6 +493,14 @@ impl P2pNode {
     /// sent back by receivers.
     pub fn take_offer_status_updates(&self) -> Vec<OfferStatusUpdate> {
         let Ok(mut queue) = self.offer_status_updates.lock() else {
+            return Vec::new();
+        };
+        std::mem::take(&mut *queue)
+    }
+
+    /// Drains peer IDs that remotely revoked their pairing with this device.
+    pub fn take_remote_unpairs(&self) -> Vec<PeerId> {
+        let Ok(mut queue) = self.revoked_by_peer.lock() else {
             return Vec::new();
         };
         std::mem::take(&mut *queue)
@@ -1401,6 +1413,34 @@ impl PeerConnection {
         }
     }
 
+    /// Notifies this trusted peer that pairing has been removed so both sides
+    /// drop the relationship immediately.
+    pub async fn send_unpair(&self) -> Result<()> {
+        let remote = self.remote_peer_id();
+        if !self.trust.is_trusted(remote) {
+            return Err(P2pError::UntrustedPeer(remote));
+        }
+        let request = protocol::encode_unpair_request()?;
+        let (mut send, mut recv) = self
+            .connection
+            .open_bi()
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        send.write_all(&request)
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        send.finish()
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        let response_frame = recv
+            .read_to_end(MAX_FRAME_LEN)
+            .await
+            .map_err(|err| P2pError::Connection(err.to_string()))?;
+        match protocol::decode_unpair_ack(&response_frame)? {
+            UnpairAckResponse::Accepted => Ok(()),
+            UnpairAckResponse::Error(message) => Err(P2pError::Protocol(message)),
+        }
+    }
+
     /// Closes the QUIC connection.
     pub fn close(&self) {
         self.connection.close(0u32.into(), b"closed by local peer");
@@ -1415,6 +1455,7 @@ async fn accept_loop(
     local_profile: Arc<Mutex<PeerProfile>>,
     pending_offers: Arc<Mutex<Vec<IncomingTransferOffer>>>,
     offer_status_updates: Arc<Mutex<Vec<OfferStatusUpdate>>>,
+    revoked_by_peer: Arc<Mutex<Vec<PeerId>>>,
 ) {
     while let Some(incoming) = endpoint.accept().await {
         let Ok(accepting) = incoming.accept() else {
@@ -1426,6 +1467,7 @@ async fn accept_loop(
         let handler_profile = local_profile.clone();
         let handler_offers = pending_offers.clone();
         let handler_statuses = offer_status_updates.clone();
+        let handler_unpairs = revoked_by_peer.clone();
         tokio::spawn(async move {
             let Ok(connection) = accepting.await else {
                 return;
@@ -1446,6 +1488,7 @@ async fn accept_loop(
                 handler_profile,
                 handler_offers,
                 handler_statuses,
+                handler_unpairs,
             )
             .await;
         });
@@ -1519,6 +1562,7 @@ async fn handle_incoming_connection(
     local_profile: Arc<Mutex<PeerProfile>>,
     pending_offers: Arc<Mutex<Vec<IncomingTransferOffer>>>,
     offer_status_updates: Arc<Mutex<Vec<OfferStatusUpdate>>>,
+    revoked_by_peer: Arc<Mutex<Vec<PeerId>>>,
 ) {
     let remote = PeerId::from_endpoint_id(connection.remote_id());
     loop {
@@ -1544,6 +1588,7 @@ async fn handle_incoming_connection(
             }
         };
 
+        let mut close_after_response: Option<&[u8]> = None;
         let response = match protocol::decode_incoming_request(&request_frame) {
             Ok(IncomingRequest::Ping(payload)) => match protocol::encode_pong_response(payload) {
                 Ok(frame) => frame,
@@ -1668,6 +1713,16 @@ async fn handle_incoming_connection(
                     Err(err) => protocol::encode_error_response(&err.to_string()),
                 }
             }
+            Ok(IncomingRequest::Unpair) => {
+                trust.revoke(remote);
+                if let Ok(mut queue) = revoked_by_peer.lock() {
+                    if !queue.contains(&remote) {
+                        queue.push(remote);
+                    }
+                }
+                close_after_response = Some(b"peer unpaired");
+                protocol::encode_unpair_ack()
+            }
             Err(err) => protocol::encode_error_response(&err.to_string()),
         };
 
@@ -1675,6 +1730,11 @@ async fn handle_incoming_connection(
             break;
         }
         if send.finish().is_err() {
+            break;
+        }
+        if let Some(reason) = close_after_response {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            connection.close(0u32.into(), reason);
             break;
         }
     }

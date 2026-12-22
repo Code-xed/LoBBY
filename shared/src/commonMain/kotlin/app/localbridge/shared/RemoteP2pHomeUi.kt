@@ -1,5 +1,6 @@
 package app.localbridge.shared
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -437,6 +438,7 @@ fun RemoteP2pHomePanel(
 
     var inviteInput by remember { mutableStateOf("") }
     var manifestInput by remember { mutableStateOf("") }
+    var showAdvanced by remember { mutableStateOf(false) }
     var showManualManifest by remember { mutableStateOf(false) }
     var showSwarmPanel by remember { mutableStateOf(false) }
     var swarmManifestInput by remember { mutableStateOf("") }
@@ -546,9 +548,10 @@ fun RemoteP2pHomePanel(
             }
         }
 
-        // Compact P2P controls (Start/Stop and paired beacons live on the radar above).
+        // Essential P2P controls: status, quick ID copy, and quick paired-device removal.
         LobbySection(title = "Direct P2P options", accent = MaterialTheme.colorScheme.primary) {
-            LobbyGroupItem(index = 0, count = 2) {
+            val optionsCount = 1 + state.trustedPeers.size
+            LobbyGroupItem(index = 0, count = optionsCount) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -568,7 +571,9 @@ fun RemoteP2pHomePanel(
                                 MaterialTheme.colorScheme.onSurface
                             },
                             fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (state.peerId.isNotBlank()) {
@@ -581,36 +586,73 @@ fun RemoteP2pHomePanel(
                         )
                     }
                     if (state.peerId.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
                         IconActionPill(
                             icon = PhosphorIcons.Bold.Copy,
-                            label = "ID",
+                            label = "Copy ID",
                             onClick = { onCopyText("Peer ID", state.peerId) }
                         )
                     }
                 }
             }
-            LobbyGroupItem(index = 1, count = 2) {
-                SettingsToggle(
-                    title = "Internet discovery (DHT & UPnP)",
-                    subtitle = "Auto-resolve paired peers across networks",
-                    checked = state.internetDiscoveryEnabled,
-                    onCheckedChange = { enabled -> controller.setInternetDiscovery(enabled) },
-                    icon = PhosphorIcons.Bold.Globe,
-                    accent = Color(0xFF64B5F6)
-                )
+            state.trustedPeers.forEachIndexed { idx, peer ->
+                LobbyGroupItem(index = idx + 1, count = optionsCount) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = peer.effectiveName,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = peer.lastStatus.ifBlank { "Paired · ${shortId(peer.peerId)}" },
+                                fontSize = 10.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        IconActionPill(
+                            icon = PhosphorIcons.Bold.Trash,
+                            label = "Remove",
+                            destructive = true,
+                            onClick = {
+                                feedback.selection()
+                                scope.launch { controller.revokePeer(peer.peerId) }
+                            }
+                        )
+                    }
+                }
             }
         }
 
+        // Remote-first pairing: Share link directly (no forced QR modal), Copy, or optional QR.
         LobbySection(title = "Pair a device", accent = Color(0xFF64B5F6)) {
             LobbyGroupItem(index = 0, count = 1) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         LobbyPrimaryButton(
-                            text = "Invite QR",
-                            icon = PhosphorIcons.Bold.QrCode,
+                            text = "Share invite link",
+                            icon = PhosphorIcons.Bold.PaperPlaneTilt,
                             enabled = state.running && !state.startingOrStopping,
                             modifier = Modifier.weight(1f),
                             onClick = {
@@ -618,6 +660,40 @@ fun RemoteP2pHomePanel(
                                 scope.launch {
                                     val token = controller.createInvitation()
                                     if (!token.isNullOrBlank()) {
+                                        val link = buildRemoteP2pPairUrl(token)
+                                        val shareMsg = "Join me on LoBBY Direct P2P:\n$link\n\nCode:\n$token"
+                                        onShareText("LoBBY P2P invite", shareMsg)
+                                    }
+                                }
+                            }
+                        )
+                        IconActionPill(
+                            icon = PhosphorIcons.Bold.Copy,
+                            label = "Copy",
+                            onClick = {
+                                if (!state.running && state.lastInvitation.isBlank()) return@IconActionPill
+                                feedback.selection()
+                                scope.launch {
+                                    val token = state.lastInvitation.ifBlank {
+                                        controller.createInvitation().orEmpty()
+                                    }
+                                    if (token.isNotBlank()) {
+                                        onCopyText("Invite link", buildRemoteP2pPairUrl(token))
+                                    }
+                                }
+                            }
+                        )
+                        IconActionPill(
+                            icon = PhosphorIcons.Bold.QrCode,
+                            label = "QR",
+                            onClick = {
+                                if (!state.running) return@IconActionPill
+                                feedback.selection()
+                                scope.launch {
+                                    val token = state.lastInvitation.ifBlank {
+                                        controller.createInvitation().orEmpty()
+                                    }
+                                    if (token.isNotBlank()) {
                                         val link = buildRemoteP2pPairUrl(token)
                                         val shareMsg = "Join me on LoBBY Direct P2P:\n$link\n\nCode:\n$token"
                                         onShowQrToken(
@@ -630,23 +706,6 @@ fun RemoteP2pHomePanel(
                                 }
                             }
                         )
-                        if (state.lastInvitation.isNotBlank()) {
-                            LobbyOutlinedButton(
-                                onClick = {
-                                    val link = buildRemoteP2pPairUrl(state.lastInvitation)
-                                    val shareMsg = "Join me on LoBBY Direct P2P:\n$link\n\nCode:\n${state.lastInvitation}"
-                                    onShareText("LoBBY P2P invite", shareMsg)
-                                }
-                            ) {
-                                Icon(
-                                    PhosphorIcons.Bold.PaperPlaneTilt,
-                                    contentDescription = "Share invite",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text("Share", fontSize = 12.sp)
-                            }
-                        }
                     }
 
                     Row(
@@ -657,8 +716,8 @@ fun RemoteP2pHomePanel(
                         LobbyTextField(
                             value = inviteInput,
                             onValueChange = { inviteInput = it },
-                            label = { Text("Paste invite code") },
-                            placeholder = { Text("lobby-pair-v1:…") },
+                            label = { Text("Paste invite link or code") },
+                            placeholder = { Text("https://… or lobby-pair-v1:…") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -692,55 +751,7 @@ fun RemoteP2pHomePanel(
             }
         }
 
-        // Live status of recently offered files (Updated via receiver status ACKs).
-        if (state.outgoingOffers.isNotEmpty()) {
-            LobbySection(title = "Sent offers", accent = MaterialTheme.colorScheme.secondary) {
-                state.outgoingOffers.take(4).forEachIndexed { index, offer ->
-                    LobbyGroupItem(index = index, count = state.outgoingOffers.take(4).size) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = offer.fileName,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${formatFileSize(offer.fileSize)} · Peer ${shortId(offer.peerId)}",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = when (offer.status) {
-                                    "completed" -> "Completed"
-                                    "accepted" -> "Accepted"
-                                    "declined" -> "Declined"
-                                    "cancelled" -> "Cancelled"
-                                    else -> "Waiting"
-                                },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = when (offer.status) {
-                                    "completed" -> MaterialTheme.colorScheme.primary
-                                    "declined", "cancelled" -> MaterialTheme.colorScheme.error
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Route diagnostics report card (from Diagnose route in peer sheet).
+        // Route diagnostics report stays visible when user explicitly ran Diagnose.
         state.lastRouteReport?.let { report ->
             LobbySection(title = "Direct route diagnostics", accent = Color(0xFF64B5F6)) {
                 LobbyGroupItem(index = 0, count = 1) {
@@ -779,258 +790,365 @@ fun RemoteP2pHomePanel(
             }
         }
 
-        // Resumable partial downloads found in Downloads/LobbyShare/P2P/.
-        if (state.resumableDownloads.isNotEmpty()) {
-            LobbySection(title = "Incomplete P2P downloads (${state.resumableDownloads.size})", accent = Color(0xFFFF9F43)) {
-                LobbyGroupItem(index = 0, count = 1) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LobbyOutlinedButton(
-                            onClick = { showResumables = !showResumables },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (showResumables) "Hide incomplete downloads" else "Manage incomplete downloads", fontSize = 12.sp)
-                        }
-                        if (showResumables) {
-                            state.resumableDownloads.forEach { item ->
+        // Everything secondary is tucked inside one collapsed-by-default Advanced section.
+        val advancedBadgeCount = state.resumableDownloads.size + state.sharedFiles.size + state.outgoingOffers.size
+        LobbySection(title = "Advanced P2P (optional)", accent = Color(0xFFFF9F43)) {
+            LobbyGroupItem(
+                index = 0,
+                count = 1,
+                onClick = { showAdvanced = !showAdvanced }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (showAdvanced) "Hide advanced P2P settings" else "Show advanced P2P settings",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = buildString {
+                                append("DHT/UPnP · Offers · Resume · Shared · Manifest · Swarm")
+                                if (advancedBadgeCount > 0) append(" ($advancedBadgeCount)")
+                            },
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = if (showAdvanced) "Hide" else "Show",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = showAdvanced) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LobbySection(title = "Network discovery", accent = Color(0xFF64B5F6)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        SettingsToggle(
+                            title = "Internet discovery (DHT & UPnP)",
+                            subtitle = "Auto-resolve paired peers across networks",
+                            checked = state.internetDiscoveryEnabled,
+                            onCheckedChange = { enabled -> controller.setInternetDiscovery(enabled) },
+                            icon = PhosphorIcons.Bold.Globe,
+                            accent = Color(0xFF64B5F6)
+                        )
+                    }
+                }
+
+                if (state.outgoingOffers.isNotEmpty()) {
+                    LobbySection(title = "Sent offers", accent = MaterialTheme.colorScheme.secondary) {
+                        val shown = state.outgoingOffers.take(4)
+                        shown.forEachIndexed { index, offer ->
+                            LobbyGroupItem(index = index, count = shown.size) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = item.fileName,
-                                            fontSize = 12.sp,
+                                            text = offer.fileName,
+                                            fontSize = 12.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = if (item.totalBytes > 0L) {
-                                                "${formatFileSize(item.partialBytes)} / ${formatFileSize(item.totalBytes)}"
-                                            } else {
-                                                "${formatFileSize(item.partialBytes)} partial"
-                                            },
-                                            fontSize = 10.5.sp,
+                                            text = "${formatFileSize(offer.fileSize)} · Peer ${shortId(offer.peerId)}",
+                                            fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        if (item.canResumeDirectly) {
+                                    Text(
+                                        text = when (offer.status) {
+                                            "completed" -> "Completed"
+                                            "accepted" -> "Accepted"
+                                            "declined" -> "Declined"
+                                            "cancelled" -> "Cancelled"
+                                            else -> "Waiting"
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when (offer.status) {
+                                            "completed" -> MaterialTheme.colorScheme.primary
+                                            "declined", "cancelled" -> MaterialTheme.colorScheme.error
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (state.resumableDownloads.isNotEmpty()) {
+                    LobbySection(title = "Incomplete P2P downloads (${state.resumableDownloads.size})", accent = Color(0xFFFF9F43)) {
+                        LobbyGroupItem(index = 0, count = 1) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LobbyOutlinedButton(
+                                    onClick = { showResumables = !showResumables },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (showResumables) "Hide incomplete downloads" else "Manage incomplete downloads", fontSize = 12.sp)
+                                }
+                                if (showResumables) {
+                                    state.resumableDownloads.forEach { item ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = item.fileName,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = if (item.totalBytes > 0L) {
+                                                        "${formatFileSize(item.partialBytes)} / ${formatFileSize(item.totalBytes)}"
+                                                    } else {
+                                                        "${formatFileSize(item.partialBytes)} partial"
+                                                    },
+                                                    fontSize = 10.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                if (item.canResumeDirectly) {
+                                                    IconActionPill(
+                                                        icon = PhosphorIcons.Bold.Play,
+                                                        label = "Resume",
+                                                        onClick = {
+                                                            scope.launch { controller.resumePartialDownload(item) }
+                                                        }
+                                                    )
+                                                }
+                                                IconActionPill(
+                                                    icon = PhosphorIcons.Bold.Trash,
+                                                    label = "Discard",
+                                                    destructive = true,
+                                                    onClick = { controller.discardPartialDownload(item) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (state.sharedFiles.isNotEmpty()) {
+                    LobbySection(title = "Shared P2P files (${state.sharedFiles.size})", accent = MaterialTheme.colorScheme.primary) {
+                        LobbyGroupItem(index = 0, count = 1) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                LobbyOutlinedButton(
+                                    onClick = { showSharedFiles = !showSharedFiles },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (showSharedFiles) "Hide shared files" else "Manage shared files", fontSize = 12.sp)
+                                }
+                                if (showSharedFiles) {
+                                    state.sharedFiles.forEach { file ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = file.fileName,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = formatFileSize(file.fileSize),
+                                                    fontSize = 10.5.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                             IconActionPill(
-                                                icon = PhosphorIcons.Bold.Play,
-                                                label = "Resume",
+                                                icon = PhosphorIcons.Bold.Trash,
+                                                label = "Unshare",
+                                                destructive = true,
                                                 onClick = {
-                                                    scope.launch { controller.resumePartialDownload(item) }
+                                                    scope.launch { controller.unshareFile(file.rootHashHex) }
                                                 }
                                             )
                                         }
-                                        IconActionPill(
-                                            icon = PhosphorIcons.Bold.Trash,
-                                            label = "Discard",
-                                            onClick = { controller.discardPartialDownload(item) }
-                                        )
+                                    }
+                                    LobbyOutlinedButton(
+                                        onClick = { scope.launch { controller.clearSharedFilesCache() } },
+                                        destructive = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Unshare all & clear cache", fontSize = 11.5.sp)
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
-        }
 
-        // Shared files registered in outgoing ShareRegistry (Unshare / Clear cache).
-        if (state.sharedFiles.isNotEmpty()) {
-            LobbySection(title = "Shared P2P files (${state.sharedFiles.size})", accent = MaterialTheme.colorScheme.primary) {
-                LobbyGroupItem(index = 0, count = 1) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LobbyOutlinedButton(
-                            onClick = { showSharedFiles = !showSharedFiles },
-                            modifier = Modifier.fillMaxWidth()
+                LobbySection(title = "Manual transfer tools", accent = Color(0xFFFF9F43)) {
+                    LobbyGroupItem(index = 0, count = 1) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(if (showSharedFiles) "Hide shared files" else "Manage shared files", fontSize = 12.sp)
-                        }
-                        if (showSharedFiles) {
-                            state.sharedFiles.forEach { file ->
+                            LobbyOutlinedButton(
+                                onClick = { showManualManifest = !showManualManifest },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (showManualManifest) "Hide manifest paste" else "Download from manifest code", fontSize = 12.sp)
+                            }
+                            if (showManualManifest) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = file.fileName,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = formatFileSize(file.fileSize),
-                                            fontSize = 10.5.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
+                                    LobbyTextField(
+                                        value = manifestInput,
+                                        onValueChange = { updated ->
+                                            manifestInput = updated
+                                            controller.previewManifest(updated)
+                                        },
+                                        label = { Text("Paste manifest") },
+                                        placeholder = { Text("lobby-file-v1:…") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     IconActionPill(
-                                        icon = PhosphorIcons.Bold.Trash,
-                                        label = "Unshare",
+                                        icon = PhosphorIcons.Bold.Copy,
+                                        label = "Paste",
                                         onClick = {
-                                            scope.launch { controller.unshareFile(file.rootHashHex) }
+                                            onPasteClipboard()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                                                manifestInput = it
+                                                controller.previewManifest(it)
+                                            }
                                         }
                                     )
                                 }
-                            }
-                            LobbyOutlinedButton(
-                                onClick = { scope.launch { controller.clearSharedFilesCache() } },
-                                destructive = true,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Unshare all & clear cache", fontSize = 11.5.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Optional manual manifest fallback + multi-source swarm downloader.
-        LobbySection(title = "Advanced P2P (optional)", accent = Color(0xFFFF9F43)) {
-            LobbyGroupItem(index = 0, count = 1) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LobbyOutlinedButton(
-                        onClick = { showManualManifest = !showManualManifest },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (showManualManifest) "Hide manifest paste" else "Download from manifest code", fontSize = 12.sp)
-                    }
-                    if (showManualManifest) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            LobbyTextField(
-                                value = manifestInput,
-                                onValueChange = { updated ->
-                                    manifestInput = updated
-                                    controller.previewManifest(updated)
-                                },
-                                label = { Text("Paste manifest") },
-                                placeholder = { Text("lobby-file-v1:…") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconActionPill(
-                                icon = PhosphorIcons.Bold.Copy,
-                                label = "Paste",
-                                onClick = {
-                                    onPasteClipboard()?.trim()?.takeIf { it.isNotEmpty() }?.let {
-                                        manifestInput = it
-                                        controller.previewManifest(it)
+                                state.pendingManifest?.let { preview ->
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = "${preview.fileName} · ${formatFileSize(preview.fileSize)}",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            LobbyPrimaryButton(
+                                                text = "Download & verify",
+                                                icon = PhosphorIcons.Bold.File,
+                                                enabled = state.running && state.activeTransfer == null,
+                                                onClick = {
+                                                    val token = preview.token
+                                                    feedback.playHaptic(HapticEvent.MEDIUM)
+                                                    scope.launch {
+                                                        controller.downloadManifest(token)
+                                                        manifestInput = ""
+                                                        controller.clearPendingManifest()
+                                                    }
+                                                }
+                                            )
+                                        }
                                     }
                                 }
-                            )
-                        }
-                        state.pendingManifest?.let { preview ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                            }
+
+                            if (state.trustedPeers.isNotEmpty()) {
+                                LobbyOutlinedButton(
+                                    onClick = { showSwarmPanel = !showSwarmPanel },
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = "${preview.fileName} · ${formatFileSize(preview.fileSize)}",
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    Text(if (showSwarmPanel) "Hide swarm download" else "Swarm download (multi-source)", fontSize = 12.sp)
+                                }
+                                if (showSwarmPanel) {
+                                    LobbyTextField(
+                                        value = swarmManifestInput,
+                                        onValueChange = { swarmManifestInput = it },
+                                        label = { Text("Manifest token") },
+                                        placeholder = { Text("lobby-file-v1:…") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    state.trustedPeers.forEach { peer ->
+                                        val picked = peer.peerId in selectedSwarmPeerIds
+                                        SettingsToggle(
+                                            title = peer.effectiveName,
+                                            subtitle = if (picked) "Included as swarm source" else "Tap to include",
+                                            checked = picked,
+                                            onCheckedChange = { enable ->
+                                                selectedSwarmPeerIds = if (enable) {
+                                                    selectedSwarmPeerIds + peer.peerId
+                                                } else {
+                                                    selectedSwarmPeerIds - peer.peerId
+                                                }
+                                            },
+                                            icon = PhosphorIcons.Bold.Globe,
+                                            accent = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    SettingsToggle(
+                                        title = "Seed after download",
+                                        subtitle = "Allow other paired peers to fetch chunks",
+                                        checked = swarmSeedAfter,
+                                        onCheckedChange = { swarmSeedAfter = it },
+                                        icon = PhosphorIcons.Bold.Lightning,
+                                        accent = Color(0xFF64B5F6)
                                     )
                                     LobbyPrimaryButton(
-                                        text = "Download & verify",
+                                        text = "Start swarm download",
                                         icon = PhosphorIcons.Bold.File,
-                                        enabled = state.running && state.activeTransfer == null,
+                                        enabled = state.running && state.activeTransfer == null &&
+                                            swarmManifestInput.isNotBlank() && selectedSwarmPeerIds.isNotEmpty(),
                                         onClick = {
-                                            val token = preview.token
-                                            feedback.playHaptic(HapticEvent.MEDIUM)
+                                            val token = swarmManifestInput.trim()
+                                            val sources = selectedSwarmPeerIds.toList()
                                             scope.launch {
-                                                controller.downloadManifest(token)
-                                                manifestInput = ""
-                                                controller.clearPendingManifest()
+                                                controller.downloadFromSwarm(token, sources, swarmSeedAfter)
+                                                swarmManifestInput = ""
                                             }
                                         }
                                     )
                                 }
                             }
-                        }
-                    }
-
-                    if (state.trustedPeers.isNotEmpty()) {
-                        LobbyOutlinedButton(
-                            onClick = { showSwarmPanel = !showSwarmPanel },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (showSwarmPanel) "Hide swarm download" else "Swarm download (multi-source)", fontSize = 12.sp)
-                        }
-                        if (showSwarmPanel) {
-                            LobbyTextField(
-                                value = swarmManifestInput,
-                                onValueChange = { swarmManifestInput = it },
-                                label = { Text("Manifest token") },
-                                placeholder = { Text("lobby-file-v1:…") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            state.trustedPeers.forEach { peer ->
-                                val picked = peer.peerId in selectedSwarmPeerIds
-                                SettingsToggle(
-                                    title = peer.effectiveName,
-                                    subtitle = if (picked) "Included as swarm source" else "Tap to include",
-                                    checked = picked,
-                                    onCheckedChange = { enable ->
-                                        selectedSwarmPeerIds = if (enable) {
-                                            selectedSwarmPeerIds + peer.peerId
-                                        } else {
-                                            selectedSwarmPeerIds - peer.peerId
-                                        }
-                                    },
-                                    icon = PhosphorIcons.Bold.Globe,
-                                    accent = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            SettingsToggle(
-                                title = "Seed after download",
-                                subtitle = "Allow other paired peers to fetch chunks",
-                                checked = swarmSeedAfter,
-                                onCheckedChange = { swarmSeedAfter = it },
-                                icon = PhosphorIcons.Bold.Lightning,
-                                accent = Color(0xFF64B5F6)
-                            )
-                            LobbyPrimaryButton(
-                                text = "Start swarm download",
-                                icon = PhosphorIcons.Bold.File,
-                                enabled = state.running && state.activeTransfer == null &&
-                                    swarmManifestInput.isNotBlank() && selectedSwarmPeerIds.isNotEmpty(),
-                                onClick = {
-                                    val token = swarmManifestInput.trim()
-                                    val sources = selectedSwarmPeerIds.toList()
-                                    scope.launch {
-                                        controller.downloadFromSwarm(token, sources, swarmSeedAfter)
-                                        swarmManifestInput = ""
-                                    }
-                                }
-                            )
                         }
                     }
                 }
@@ -1043,11 +1161,14 @@ fun RemoteP2pHomePanel(
 private fun IconActionPill(
     icon: ImageVector,
     label: String,
+    destructive: Boolean = false,
     onClick: () -> Unit
 ) {
+    val bg = if (destructive) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
+    val fg = if (destructive) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
+        color = bg,
         modifier = Modifier.lobbyPressable(shape = CircleShape, onClick = onClick)
     ) {
         Row(
@@ -1057,7 +1178,7 @@ private fun IconActionPill(
             Icon(
                 icon,
                 contentDescription = label,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = fg,
                 modifier = Modifier.size(13.dp)
             )
             Spacer(Modifier.width(4.dp))
@@ -1065,7 +1186,8 @@ private fun IconActionPill(
                 text = label,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                color = fg,
+                maxLines = 1
             )
         }
     }

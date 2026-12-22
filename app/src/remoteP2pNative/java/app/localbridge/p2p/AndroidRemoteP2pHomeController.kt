@@ -349,10 +349,42 @@ class AndroidRemoteP2pHomeController(
                     )
                 }
                 val statusUpdates = active.takeOfferStatusUpdates()
+                val remoteUnpairs = active.takeRemoteUnpairs()
+                if (remoteUnpairs.isNotEmpty()) {
+                    for (unpairedId in remoteUnpairs) {
+                        evictConnection(unpairedId)
+                        AndroidRemoteP2pSession.peerAddresses.remove(unpairedId)
+                        AndroidRemoteP2pSession.peerProfiles.remove(unpairedId)
+                    }
+                    persistState(active)
+                }
                 val partials = scanResumableDownloads()
                 val shared = buildSharedFileList(active)
-                val refreshedList = if (newlyAdded != null) buildPeerList(active) else list
-                PollResult(refreshedList, newlyAdded, offers, statusUpdates, partials, shared)
+                val refreshedList = if (newlyAdded != null || remoteUnpairs.isNotEmpty()) buildPeerList(active) else list
+                PollResult(refreshedList, newlyAdded, offers, statusUpdates, remoteUnpairs, partials, shared)
+            }
+
+            if (polled.remoteUnpairs.isNotEmpty()) {
+                val removedSet = polled.remoteUnpairs.toSet()
+                val firstRemoved = polled.remoteUnpairs.first()
+                LobbyNotifications.show(
+                    context = context,
+                    id = ("p2p-unpair-$firstRemoved").hashCode(),
+                    title = "Direct P2P unpaired",
+                    text = if (polled.remoteUnpairs.size == 1) {
+                        "Peer ${shortPeerId(firstRemoved)} removed pairing"
+                    } else {
+                        "${polled.remoteUnpairs.size} peers removed pairing"
+                    },
+                    openInbox = false
+                )
+                updateState {
+                    it.copy(
+                        incomingOffers = it.incomingOffers.filterNot { o -> o.senderPeerId in removedSet },
+                        outgoingOffers = it.outgoingOffers.filterNot { o -> o.peerId in removedSet },
+                        status = "Peer ${shortPeerId(firstRemoved)} removed pairing"
+                    )
+                }
             }
 
             if (polled.newOffers.isNotEmpty()) {
@@ -437,6 +469,7 @@ class AndroidRemoteP2pHomeController(
                 (state.incomingOffers + polled.newOffers).distinctBy { it.senderPeerId to it.rootHashHex }
             }
             val changed = polled.newlyAdded != null ||
+                polled.remoteUnpairs.isNotEmpty() ||
                 merged.size != previousIds.size ||
                 polled.newOffers.isNotEmpty() ||
                 polled.statusUpdates.isNotEmpty() ||
@@ -472,6 +505,7 @@ class AndroidRemoteP2pHomeController(
         val newlyAdded: RemoteP2pPeerUi?,
         val newOffers: List<RemoteP2pIncomingOfferUi>,
         val statusUpdates: List<app.localbridge.p2p.ffi.OfferStatusUpdateInfo>,
+        val remoteUnpairs: List<String>,
         val partials: List<RemoteP2pResumableDownloadUi>,
         val shared: List<RemoteP2pSharedFileUi>
     )
@@ -696,34 +730,91 @@ class AndroidRemoteP2pHomeController(
     }
 
     override suspend fun revokePeer(peerId: String) {
-        val active = requireRunningNode() ?: return
+        val active = AndroidRemoteP2pSession.node
+        val label = peerLabel(peerId)
+        val currentPeers = state.trustedPeers.filterNot { p -> p.peerId == peerId }
         updateState {
             it.copy(
                 pingingPeerId = if (it.pingingPeerId == peerId) null else it.pingingPeerId,
                 sendingToPeerId = if (it.sendingToPeerId == peerId) null else it.sendingToPeerId,
                 incomingOffers = it.incomingOffers.filterNot { o -> o.senderPeerId == peerId },
-                lastError = null
+                outgoingOffers = it.outgoingOffers.filterNot { o -> o.peerId == peerId },
+                trustedPeers = it.trustedPeers.filterNot { p -> p.peerId == peerId },
+                lastError = null,
+                status = "Removing $label…"
             )
         }
         try {
-            val peers = withContext(Dispatchers.IO) {
-                evictConnection(peerId)
-                active.revokePeer(peerId)
-                AndroidRemoteP2pSession.peerAddresses.remove(peerId)
-                AndroidRemoteP2pSession.peerProfiles.remove(peerId)
-                persistState(active)
-                buildPeerList(active)
+            val (peers, notifiedRemote) = withContext(Dispatchers.IO) {
+                var notified = false
+                if (active != null) {
+                    runCatching {
+                        withTimeout(3_000) {
+                            getOrConnect(active, peerId).sendUnpair()
+                            notified = true
+                        }
+                    }
+                    evictConnection(peerId)
+                    runCatching { active.revokePeer(peerId) }
+                    AndroidRemoteP2pSession.peerAddresses.remove(peerId)
+                    AndroidRemoteP2pSession.peerProfiles.remove(peerId)
+                    persistState(active)
+                    Pair(buildPeerList(active), notified)
+                } else {
+                    AndroidRemoteP2pSession.peerAddresses.remove(peerId)
+                    AndroidRemoteP2pSession.peerProfiles.remove(peerId)
+                    removePeerFromDisk(peerId)
+                    Pair(currentPeers, false)
+                }
             }
             updateState {
                 it.copy(
                     trustedPeers = peers,
-                    status = "Removed peer ${shortPeerId(peerId)}"
+                    status = if (notifiedRemote) {
+                        "Unpaired $label on both devices"
+                    } else {
+                        "Removed $label (blocked locally)"
+                    }
                 )
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Throwable) {
             fail("Remove failed", failure)
+        }
+    }
+
+    private fun removePeerFromDisk(peerId: String) {
+        runCatching {
+            if (trustSnapshotFile.isFile) {
+                val json = JSONObject(trustSnapshotFile.readText())
+                val trusted = json.optJSONArray("trusted")
+                if (trusted != null) {
+                    val kept = JSONArray()
+                    for (i in 0 until trusted.length()) {
+                        val item = trusted.getJSONObject(i)
+                        if (item.optString("peerId") != peerId) kept.put(item)
+                    }
+                    json.put("trusted", kept)
+                }
+                val revoked = json.optJSONArray("revoked") ?: JSONArray()
+                revoked.put(
+                    JSONObject()
+                        .put("peerId", peerId)
+                        .put("revokedAtUnixSecs", System.currentTimeMillis() / 1000L)
+                )
+                json.put("revoked", revoked)
+                json.optJSONObject("peerAddrs")?.remove(peerId)
+                json.optJSONObject("peerProfiles")?.remove(peerId)
+                trustSnapshotFile.writeText(json.toString())
+            }
+            val prefs = context.getSharedPreferences("lobby_security", Context.MODE_PRIVATE)
+            val metaRaw = prefs.getString("remote_p2p_peer_meta", null)
+            if (!metaRaw.isNullOrBlank()) {
+                val meta = JSONObject(metaRaw)
+                meta.remove(peerId)
+                prefs.edit().putString("remote_p2p_peer_meta", meta.toString()).apply()
+            }
         }
     }
 
@@ -814,8 +905,10 @@ class AndroidRemoteP2pHomeController(
 
         withContext(Dispatchers.IO) {
             runCatching {
-                getOrConnect(active, offer.senderPeerId)
-                    .sendOfferStatus(offer.rootHashHex, OfferStatusKind.ACCEPTED)
+                withTimeout(3_000) {
+                    getOrConnect(active, offer.senderPeerId)
+                        .sendOfferStatus(offer.rootHashHex, OfferStatusKind.ACCEPTED)
+                }
             }
         }
         runTrackedDownload(
@@ -927,8 +1020,10 @@ class AndroidRemoteP2pHomeController(
             val (offer, safeName, target) = entry
             withContext(Dispatchers.IO) {
                 runCatching {
-                    getOrConnect(active, offer.senderPeerId)
-                        .sendOfferStatus(offer.rootHashHex, OfferStatusKind.ACCEPTED)
+                    withTimeout(3_000) {
+                        getOrConnect(active, offer.senderPeerId)
+                            .sendOfferStatus(offer.rootHashHex, OfferStatusKind.ACCEPTED)
+                    }
                 }
             }
             val result = runTrackedDownloadInternal(

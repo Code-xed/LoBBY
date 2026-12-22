@@ -83,6 +83,61 @@ async fn pairing_establishes_mutual_trust_and_is_single_use() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unpair_notifies_peer_and_revokes_both_sides() {
+    let inviter = bind_loopback_node().await;
+    let joiner = bind_loopback_node().await;
+    let inviter_id = inviter.peer_id();
+    let joiner_id = joiner.peer_id();
+    let token = inviter.create_invitation().expect("create invitation");
+    joiner
+        .accept_invitation(&token)
+        .await
+        .expect("accept invitation");
+
+    let connection = joiner
+        .connect(inviter.local_address())
+        .await
+        .expect("connect after pairing");
+    connection.send_unpair().await.expect("send unpair");
+    connection.close();
+
+    let mut received = Vec::new();
+    for _ in 0..80 {
+        received.extend(inviter.take_remote_unpairs());
+        if received.contains(&joiner_id) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(
+        received.contains(&joiner_id),
+        "receiver should queue a remote unpair event"
+    );
+    assert!(!inviter.is_trusted(joiner_id));
+
+    // The receiver revoked its side even though the dialer still trusts it locally.
+    let blocked_by_receiver = match joiner.connect(inviter.local_address()).await {
+        Ok(connection) => {
+            let result = connection.ping(b"after-unpair").await;
+            connection.close();
+            result
+        }
+        Err(error) => Err(error),
+    };
+    assert!(
+        blocked_by_receiver.is_err(),
+        "receiver must reject the unpaired peer"
+    );
+
+    joiner.revoke_peer(inviter_id);
+    assert!(!joiner.is_trusted(inviter_id));
+    assert!(joiner.connect(inviter.local_address()).await.is_err());
+
+    inviter.close().await;
+    joiner.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn expired_and_tampered_invitations_are_rejected() {
     let inviter = bind_loopback_node().await;
     let joiner = bind_loopback_node().await;

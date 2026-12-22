@@ -66,6 +66,7 @@ fun SendScreen(
     onPickFiles: () -> Unit,
     onRemoveFile: (Int) -> Unit,
     onSelectDevice: (DiscoveredDevice) -> Unit,
+    onDeselectDevice: () -> Unit = {},
     onPairDevice: (DiscoveredDevice) -> Unit,
     onStartTransfer: (DiscoveredDevice) -> Unit,
     onCancelTransfer: () -> Unit,
@@ -83,6 +84,7 @@ fun SendScreen(
     onPauseTransfer: () -> Unit = {},
     onResumeTransfer: () -> Unit = {},
     onUseWebdavFallback: () -> Unit = {},
+    showWebdavFallback: Boolean = true,
     running: Boolean = true,
     onToggleServer: () -> Unit = {},
     onClearFiles: () -> Unit = {},
@@ -267,10 +269,12 @@ fun SendScreen(
         isTrustedDevice = isTrustedDevice,
         onPickFiles = onPickFiles,
         onSelectDevice = onSelectDevice,
+        onDeselectDevice = onDeselectDevice,
         onPairDevice = onPairDevice,
         onStartTransfer = onStartTransfer,
         onCancelTransfer = onCancelTransfer,
         onUseWebdavFallback = onUseWebdavFallback,
+        showWebdavFallback = showWebdavFallback,
         onOpenDeviceInBrowser = onOpenDeviceInBrowser
     )
 

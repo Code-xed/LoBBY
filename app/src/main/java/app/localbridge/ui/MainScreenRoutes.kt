@@ -67,14 +67,18 @@ import app.localbridge.shared.nav.LobbyNavigator
 import app.localbridge.shared.nav.LobbyRoute
 import app.localbridge.shared.screens.FileSelectorNode
 import app.localbridge.shared.screens.HomeScreen
-import kotlinx.coroutines.launch
 import app.localbridge.shared.screens.QueuedSendFileUi
 import app.localbridge.shared.screens.SendScreen
 import app.localbridge.shared.screens.SettingsScreen
 import app.localbridge.state.DiscoveryAndStorageController
 import app.localbridge.state.LobbyAppearanceController
 import app.localbridge.state.TransferSessionController
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -123,6 +127,7 @@ internal fun MainScreenRoutes(
         )
     }
     val remoteP2pScope = rememberCoroutineScope()
+    var remoteP2pSendJob by remember { mutableStateOf<Job?>(null) }
     var remoteP2pQrPayload by remember { mutableStateOf<List<String>?>(null) }
     var editingRemoteP2pPeer by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     val remoteP2pRecipients = if (remoteP2pHomeController.available) {
@@ -131,6 +136,18 @@ internal fun MainScreenRoutes(
         emptyList()
     }
     val allRecipients = discoveryStorage.nearbyDevices + remoteP2pRecipients
+
+    // Drop the active Send target immediately if a Direct P2P peer is unpaired locally or remotely.
+    LaunchedEffect(remoteP2pRecipients, transfer.selectedDevice) {
+        val current = transfer.selectedDevice
+        if (current != null &&
+            current.host.startsWith("remotep2p://") &&
+            remoteP2pRecipients.none { it.host == current.host }
+        ) {
+            transfer.selectedDevice = null
+            transfer.syncQueueStatus()
+        }
+    }
 
     // Sync local display profile to the Direct P2P node for peer metadata exchange.
     LaunchedEffect(
@@ -608,6 +625,7 @@ internal fun MainScreenRoutes(
                             discoveryStorage.toggleWebdavEnabled(true)
                             onShowQrDialog()
                         },
+                        showWebdavFallback = discoveryStorage.transportMode != DiscoveryTransportMode.REMOTE_P2P,
                         running = discoveryStorage.running,
                         onToggleServer = { discoveryStorage.toggleServer() },
                         onClearFiles = { transfer.clearSelectedFiles() },
@@ -626,6 +644,10 @@ internal fun MainScreenRoutes(
                             transfer.selectedDevice = device
                             transfer.syncQueueStatus()
                         },
+                        onDeselectDevice = {
+                            transfer.selectedDevice = null
+                            transfer.syncQueueStatus()
+                        },
                         onPairDevice = beginDevicePairing,
                         onStartTransfer = { target ->
                             if (target.host.startsWith("remotep2p://")) {
@@ -634,86 +656,105 @@ internal fun MainScreenRoutes(
                                 if (queued.isEmpty()) {
                                     transfer.transferStatus = "Select files to send first"
                                 } else {
-                                    remoteP2pScope.launch {
+                                    remoteP2pSendJob?.cancel()
+                                    val job = remoteP2pScope.launch(start = CoroutineStart.LAZY) {
+                                        val selfJob = currentCoroutineContext()[Job]
                                         val totalBytes = queued.sumOf { it.size.coerceAtLeast(0L) }
                                         val fileTotals = queued.map { it.size.coerceAtLeast(0L) }
                                         val fileBytes = MutableList(queued.size) { 0L }
-                                        transfer.sending = true
-                                        transfer.transferProgress = app.localbridge.shared.TransferProgress(
-                                            status = "Starting Direct P2P node…",
-                                            transferredBytes = 0L,
-                                            totalBytes = totalBytes,
-                                            currentFile = queued.first().name,
-                                            currentFileIndex = 0,
-                                            fileCount = queued.size,
-                                            completedFiles = 0,
-                                            fileBytes = fileBytes.toList(),
-                                            fileTotalBytes = fileTotals,
-                                            phase = app.localbridge.shared.SendPhase.PREPARING
-                                        )
-                                        remoteP2pHomeController.ensureRunning()
-                                        var sentCount = 0
-                                        var failedMsg: String? = null
-                                        for ((idx, item) in queued.withIndex()) {
-                                            val statusLine = "Offering ${item.name} (${idx + 1}/${queued.size}) via Direct P2P…"
-                                            transfer.transferStatus = statusLine
+                                        try {
+                                            transfer.sending = true
                                             transfer.transferProgress = app.localbridge.shared.TransferProgress(
-                                                status = statusLine,
-                                                transferredBytes = fileBytes.sum(),
+                                                status = "Starting Direct P2P node…",
+                                                transferredBytes = 0L,
                                                 totalBytes = totalBytes,
-                                                currentFile = item.name,
-                                                currentFileIndex = idx,
+                                                currentFile = queued.first().name,
+                                                currentFileIndex = 0,
                                                 fileCount = queued.size,
-                                                completedFiles = sentCount,
+                                                completedFiles = 0,
                                                 fileBytes = fileBytes.toList(),
                                                 fileTotalBytes = fileTotals,
-                                                phase = app.localbridge.shared.SendPhase.SENDING
+                                                phase = app.localbridge.shared.SendPhase.PREPARING
                                             )
-                                            remoteP2pHomeController.sendPickedUriToPeer(
-                                                uri = item.uri,
-                                                peerId = peerId,
-                                                displayNameHint = item.name
-                                            )
-                                            val err = remoteP2pHomeController.state.lastError
-                                            if (err != null) {
-                                                failedMsg = err
-                                                break
+                                            remoteP2pHomeController.ensureRunning()
+                                            var sentCount = 0
+                                            var failedMsg: String? = null
+                                            for ((idx, item) in queued.withIndex()) {
+                                                val statusLine = "Offering ${item.name} (${idx + 1}/${queued.size}) via Direct P2P…"
+                                                transfer.transferStatus = statusLine
+                                                transfer.transferProgress = app.localbridge.shared.TransferProgress(
+                                                    status = statusLine,
+                                                    transferredBytes = fileBytes.sum(),
+                                                    totalBytes = totalBytes,
+                                                    currentFile = item.name,
+                                                    currentFileIndex = idx,
+                                                    fileCount = queued.size,
+                                                    completedFiles = sentCount,
+                                                    fileBytes = fileBytes.toList(),
+                                                    fileTotalBytes = fileTotals,
+                                                    phase = app.localbridge.shared.SendPhase.SENDING
+                                                )
+                                                remoteP2pHomeController.sendPickedUriToPeer(
+                                                    uri = item.uri,
+                                                    peerId = peerId,
+                                                    displayNameHint = item.name
+                                                )
+                                                val err = remoteP2pHomeController.state.lastError
+                                                if (err != null) {
+                                                    failedMsg = err
+                                                    break
+                                                }
+                                                fileBytes[idx] = item.size.coerceAtLeast(0L)
+                                                sentCount++
                                             }
-                                            fileBytes[idx] = item.size.coerceAtLeast(0L)
-                                            sentCount++
+                                            transfer.sending = false
+                                            if (failedMsg != null) {
+                                                val errMsg = "Direct P2P offer failed: $failedMsg"
+                                                transfer.transferStatus = errMsg
+                                                transfer.transferProgress = app.localbridge.shared.TransferProgress(
+                                                    status = errMsg,
+                                                    transferredBytes = fileBytes.sum(),
+                                                    totalBytes = totalBytes,
+                                                    fileCount = queued.size,
+                                                    completedFiles = sentCount,
+                                                    fileBytes = fileBytes.toList(),
+                                                    fileTotalBytes = fileTotals,
+                                                    finished = true,
+                                                    error = failedMsg,
+                                                    phase = app.localbridge.shared.SendPhase.FAILED
+                                                )
+                                            } else {
+                                                val doneMsg = "Sent $sentCount file offer${if (sentCount == 1) "" else "s"} to ${target.name}"
+                                                transfer.clearSelectedFiles()
+                                                transfer.transferStatus = doneMsg
+                                                transfer.transferProgress = app.localbridge.shared.TransferProgress(
+                                                    status = doneMsg,
+                                                    transferredBytes = totalBytes,
+                                                    totalBytes = totalBytes,
+                                                    fileCount = queued.size,
+                                                    completedFiles = sentCount,
+                                                    fileBytes = fileTotals,
+                                                    fileTotalBytes = fileTotals,
+                                                    finished = true,
+                                                    phase = app.localbridge.shared.SendPhase.COMPLETED
+                                                )
+                                            }
+                                        } catch (cancelled: CancellationException) {
+                                            if (remoteP2pSendJob == selfJob) {
+                                                transfer.sending = false
+                                                transfer.transferStatus = "Cancelled"
+                                                transfer.transferProgress = null
+                                            }
+                                            throw cancelled
+                                        } finally {
+                                            if (remoteP2pSendJob == selfJob) {
+                                                remoteP2pSendJob = null
+                                            }
                                         }
-                                        transfer.sending = false
-                                        if (failedMsg != null) {
-                                            val errMsg = "Direct P2P offer failed: $failedMsg"
-                                            transfer.transferStatus = errMsg
-                                            transfer.transferProgress = app.localbridge.shared.TransferProgress(
-                                                status = errMsg,
-                                                transferredBytes = fileBytes.sum(),
-                                                totalBytes = totalBytes,
-                                                fileCount = queued.size,
-                                                completedFiles = sentCount,
-                                                fileBytes = fileBytes.toList(),
-                                                fileTotalBytes = fileTotals,
-                                                finished = true,
-                                                error = failedMsg,
-                                                phase = app.localbridge.shared.SendPhase.FAILED
-                                            )
-                                        } else {
-                                            val doneMsg = "Sent $sentCount file offer${if (sentCount == 1) "" else "s"} to ${target.name}"
-                                            transfer.clearSelectedFiles()
-                                            transfer.transferStatus = doneMsg
-                                            transfer.transferProgress = app.localbridge.shared.TransferProgress(
-                                                status = doneMsg,
-                                                transferredBytes = totalBytes,
-                                                totalBytes = totalBytes,
-                                                fileCount = queued.size,
-                                                completedFiles = sentCount,
-                                                fileBytes = fileTotals,
-                                                fileTotalBytes = fileTotals,
-                                                finished = true,
-                                                phase = app.localbridge.shared.SendPhase.COMPLETED
-                                            )
-                                        }
+                                    }
+                                    remoteP2pSendJob = job
+                                    if (!job.start() && remoteP2pSendJob == job) {
+                                        remoteP2pSendJob = null
                                     }
                                 }
                             } else {
@@ -721,8 +762,17 @@ internal fun MainScreenRoutes(
                             }
                         },
                         onCancelTransfer = {
-                            transfer.transferOperation?.cancel()
-                            transfer.transferStatus = "Cancelling transfer…"
+                            val p2pJob = remoteP2pSendJob
+                            if (p2pJob != null) {
+                                if (p2pJob.isActive) p2pJob.cancel()
+                                remoteP2pSendJob = null
+                                transfer.sending = false
+                                transfer.transferStatus = "Cancelled"
+                                transfer.transferProgress = null
+                            } else {
+                                transfer.transferOperation?.cancel()
+                                transfer.transferStatus = "Cancelling transfer…"
+                            }
                         },
                         onOpenDeviceInBrowser = { target ->
                             if (!AndroidPlatformHelpers.openExternalUrl(context, target.baseUrl)) {

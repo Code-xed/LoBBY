@@ -505,7 +505,8 @@ fun HomeScreen(
         }
     }
 
-    // Consolidated WebDAV & Browser QR access card
+    // Consolidated WebDAV & Browser QR access card (LAN / Wi-Fi Direct only; redundant in Direct P2P)
+    if (!remoteP2pActive) {
     val homeThemeSpec = LocalLobbyThemeSpec.current
     val webdavCardShape = RoundedCornerShape(if (homeThemeSpec.isGlass) 20.dp else 18.dp)
     Box(Modifier.lobbyReveal(4, key = "homeBrowser")) {
@@ -583,6 +584,7 @@ fun HomeScreen(
             }
         }
     }
+    }
 
     if (showDeviceListSheet) {
         LobbySheet(onDismissRequest = { showDeviceListSheet = false }) {
@@ -603,10 +605,14 @@ fun HomeScreen(
                 LobbySection {
                     radarDevices.forEachIndexed { index, device ->
                         val trusted = device.host.startsWith("remotep2p://") || isTrustedDevice(device)
+                        val isSelected = selectedDevice != null && (
+                            (selectedDevice.deviceId != null && selectedDevice.deviceId == device.deviceId) ||
+                                (selectedDevice.host == device.host && selectedDevice.port == device.port)
+                            )
                         LobbyGroupItem(
                             index = index,
                             count = radarDevices.size,
-                            selected = selectedDevice?.baseUrl == device.baseUrl,
+                            selected = isSelected,
                             onClick = {
                                 closeSheet()
                                 activePeerSheetDevice = device
@@ -624,7 +630,7 @@ fun HomeScreen(
                                     size = 46.dp,
                                     avatarId = device.avatarId,
                                     avatarColorId = device.avatarColorId,
-                                    state = if (selectedDevice?.baseUrl == device.baseUrl) AvatarState.Selected else AvatarState.Idle
+                                    state = if (isSelected) AvatarState.Selected else AvatarState.Idle
                                 )
                                 Column(Modifier.weight(1f)) {
                                     Text(device.name.removePrefix("LoBBY-"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
@@ -769,7 +775,6 @@ fun HomeScreen(
                                 sheetScope.launch { remoteP2pController.revokePeer(rawPeerId) }
                             },
                             destructive = true,
-                            enabled = remoteP2pController.state.running,
                             modifier = Modifier.weight(1f)
                         ) {
                             Text("Remove", fontWeight = FontWeight.SemiBold)

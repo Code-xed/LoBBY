@@ -684,6 +684,15 @@ impl P2pNode {
             .collect()
     }
 
+    /// Drains peer IDs that remotely removed pairing with this device.
+    pub fn take_remote_unpairs(&self) -> Vec<String> {
+        self.inner
+            .take_remote_unpairs()
+            .into_iter()
+            .map(|peer| peer.to_string())
+            .collect()
+    }
+
     /// Drains pending incoming transfer offers sent by trusted peers.
     pub fn take_pending_offers(&self) -> Vec<IncomingTransferOfferInfo> {
         self.inner
@@ -851,6 +860,12 @@ impl PeerConnection {
             avatar_color_id: profile.avatar_color_id,
             platform: profile.platform,
         })
+    }
+
+    /// Requests immediate mutual unpairing with this trusted peer.
+    pub async fn send_unpair(&self) -> Result<(), FfiError> {
+        self.inner.send_unpair().await?;
+        Ok(())
     }
 
     /// Closes the QUIC connection.

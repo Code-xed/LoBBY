@@ -32,6 +32,8 @@ const KIND_TRANSFER_OFFER_STATUS: u8 = 14;
 const KIND_TRANSFER_OFFER_STATUS_ACK: u8 = 15;
 const KIND_PROFILE_REQUEST: u8 = 16;
 const KIND_PROFILE_RESPONSE: u8 = 17;
+const KIND_UNPAIR: u8 = 18;
+const KIND_UNPAIR_ACK: u8 = 19;
 
 const HASH_LEN: usize = 32;
 const SIGNATURE_LEN: usize = 64;
@@ -97,6 +99,12 @@ pub(crate) enum IncomingRequest<'a> {
         status: OfferStatusCode,
     },
     Profile,
+    Unpair,
+}
+
+pub(crate) enum UnpairAckResponse {
+    Accepted,
+    Error(String),
 }
 
 pub(crate) enum OfferStatusAckResponse {
@@ -317,6 +325,12 @@ pub(crate) fn decode_incoming_request(frame: &[u8]) -> Result<IncomingRequest<'_
             }
             Ok(IncomingRequest::Profile)
         }
+        KIND_UNPAIR => {
+            if !payload.is_empty() {
+                return Err(P2pError::Protocol("unpair request must be empty".into()));
+            }
+            Ok(IncomingRequest::Unpair)
+        }
         other => Err(P2pError::Protocol(format!(
             "unexpected request kind {other}"
         ))),
@@ -485,6 +499,27 @@ pub(crate) fn decode_transfer_offer_status_ack(frame: &[u8]) -> Result<OfferStat
 
 pub(crate) fn encode_profile_request() -> Result<Vec<u8>> {
     encode_frame(KIND_PROFILE_REQUEST, &[])
+}
+
+pub(crate) fn encode_unpair_request() -> Result<Vec<u8>> {
+    encode_frame(KIND_UNPAIR, &[])
+}
+
+pub(crate) fn encode_unpair_ack() -> Vec<u8> {
+    encode_frame(KIND_UNPAIR_ACK, &[]).unwrap_or_default()
+}
+
+pub(crate) fn decode_unpair_ack(frame: &[u8]) -> Result<UnpairAckResponse> {
+    let (kind, payload) = decode_frame(frame)?;
+    match kind {
+        KIND_UNPAIR_ACK => Ok(UnpairAckResponse::Accepted),
+        KIND_ERROR => Ok(UnpairAckResponse::Error(
+            String::from_utf8_lossy(payload).into_owned(),
+        )),
+        other => Err(P2pError::Protocol(format!(
+            "unexpected unpair ack kind {other}"
+        ))),
+    }
 }
 
 fn push_len_string(out: &mut Vec<u8>, value: &str) -> Result<()> {

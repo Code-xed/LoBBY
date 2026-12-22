@@ -258,14 +258,36 @@ class DesktopRemoteP2pHomeController(
                     )
                 }
                 val updates = active.takeOfferStatusUpdates()
+                val remoteUnpairs = active.takeRemoteUnpairs()
+                if (remoteUnpairs.isNotEmpty()) {
+                    remoteUnpairs.forEach { unpaired ->
+                        evictConnection(unpaired)
+                        peerAddresses.remove(unpaired)
+                        peerProfiles.remove(unpaired)
+                    }
+                    persistState(active)
+                }
                 Triple(
-                    if (added != null) buildPeerList(active) else list,
+                    if (added != null || remoteUnpairs.isNotEmpty()) buildPeerList(active) else list,
                     added to offers,
-                    updates
+                    updates to remoteUnpairs
                 )
             }
-            val (peers, addedAndOffers, updates) = polled
+            val (peers, addedAndOffers, updatesAndUnpairs) = polled
             val (newlyAdded, newOffers) = addedAndOffers
+            val (updates, remoteUnpairs) = updatesAndUnpairs
+            if (remoteUnpairs.isNotEmpty()) {
+                val removedSet = remoteUnpairs.toSet()
+                DesktopNotifier.notify(
+                    "Direct P2P unpaired",
+                    "Peer ${shortPeerId(remoteUnpairs.first())} removed pairing"
+                )
+                state = state.copy(
+                    incomingOffers = state.incomingOffers.filterNot { it.senderPeerId in removedSet },
+                    outgoingOffers = state.outgoingOffers.filterNot { it.peerId in removedSet },
+                    status = "Peer ${shortPeerId(remoteUnpairs.first())} removed pairing"
+                )
+            }
             if (newOffers.isNotEmpty()) {
                 val first = newOffers.first()
                 DesktopNotifier.notify(
@@ -473,16 +495,70 @@ class DesktopRemoteP2pHomeController(
     }
 
     override suspend fun revokePeer(peerId: String) {
-        val active = requireRunningNode() ?: return
-        val peers = withContext(Dispatchers.IO) {
-            evictConnection(peerId)
-            active.revokePeer(peerId)
-            peerAddresses.remove(peerId)
-            peerProfiles.remove(peerId)
-            persistState(active)
-            buildPeerList(active)
+        val active = node
+        val label = peerLabel(peerId)
+        val currentPeers = state.trustedPeers.filterNot { it.peerId == peerId }
+        state = state.copy(
+            trustedPeers = currentPeers,
+            incomingOffers = state.incomingOffers.filterNot { it.senderPeerId == peerId },
+            outgoingOffers = state.outgoingOffers.filterNot { it.peerId == peerId },
+            status = "Removing $label…"
+        )
+        val (peers, notified) = withContext(Dispatchers.IO) {
+            var toldRemote = false
+            if (active != null) {
+                runCatching {
+                    withTimeout(3_000) {
+                        getOrConnect(active, peerId).sendUnpair()
+                        toldRemote = true
+                    }
+                }
+                evictConnection(peerId)
+                runCatching { active.revokePeer(peerId) }
+                peerAddresses.remove(peerId)
+                peerProfiles.remove(peerId)
+                persistState(active)
+                buildPeerList(active) to toldRemote
+            } else {
+                peerAddresses.remove(peerId)
+                peerProfiles.remove(peerId)
+                removePeerFromDisk(peerId)
+                currentPeers to false
+            }
         }
-        state = state.copy(trustedPeers = peers, status = "Removed peer ${shortPeerId(peerId)}")
+        state = state.copy(
+            trustedPeers = peers,
+            incomingOffers = state.incomingOffers.filterNot { it.senderPeerId == peerId },
+            outgoingOffers = state.outgoingOffers.filterNot { it.peerId == peerId },
+            status = if (notified) "Unpaired $label on both devices" else "Removed $label"
+        )
+    }
+
+    private fun removePeerFromDisk(peerId: String) {
+        runCatching {
+            if (trustSnapshotFile.isFile) {
+                val json = JSONObject(trustSnapshotFile.readText())
+                val trusted = json.optJSONArray("trusted")
+                if (trusted != null) {
+                    val kept = JSONArray()
+                    for (i in 0 until trusted.length()) {
+                        val item = trusted.getJSONObject(i)
+                        if (item.optString("peerId") != peerId) kept.put(item)
+                    }
+                    json.put("trusted", kept)
+                }
+                val revoked = json.optJSONArray("revoked") ?: JSONArray()
+                revoked.put(
+                    JSONObject()
+                        .put("peerId", peerId)
+                        .put("revokedAtUnixSecs", System.currentTimeMillis() / 1000L)
+                )
+                json.put("revoked", revoked)
+                json.optJSONObject("peerAddrs")?.remove(peerId)
+                json.optJSONObject("peerProfiles")?.remove(peerId)
+                trustSnapshotFile.writeText(json.toString())
+            }
+        }
     }
 
     suspend fun sendFilesToPeer(files: List<File>, peerId: String) {

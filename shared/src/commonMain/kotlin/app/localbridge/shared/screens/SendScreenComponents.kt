@@ -588,10 +588,12 @@ internal fun SendTargetAndActionsSection(
     isTrustedDevice: (DiscoveredDevice) -> Boolean,
     onPickFiles: () -> Unit,
     onSelectDevice: (DiscoveredDevice) -> Unit,
+    onDeselectDevice: () -> Unit = {},
     onPairDevice: (DiscoveredDevice) -> Unit,
     onStartTransfer: (DiscoveredDevice) -> Unit,
     onCancelTransfer: () -> Unit,
     onUseWebdavFallback: () -> Unit,
+    showWebdavFallback: Boolean = true,
     onOpenDeviceInBrowser: (DiscoveredDevice) -> Unit
 ) {
     val feedback = LocalFeedback.current
@@ -619,8 +621,27 @@ internal fun SendTargetAndActionsSection(
                     }
                 } else {
                     nearbyDevices.forEachIndexed { index, device ->
-                        val isSelected = selectedDevice?.baseUrl == device.baseUrl
-                        val isTrusted = isTrustedDevice(device)
+                        val isRemoteP2p = device.host.startsWith("remotep2p://")
+                        val isWifiDirect = device.host.startsWith("p2p://")
+                        val isSelected = selectedDevice != null &&
+                            selectedDevice.host == device.host &&
+                            selectedDevice.port == device.port &&
+                            selectedDevice.deviceId == device.deviceId
+                        val isTrusted = isRemoteP2p || isTrustedDevice(device)
+                        val modeTag = when {
+                            isRemoteP2p -> "Direct P2P"
+                            isWifiDirect -> "Wi-Fi Direct"
+                            else -> "LAN"
+                        }
+                        val subtitle = when {
+                            isRemoteP2p -> {
+                                val raw = device.host.removePrefix("remotep2p://")
+                                val short = if (raw.length <= 12) raw else "${raw.take(6)}…${raw.takeLast(4)}"
+                                "${device.platform.label} · ID $short"
+                            }
+                            isWifiDirect -> "${device.platform.label} · 5 GHz direct"
+                            else -> "${device.platform.label} · ${device.host}:${device.port}"
+                        }
                         LobbyGroupItem(
                             index = index,
                             count = listCount,
@@ -628,11 +649,13 @@ internal fun SendTargetAndActionsSection(
                             enabled = !sending,
                             onClick = {
                                 feedback.playSound(SoundEvent.DEVICE_SELECT)
-                                onSelectDevice(device)
+                                if (isSelected) onDeselectDevice() else onSelectDevice(device)
                             }
                         ) {
                             Row(
-                                Modifier.padding(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -646,26 +669,86 @@ internal fun SendTargetAndActionsSection(
                                     state = if (isSelected) AvatarState.Selected else AvatarState.Idle,
                                     modifier = Modifier.lobbyAnchor("device:${device.baseUrl}")
                                 )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(device.name.removePrefix("LoBBY-"), color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = device.name.removePrefix("LoBBY-"),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (isRemoteP2p) {
+                                                MaterialTheme.colorScheme.tertiaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                            }
+                                        ) {
+                                            Text(
+                                                text = modeTag,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isRemoteP2p) {
+                                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        "${device.platform.label} · ${device.host}:${device.port}",
+                                        text = subtitle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontFamily = JetBrainsMonoFamily(),
-                                        fontSize = 11.sp
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        if (isTrusted) "Paired · Trusted" else "Not paired yet",
-                                        color = if (isTrusted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 10.sp
+                                        text = if (isTrusted) "Paired · Encrypted" else "Not paired yet",
+                                        color = if (isTrusted) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (isTrusted) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1
                                     )
                                 }
-                                Text(
-                                    if (isSelected) "Selected ✓" else "Select",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (isSelected) "Selected ✓" else "Select",
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        },
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -727,33 +810,40 @@ internal fun SendTargetAndActionsSection(
                 Text(transferStatus, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
             }
 
-            val browserRowCount = if (selectedDevice != null) 2 else 1
-            LobbySection(title = "Browser & WebDAV", accent = MaterialTheme.colorScheme.secondary) {
-                LobbyGroupItem(index = 0, count = browserRowCount) {
-                    SettingsRow(
-                        title = "WebDAV & QR fallback",
-                        subtitle = "Share with any device via browser",
-                        icon = PhosphorIcons.Bold.QrCode,
-                        accent = MaterialTheme.colorScheme.secondary,
-                        onClick = if (!sending) {
-                            {
-                                feedback.selection()
-                                onUseWebdavFallback()
-                            }
-                        } else null
-                    )
-                }
-                selectedDevice?.let { target ->
-                    LobbyGroupItem(index = 1, count = browserRowCount) {
+            val selectedIsHttpPeer = selectedDevice != null &&
+                !selectedDevice.host.startsWith("remotep2p://") &&
+                !selectedDevice.host.startsWith("p2p://")
+            if (showWebdavFallback) {
+                val browserRowCount = if (selectedIsHttpPeer) 2 else 1
+                LobbySection(title = "Browser & WebDAV", accent = MaterialTheme.colorScheme.secondary) {
+                    LobbyGroupItem(index = 0, count = browserRowCount) {
                         SettingsRow(
-                            title = "Open ${target.name.removePrefix("LoBBY-")} in browser",
-                            subtitle = target.baseUrl,
-                            icon = PhosphorIcons.Bold.Broadcast,
+                            title = "WebDAV & QR fallback",
+                            subtitle = "Share with any device via browser",
+                            icon = PhosphorIcons.Bold.QrCode,
                             accent = MaterialTheme.colorScheme.secondary,
                             onClick = if (!sending) {
-                                { onOpenDeviceInBrowser(target) }
+                                {
+                                    feedback.selection()
+                                    onUseWebdavFallback()
+                                }
                             } else null
                         )
+                    }
+                    if (selectedIsHttpPeer) {
+                        selectedDevice?.let { target ->
+                            LobbyGroupItem(index = 1, count = browserRowCount) {
+                                SettingsRow(
+                                    title = "Open ${target.name.removePrefix("LoBBY-")} in browser",
+                                    subtitle = target.baseUrl,
+                                    icon = PhosphorIcons.Bold.Broadcast,
+                                    accent = MaterialTheme.colorScheme.secondary,
+                                    onClick = if (!sending) {
+                                        { onOpenDeviceInBrowser(target) }
+                                    } else null
+                                )
+                            }
+                        }
                     }
                 }
             }

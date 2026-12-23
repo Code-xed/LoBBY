@@ -267,7 +267,6 @@ fun SendScreen(
         pairingInProgress = pairingInProgress,
         transferStatus = transferStatus,
         isTrustedDevice = isTrustedDevice,
-        onPickFiles = onPickFiles,
         onSelectDevice = onSelectDevice,
         onDeselectDevice = onDeselectDevice,
         onPairDevice = onPairDevice,

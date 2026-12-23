@@ -62,6 +62,7 @@ object ConfigBackupStore {
             .put("website_uri", main.getString("website_uri", null))
             .put("auto_stop_minutes", main.getInt("auto_stop_minutes", LobbyServerService.DEFAULT_AUTO_STOP_MINUTES))
             .put("storage_onboarding_shown", main.getBoolean("storage_onboarding_shown", false))
+            .put("whats_new_seen_release_id", main.getString("whats_new_seen_release_id", null))
             .put("auto_accept_trusted", security.getBoolean("auto_accept_trusted", false))
             .put("receive_without_confirmation", security.getBoolean("receive_without_confirmation", false))
             .put("remote_p2p_peer_meta", security.getString("remote_p2p_peer_meta", null))
@@ -134,6 +135,7 @@ object ConfigBackupStore {
             mainChanged = true
         }
         restoreBool("storage_onboarding_shown")
+        restoreString("whats_new_seen_release_id")
         if (mainChanged) mainEd.apply()
 
         val sec = appCtx.getSharedPreferences(PREFS_SECURITY, Context.MODE_PRIVATE)

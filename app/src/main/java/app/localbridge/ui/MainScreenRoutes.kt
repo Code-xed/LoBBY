@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +95,7 @@ internal fun MainScreenRoutes(
     appearance: LobbyAppearanceController,
     discoveryStorage: DiscoveryAndStorageController,
     transfer: TransferSessionController,
+    remoteP2pHomeController: AndroidRemoteP2pHomeController,
     historyListState: LazyListState,
     runOnUi: (() -> Unit) -> Unit,
     onRequestWifiDirectPermission: (String) -> Unit,
@@ -117,14 +117,6 @@ internal fun MainScreenRoutes(
     val dateFormatter = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
     val remoteP2pDiagnostics = remember(context) {
         AndroidRemoteP2pDiagnosticsProvider(context.applicationContext)
-    }
-    val remoteP2pHomeController = remember(context) {
-        AndroidRemoteP2pHomeController(
-            context = context.applicationContext,
-            onHistoryUpdated = {
-                runOnUi { transfer.refreshHistory(navigator.currentRoute.toLegacyPageId()) }
-            }
-        )
     }
     val remoteP2pScope = rememberCoroutineScope()
     var remoteP2pSendJob by remember { mutableStateOf<Job?>(null) }
@@ -409,9 +401,6 @@ internal fun MainScreenRoutes(
                 }
             }
         )
-    }
-    DisposableEffect(remoteP2pHomeController) {
-        onDispose { remoteP2pHomeController.release() }
     }
     LaunchedEffect(discoveryStorage.transportMode, remoteP2pHomeController.available) {
         if (discoveryStorage.transportMode == DiscoveryTransportMode.REMOTE_P2P &&

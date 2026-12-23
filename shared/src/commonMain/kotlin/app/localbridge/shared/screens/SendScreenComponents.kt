@@ -1,7 +1,11 @@
 package app.localbridge.shared.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DiscoveredDevice
+import app.localbridge.shared.DeviceTransportUi
 import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.ManropeFamily
@@ -46,9 +52,11 @@ import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.SectionLabel
 import app.localbridge.shared.SendPhase
 import app.localbridge.shared.TransferProgress
+import app.localbridge.shared.cleanDisplayName
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.FilePreviewStack
+import app.localbridge.shared.components.LobbyDialog
 import app.localbridge.shared.components.LobbyFluidSheet
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyOutlinedButton
@@ -57,6 +65,8 @@ import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.SettingsRow
 import app.localbridge.shared.components.SheetHeader
 import app.localbridge.shared.components.TonalIconChip
+import app.localbridge.shared.detailAddress
+import app.localbridge.shared.transportUi
 import app.localbridge.shared.design.LocalAnimationMode
 import app.localbridge.shared.design.lobbyPressable
 import app.localbridge.shared.design.lobbyReveal
@@ -118,7 +128,7 @@ internal fun SendQueuedFilesSection(
                             sizeDp = 50
                         )
                         Text(
-                            "Choose files or folders to send",
+                            "Tap to choose files or folders",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -586,7 +596,6 @@ internal fun SendTargetAndActionsSection(
     pairingInProgress: Boolean,
     transferStatus: String,
     isTrustedDevice: (DiscoveredDevice) -> Boolean,
-    onPickFiles: () -> Unit,
     onSelectDevice: (DiscoveredDevice) -> Unit,
     onDeselectDevice: () -> Unit = {},
     onPairDevice: (DiscoveredDevice) -> Unit,
@@ -599,11 +608,11 @@ internal fun SendTargetAndActionsSection(
     val feedback = LocalFeedback.current
     val dropletController = LocalDropletController.current
     val animationMode = LocalAnimationMode.current
+    var detailDevice by remember { mutableStateOf<DiscoveredDevice?>(null) }
 
     Box(Modifier.lobbyReveal(2, key = "sendTo")) {
         val selectedPeer = selectedDevice
         val selectedPeerTrusted = selectedPeer?.let(isTrustedDevice) == true
-        val listCount = if (nearbyDevices.isEmpty()) 1 else nearbyDevices.size
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             LobbySection(title = "Send to", accent = MaterialTheme.colorScheme.primary) {
                 if (nearbyDevices.isEmpty()) {
@@ -620,134 +629,52 @@ internal fun SendTargetAndActionsSection(
                         )
                     }
                 } else {
-                    nearbyDevices.forEachIndexed { index, device ->
-                        val isRemoteP2p = device.host.startsWith("remotep2p://")
-                        val isWifiDirect = device.host.startsWith("p2p://")
-                        val isSelected = selectedDevice != null &&
-                            selectedDevice.host == device.host &&
-                            selectedDevice.port == device.port &&
-                            selectedDevice.deviceId == device.deviceId
-                        val isTrusted = isRemoteP2p || isTrustedDevice(device)
-                        val modeTag = when {
-                            isRemoteP2p -> "Direct P2P"
-                            isWifiDirect -> "Wi-Fi Direct"
-                            else -> "LAN"
-                        }
-                        val subtitle = when {
-                            isRemoteP2p -> {
-                                val raw = device.host.removePrefix("remotep2p://")
-                                val short = if (raw.length <= 12) raw else "${raw.take(6)}…${raw.takeLast(4)}"
-                                "${device.platform.label} · ID $short"
-                            }
-                            isWifiDirect -> "${device.platform.label} · 5 GHz direct"
-                            else -> "${device.platform.label} · ${device.host}:${device.port}"
-                        }
-                        LobbyGroupItem(
-                            index = index,
-                            count = listCount,
-                            selected = isSelected,
-                            enabled = !sending,
-                            onClick = {
-                                feedback.playSound(SoundEvent.DEVICE_SELECT)
-                                if (isSelected) onDeselectDevice() else onSelectDevice(device)
-                            }
+                    LobbyGroupItem(index = 0, count = 1) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                DeviceAvatarV2(
-                                    name = device.name,
-                                    trusted = isTrusted,
-                                    platform = device.platform,
-                                    size = 46.dp,
-                                    avatarId = device.avatarId,
-                                    avatarColorId = device.avatarColorId,
-                                    state = if (isSelected) AvatarState.Selected else AvatarState.Idle,
-                                    modifier = Modifier.lobbyAnchor("device:${device.baseUrl}")
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                            Text(
+                                text = "Tap to select · Long-press for details",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 2.dp)
+                            )
+                            nearbyDevices.chunked(3).forEach { rowDevices ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = device.name.removePrefix("LoBBY-"),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 14.5.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (isRemoteP2p) {
-                                                MaterialTheme.colorScheme.tertiaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                    rowDevices.forEach { device ->
+                                        val transport = device.transportUi()
+                                        val isRemoteP2p = transport == DeviceTransportUi.DIRECT_P2P
+                                        val isSelected = selectedDevice != null &&
+                                            selectedDevice.host == device.host &&
+                                            selectedDevice.port == device.port &&
+                                            selectedDevice.deviceId == device.deviceId
+                                        val isTrusted = isRemoteP2p || isTrustedDevice(device)
+                                        SendDeviceGridCell(
+                                            device = device,
+                                            transport = transport,
+                                            selected = isSelected,
+                                            trusted = isTrusted,
+                                            enabled = !sending,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                feedback.playSound(SoundEvent.DEVICE_SELECT)
+                                                if (isSelected) onDeselectDevice() else onSelectDevice(device)
+                                            },
+                                            onLongClick = {
+                                                feedback.playHaptic(HapticEvent.LIGHT)
+                                                detailDevice = device
                                             }
-                                        ) {
-                                            Text(
-                                                text = modeTag,
-                                                fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isRemoteP2p) {
-                                                    MaterialTheme.colorScheme.onTertiaryContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                                maxLines = 1
-                                            )
-                                        }
+                                        )
                                     }
-                                    Text(
-                                        text = subtitle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontFamily = JetBrainsMonoFamily(),
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = if (isTrusted) "Paired · Encrypted" else "Not paired yet",
-                                        color = if (isTrusted) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        fontSize = 10.5.sp,
-                                        fontWeight = if (isTrusted) FontWeight.SemiBold else FontWeight.Normal,
-                                        maxLines = 1
-                                    )
-                                }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                    repeat(3 - rowDevices.size) {
+                                        Spacer(Modifier.weight(1f))
                                     }
-                                ) {
-                                    Text(
-                                        text = if (isSelected) "Selected ✓" else "Select",
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        },
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.5.sp,
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }
@@ -763,21 +690,17 @@ internal fun SendTargetAndActionsSection(
                 ) { Text(if (pairingInProgress) "Pairing…" else "Pair this device (optional)") }
             }
 
-            LobbyPrimaryButton(
-                text = when {
-                    sending -> "Sending…"
-                    selectedFilesCount == 0 -> "Choose files & folders"
-                    selectedPeer == null -> "Pick a device above"
-                    else -> "Send $selectedFilesCount ${if (selectedFilesCount == 1) "file" else "files"}"
-                },
-                icon = if (selectedFilesCount == 0 && !sending) PhosphorIcons.Bold.FolderOpen else PhosphorIcons.Bold.PaperPlaneTilt,
-                loading = sending,
-                enabled = !sending && (selectedFilesCount == 0 || selectedPeer != null),
-                onClick = {
-                    if (selectedFilesCount == 0) {
-                        feedback.selection()
-                        onPickFiles()
-                    } else {
+            if (selectedFilesCount > 0) {
+                LobbyPrimaryButton(
+                    text = when {
+                        sending -> "Sending…"
+                        selectedPeer == null -> "Pick a device above"
+                        else -> "Send $selectedFilesCount ${if (selectedFilesCount == 1) "file" else "files"}"
+                    },
+                    icon = PhosphorIcons.Bold.PaperPlaneTilt,
+                    loading = sending,
+                    enabled = !sending && selectedPeer != null,
+                    onClick = {
                         selectedPeer?.let { target ->
                             feedback.playHaptic(HapticEvent.MEDIUM)
                             dropletController?.launch(
@@ -788,10 +711,10 @@ internal fun SendTargetAndActionsSection(
                             )
                             onStartTransfer(target)
                         }
-                    }
-                },
-                modifier = Modifier.lobbyAnchor("sendButton")
-            )
+                    },
+                    modifier = Modifier.lobbyAnchor("sendButton")
+                )
+            }
 
             if (sending) {
                 LobbyOutlinedButton(
@@ -848,6 +771,195 @@ internal fun SendTargetAndActionsSection(
                 }
             }
         }
+    }
+
+    detailDevice?.let { device ->
+        val transport = device.transportUi()
+        val isTrusted = transport == DeviceTransportUi.DIRECT_P2P || isTrustedDevice(device)
+        val isSelected = selectedDevice != null &&
+            selectedDevice.host == device.host &&
+            selectedDevice.port == device.port &&
+            selectedDevice.deviceId == device.deviceId
+        SendDeviceDetailsDialog(
+            device = device,
+            transport = transport,
+            trusted = isTrusted,
+            selected = isSelected,
+            onDismissRequest = { detailDevice = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SendDeviceGridCell(
+    device: DiscoveredDevice,
+    transport: DeviceTransportUi,
+    selected: Boolean,
+    trusted: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cellShape = RoundedCornerShape(16.dp)
+    val cellBg by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        label = "sendDeviceCellBg"
+    )
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    }
+    val tagContainer = when (transport) {
+        DeviceTransportUi.DIRECT_P2P -> MaterialTheme.colorScheme.tertiaryContainer
+        DeviceTransportUi.WIFI_DIRECT -> MaterialTheme.colorScheme.secondaryContainer
+        DeviceTransportUi.LAN -> MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val tagContent = when (transport) {
+        DeviceTransportUi.DIRECT_P2P -> MaterialTheme.colorScheme.onTertiaryContainer
+        DeviceTransportUi.WIFI_DIRECT -> MaterialTheme.colorScheme.onSecondaryContainer
+        DeviceTransportUi.LAN -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        shape = cellShape,
+        color = cellBg,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier
+            .clip(cellShape)
+            .combinedClickable(
+                enabled = enabled,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            DeviceAvatarV2(
+                name = device.name,
+                trusted = trusted,
+                platform = device.platform,
+                size = 52.dp,
+                avatarId = device.avatarId,
+                avatarColorId = device.avatarColorId,
+                state = if (selected) AvatarState.Selected else AvatarState.Idle,
+                modifier = Modifier.lobbyAnchor("device:${device.baseUrl}")
+            )
+            Text(
+                text = device.cleanDisplayName(),
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Surface(
+                shape = CircleShape,
+                color = tagContainer
+            ) {
+                Text(
+                    text = transport.badge,
+                    color = tagContent,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SendDeviceDetailsDialog(
+    device: DiscoveredDevice,
+    transport: DeviceTransportUi,
+    trusted: Boolean,
+    selected: Boolean,
+    onDismissRequest: () -> Unit
+) {
+    LobbyDialog(
+        onDismissRequest = onDismissRequest,
+        title = {
+            Text(
+                text = device.cleanDisplayName(),
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SendDeviceDetailRow(label = "Platform", value = device.platform.label)
+                SendDeviceDetailRow(
+                    label = "Transport",
+                    value = "${transport.title} · ${transport.detail}"
+                )
+                SendDeviceDetailRow(
+                    label = "Pairing",
+                    value = if (trusted) "Paired · Encrypted" else "Not paired yet"
+                )
+                SendDeviceDetailRow(
+                    label = "Selection",
+                    value = if (selected) "Selected to send" else "Not selected"
+                )
+                SendDeviceDetailRow(
+                    label = when (transport) {
+                        DeviceTransportUi.DIRECT_P2P -> "Peer ID"
+                        DeviceTransportUi.WIFI_DIRECT -> "Wi-Fi Direct address"
+                        DeviceTransportUi.LAN -> "Local address"
+                    },
+                    value = device.detailAddress(),
+                    monospace = true
+                )
+                val deviceId = device.deviceId?.trim().orEmpty()
+                val peerId = if (transport == DeviceTransportUi.DIRECT_P2P) {
+                    device.host.removePrefix("remotep2p://")
+                } else {
+                    ""
+                }
+                if (deviceId.isNotBlank() && deviceId != peerId) {
+                    SendDeviceDetailRow(label = "Device ID", value = deviceId, monospace = true)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text("Close")
+            }
+        }
+    )
+}
+
+@Composable
+private fun SendDeviceDetailRow(
+    label: String,
+    value: String,
+    monospace: Boolean = false
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            text = value,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = if (monospace) 11.sp else 13.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = if (monospace) JetBrainsMonoFamily() else null
+        )
     }
 }
 

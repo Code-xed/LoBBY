@@ -31,12 +31,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import app.localbridge.p2p.AndroidRemoteP2pHomeController
 import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.ExpressiveNavBar
 import app.localbridge.shared.LobbyExpressiveTheme
 import app.localbridge.shared.components.LocalFluidSheetBackSetter
 import app.localbridge.shared.nav.LobbyRoute
 import app.localbridge.shared.nav.rememberLobbyNavigator
+import app.localbridge.shared.screens.WhatsNewCatalog
+import app.localbridge.shared.screens.WhatsNewFeature
 import app.localbridge.shared.send.DropletLayer
 import app.localbridge.state.DiscoveryAndStorageController
 import app.localbridge.state.LobbyAppearanceController
@@ -100,6 +103,8 @@ class MainActivity : ComponentActivity() {
             var splashPlayTrigger by remember { mutableIntStateOf(0) }
             var appActive by remember { mutableStateOf(true) }
             var showFirstLaunchGuide by remember { mutableStateOf(false) }
+            var firstLaunchGuideFromFreshInstall by remember { mutableStateOf(false) }
+            var showWhatsNew by remember { mutableStateOf(false) }
             var storagePermissionDialog by remember { mutableStateOf(false) }
             var showExitConfirmDialog by remember { mutableStateOf(false) }
             var qrDialog by remember { mutableStateOf(false) }
@@ -200,16 +205,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(showSplashOverlay) {
-                if (!showSplashOverlay) {
-                    if (!store.prefs.getBoolean("first_launch_guide_done", false)) {
-                        showFirstLaunchGuide = true
-                    } else if (discoveryStorage.evaluateStoragePrompt()) {
-                        storagePermissionDialog = true
-                    }
-                }
-            }
-
             LobbyExpressiveTheme(
                 themeMode = appearance.themeMode,
                 themePack = appearance.themePack,
@@ -231,6 +226,41 @@ class MainActivity : ComponentActivity() {
                     }
                 )
                 val page = navigator.currentRoute.toLegacyPageId()
+                val remoteP2pHomeController = remember {
+                    AndroidRemoteP2pHomeController(
+                        context = applicationContext,
+                        onHistoryUpdated = {
+                            runOnUiThread { transfer.refreshHistory(navigator.currentRoute.toLegacyPageId()) }
+                        }
+                    )
+                }
+                DisposableEffect(remoteP2pHomeController) {
+                    onDispose { remoteP2pHomeController.release() }
+                }
+                val whatsNewRelease = remember(remoteP2pHomeController.available) {
+                    WhatsNewCatalog.latestRelease(
+                        availableFeatures = if (remoteP2pHomeController.available) {
+                            setOf(WhatsNewFeature.DIRECT_P2P)
+                        } else {
+                            emptySet()
+                        }
+                    )
+                }
+                LaunchedEffect(showSplashOverlay, whatsNewRelease?.id) {
+                    if (!showSplashOverlay) {
+                        if (!store.prefs.getBoolean("first_launch_guide_done", false)) {
+                            firstLaunchGuideFromFreshInstall = true
+                            showFirstLaunchGuide = true
+                        } else if (
+                            whatsNewRelease != null &&
+                            store.seenWhatsNewReleaseId() != whatsNewRelease.id
+                        ) {
+                            showWhatsNew = true
+                        } else if (discoveryStorage.evaluateStoragePrompt()) {
+                            storagePermissionDialog = true
+                        }
+                    }
+                }
                 LaunchedEffect(page) { LobbyServerService.noteActivity() }
                 val historyListState = rememberLazyListState()
 
@@ -377,7 +407,11 @@ class MainActivity : ComponentActivity() {
                                     splashPlayTrigger++
                                     showSplashOverlay = true
                                 },
-                                onLaunchOnboarding = { showFirstLaunchGuide = true },
+                                onLaunchOnboarding = {
+                                    firstLaunchGuideFromFreshInstall = false
+                                    showFirstLaunchGuide = true
+                                },
+                                remoteP2pHomeController = remoteP2pHomeController,
                                 pendingP2pLink = pendingP2pLink,
                                 onConsumePendingP2pLink = { pendingP2pLink = null }
                             )
@@ -404,7 +438,21 @@ class MainActivity : ComponentActivity() {
                                 splashPlayTrigger = splashPlayTrigger,
                                 onFinishSplash = { showSplashOverlay = false },
                                 showFirstLaunchGuide = showFirstLaunchGuide,
-                                onFinishFirstLaunchGuide = { showFirstLaunchGuide = false },
+                                onFinishFirstLaunchGuide = {
+                                    showFirstLaunchGuide = false
+                                    if (firstLaunchGuideFromFreshInstall) {
+                                        firstLaunchGuideFromFreshInstall = false
+                                        whatsNewRelease?.let { store.markWhatsNewSeen(it.id) }
+                                    }
+                                },
+                                whatsNewRelease = whatsNewRelease,
+                                showWhatsNew = showWhatsNew,
+                                onFinishWhatsNew = {
+                                    showWhatsNew = false
+                                    if (discoveryStorage.evaluateStoragePrompt()) {
+                                        storagePermissionDialog = true
+                                    }
+                                },
                                 storagePermissionDialog = storagePermissionDialog,
                                 onDismissStorageDialog = { storagePermissionDialog = false },
                                 showExitConfirmDialog = showExitConfirmDialog,

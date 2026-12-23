@@ -42,6 +42,7 @@ internal fun LobbyDesktopContent(
         themeMode = controller.settings.themeMode,
         themePack = controller.settings.themePack,
         themeDefinition = LobbyThemeRegistry.resolveDefinition(controller.settings.themeId),
+        paletteId = controller.settings.paletteId,
         animationMode = animationMode,
         appActive = appActive
     ) {

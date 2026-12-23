@@ -3,6 +3,7 @@ package app.localbridge.desktop.core
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TrustedPeerInfo
+import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.presets.LobbyBuiltInThemes
 import java.io.File
@@ -76,6 +77,17 @@ class ProfileStoreTest {
         val migrated = store.load()
         assertEquals(LobbyBuiltInThemes.ID_APPLE_GLASS, migrated.themeId)
         assertEquals(LobbyThemePack.IOS_GLASS, migrated.themePack)
+    }
+
+    @Test
+    fun `settings persist palette collection and normalize unknown ids`() {
+        val dir = Files.createTempDirectory("lobby-palette").toFile()
+        val store = SettingsStore(dir)
+        store.save(DesktopSettings(paletteId = LobbyPaletteCollections.Orchid.id))
+        assertEquals(LobbyPaletteCollections.Orchid.id, store.load().paletteId)
+
+        File(dir, "settings.json").writeText("""{"paletteId":"does_not_exist"}""")
+        assertEquals(LobbyPaletteCollections.ID_THEME_DEFAULT, store.load().paletteId)
     }
 
     @Test

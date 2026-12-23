@@ -6,9 +6,11 @@ import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyDesignFamily
 import app.localbridge.shared.design.LobbyDockStyle
 import app.localbridge.shared.design.LobbyMotion
+import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyProgressStyle
 import app.localbridge.shared.design.LobbySwitchStyle
 import app.localbridge.shared.design.LobbyThemeRegistry
+import app.localbridge.shared.design.withPalette
 import app.localbridge.shared.design.presets.LobbyBuiltInThemes
 import app.localbridge.shared.design.tokens.ColorTokenParser
 import app.localbridge.shared.design.tokens.ThemeTokenImporter
@@ -167,6 +169,86 @@ class ThemeTokenEngineTest {
         assertEquals(theme.shapes.cardRadiusDp, imported.shapes.cardRadiusDp)
         assertEquals(theme.surfaces.glassTintStrength, imported.surfaces.glassTintStrength)
         assertTrue(LobbyThemeRegistry.resolveSpec(imported, isDark = false).isGlass)
+    }
+
+    @Test
+    fun paletteCollectionsDeriveAccessibleTokensAndPreserveThemeStructure() {
+        assertEquals(8, LobbyPaletteCollections.all.size)
+        assertEquals(
+            LobbyPaletteCollections.all.size,
+            LobbyPaletteCollections.all.map { it.id }.distinct().size
+        )
+        assertEquals(LobbyPaletteCollections.ID_THEME_DEFAULT, LobbyPaletteCollections.normalizeId("missing"))
+        assertEquals(LobbyPaletteCollections.Cobalt.id, LobbyPaletteCollections.normalizeId(" Cobalt "))
+        assertEquals(null, LobbyPaletteCollections.byId(LobbyPaletteCollections.ID_THEME_DEFAULT))
+
+        LobbyPaletteCollections.all.forEach { palette ->
+            listOf("light" to palette.lightColors, "dark" to palette.darkColors).forEach { (mode, c) ->
+                val textPairs = listOf(
+                    Triple("onBackground/background", c.onBackground, c.background),
+                    Triple("onSurface/surface", c.onSurface, c.surface),
+                    Triple("onSurface/surfaceContainerLow", c.onSurface, c.surfaceContainerLow),
+                    Triple("onSurface/surfaceContainer", c.onSurface, c.surfaceContainer),
+                    Triple("onSurface/surfaceContainerHigh", c.onSurface, c.surfaceContainerHigh),
+                    Triple("onSurface/surfaceContainerHighest", c.onSurface, c.surfaceContainerHighest),
+                    Triple("onSurfaceVariant/surfaceVariant", c.onSurfaceVariant, c.surfaceVariant),
+                    Triple("onSurfaceVariant/surfaceContainerHigh", c.onSurfaceVariant, c.surfaceContainerHigh),
+                    Triple("onSurfaceVariant/surfaceContainerHighest", c.onSurfaceVariant, c.surfaceContainerHighest),
+                    Triple("onPrimary/primary", c.onPrimary, c.primary),
+                    Triple("onPrimaryContainer/primaryContainer", c.onPrimaryContainer, c.primaryContainer),
+                    Triple("onSecondary/secondary", c.onSecondary, c.secondary),
+                    Triple("onSecondaryContainer/secondaryContainer", c.onSecondaryContainer, c.secondaryContainer),
+                    Triple("onTertiary/tertiary", c.onTertiary, c.tertiary),
+                    Triple("onTertiaryContainer/tertiaryContainer", c.onTertiaryContainer, c.tertiaryContainer),
+                    Triple("onError/error", c.onError, c.error),
+                    Triple("error/surface", c.error, c.surface),
+                    Triple("success/surface", c.success, c.surface),
+                    Triple("warning/surface", c.warning, c.surface),
+                    Triple("info/surface", c.info, c.surface),
+                    Triple("link/background", c.link, c.background),
+                    Triple("link/surfaceContainer", c.link, c.surfaceContainer),
+                    Triple("link/surfaceContainerHigh", c.link, c.surfaceContainerHigh),
+                    Triple("focusRing/surface", c.focusRing, c.surface),
+                    Triple("inverseOnSurface/inverseSurface", c.inverseOnSurface, c.inverseSurface)
+                )
+                textPairs.forEach { (label, fg, bg) ->
+                    val ratio = contrastRatio(fg, bg)
+                    assertTrue(ratio >= 4.5f, "${palette.id} $mode $label contrast $ratio is below 4.5:1")
+                }
+                val uiPairs = listOf(
+                    Triple("outline/surface", c.outline, c.surface),
+                    Triple("outline/background", c.outline, c.background),
+                    Triple("outline/surfaceContainerLow", c.outline, c.surfaceContainerLow),
+                    Triple("outline/surfaceContainerHigh", c.outline, c.surfaceContainerHigh),
+                    Triple("outline/surfaceContainerHighest", c.outline, c.surfaceContainerHighest),
+                    Triple("primary/background", c.primary, c.background),
+                    Triple("primary/surface", c.primary, c.surface),
+                    Triple("tertiary/background", c.tertiary, c.background),
+                    Triple("tertiary/surface", c.tertiary, c.surface)
+                )
+                uiPairs.forEach { (label, fg, bg) ->
+                    val ratio = contrastRatio(fg, bg)
+                    assertTrue(ratio >= 3f, "${palette.id} $mode $label contrast $ratio is below 3:1")
+                }
+            }
+        }
+
+        val base = LobbyBuiltInThemes.IosGlassmorphism
+        val recolored = base.withPalette(LobbyPaletteCollections.Orchid.id)
+        assertEquals(base.id, recolored.id)
+        assertEquals(base.name, recolored.name)
+        assertEquals(base.shapes, recolored.shapes)
+        assertEquals(base.surfaces, recolored.surfaces)
+        assertEquals(base.components, recolored.components)
+        assertEquals(LobbyPaletteCollections.Orchid.lightColors, recolored.lightColors)
+        assertEquals(LobbyPaletteCollections.Orchid.darkColors, recolored.darkColors)
+        assertEquals(base, base.withPalette(LobbyPaletteCollections.ID_THEME_DEFAULT))
+        assertEquals(base, base.withPalette("unknown_palette"))
+        assertEquals(
+            LobbyPaletteCollections.Orchid.lightColors,
+            LobbyPaletteCollections.paletteColors("orchid", isDark = false)
+        )
+        assertEquals(null, LobbyPaletteCollections.paletteColors(LobbyPaletteCollections.ID_THEME_DEFAULT, isDark = true))
     }
 
     private fun contrastRatio(a: Color, b: Color): Float {

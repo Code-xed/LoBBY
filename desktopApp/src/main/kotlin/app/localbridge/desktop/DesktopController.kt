@@ -31,6 +31,7 @@ import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.core.LobbyOutgoingStore
 import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.OutgoingCheckpoint
+import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.screens.PairingRequestUi
 import java.io.File
@@ -743,7 +744,8 @@ class DesktopController(
             avatarColorId = app.localbridge.shared.ProfileAvatarColorPreset.fromId(candidate.avatarColorId).id,
             downloadDir = folder.absolutePath,
             webdavDir = webdavFolder.absolutePath,
-            autoOffMinutes = candidate.autoOffMinutes.coerceIn(0, 24 * 60)
+            autoOffMinutes = candidate.autoOffMinutes.coerceIn(0, 24 * 60),
+            paletteId = LobbyPaletteCollections.normalizeId(candidate.paletteId)
         )
         settingsStore.save(updated)
         settings = updated

@@ -10,6 +10,7 @@ import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.core.LobbyBenchmarkCodec
 import app.localbridge.shared.core.LobbyHistoryCodec
 import app.localbridge.shared.core.LobbyPorts
+import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.ThemeMode
 import app.localbridge.shared.design.presets.LobbyBuiltInThemes
@@ -77,7 +78,8 @@ data class DesktopSettings(
     val webdavKeystorePassword: String = "",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val themePack: LobbyThemePack = LobbyThemePack.OBSIDIAN,
-    val themeId: String = LobbyBuiltInThemes.ID_MATERIAL_3
+    val themeId: String = LobbyBuiltInThemes.ID_MATERIAL_3,
+    val paletteId: String = LobbyPaletteCollections.ID_THEME_DEFAULT
 ) {
     fun transferTuning(): TransferTuning =
         if (transferProfile == TransferProfile.CUSTOM) {
@@ -139,6 +141,9 @@ class SettingsStore(private val dataDir: File) {
                 themePack = loadedThemePack,
                 themeId = LobbyBuiltInThemes.migrateLegacyId(
                     json.optString("themeId", loadedThemePack.id)
+                ),
+                paletteId = LobbyPaletteCollections.normalizeId(
+                    json.optString("paletteId", LobbyPaletteCollections.ID_THEME_DEFAULT)
                 )
             )
         }.getOrDefault(DesktopSettings())
@@ -172,6 +177,7 @@ class SettingsStore(private val dataDir: File) {
             .put("themeMode", settings.themeMode.name)
             .put("themePack", settings.themePack.name)
             .put("themeId", settings.themeId)
+            .put("paletteId", LobbyPaletteCollections.normalizeId(settings.paletteId))
         file.writeText(json.toString(), Charsets.UTF_8)
     }
 }

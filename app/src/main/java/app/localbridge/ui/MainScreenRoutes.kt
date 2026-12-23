@@ -1074,7 +1074,9 @@ internal fun MainScreenRoutes(
                         onSelectThemePack = { appearance.selectThemePack(it) },
                         availableThemes = app.localbridge.shared.design.LobbyThemeRegistry.allThemes(appearance.customThemes),
                         activeThemeId = appearance.activeThemeId,
+                        activePaletteId = appearance.activePaletteId,
                         onSelectTheme = { appearance.selectTheme(it) },
+                        onSelectPalette = { appearance.selectPalette(it) },
                         onImportCustomTheme = { imported ->
                             discoveryStorage.status = appearance.importCustomTheme(imported)
                         },

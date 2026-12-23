@@ -54,6 +54,7 @@ import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.QuickToggleTile
 import app.localbridge.shared.components.SettingsHubTile
 import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyThemeDefinition
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.LobbyThemeRegistry
@@ -191,6 +192,8 @@ fun SettingsScreen(
     onSelectThemePack: (LobbyThemePack) -> Unit = {},
     availableThemes: List<LobbyThemeDefinition> = LobbyThemeRegistry.builtInThemes,
     activeThemeId: String = themePack.id,
+    activePaletteId: String = LobbyPaletteCollections.ID_THEME_DEFAULT,
+    onSelectPalette: (String) -> Unit = {},
     onSelectTheme: (LobbyThemeDefinition) -> Unit = { def ->
         onSelectThemePack(if (def.family.isGlassFamily) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN)
     },
@@ -266,6 +269,7 @@ fun SettingsScreen(
         "appearance" -> SettingsAppearancePage(
             availableThemes = availableThemes,
             activeThemeId = activeThemeId,
+            activePaletteId = activePaletteId,
             themeMode = themeMode,
             dynamicColor = dynamicColor,
             radarStyle = radarStyle,
@@ -278,6 +282,7 @@ fun SettingsScreen(
             pendingThemeImportText = pendingThemeImportText,
             onConsumePendingThemeImportText = onConsumePendingThemeImportText,
             onSelectTheme = onSelectTheme,
+            onSelectPalette = onSelectPalette,
             onImportCustomTheme = onImportCustomTheme,
             onImportCustomThemes = onImportCustomThemes,
             onDeleteCustomTheme = onDeleteCustomTheme,

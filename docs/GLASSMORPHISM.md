@@ -76,9 +76,11 @@ theme-pack value still migrates to `apple_glass` for compatibility.
 - `shared/src/commonMain/kotlin/app/localbridge/shared/design/tokens/ThemeTokenImporter.kt`
   — W3C token export/import for the glass tint token and family inference.
 - Android appearance picker and desktop settings both list all built-in themes;
-  desktop saves `themeId` while migrating older `themePack` settings.
+  desktop saves `themeId` while migrating older `themePack` settings. Any preset
+  can also be recolored with the adaptive palette collections in `LobbyPalettes.kt`
+  while keeping its glass surfaces, shapes, and motion.
 - `shared/src/commonTest/kotlin/app/localbridge/shared/ThemeTokenEngineTest.kt`
-  — preset resolution, contrast floors, touch-target floors, and token round-trip.
+  — preset resolution, palette contrast floors, touch-target floors, and token round-trip.
 
 ## Sources
 

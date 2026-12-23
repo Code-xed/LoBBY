@@ -55,6 +55,7 @@ import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbyTextField
 import app.localbridge.shared.components.SettingsToggle
+import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.LobbyThemeRegistry
 import app.localbridge.shared.design.ThemeMode
@@ -96,6 +97,7 @@ internal fun SettingsScreen(controller: DesktopController) {
     var keystorePassword by remember(controller.settings.webdavKeystorePassword) { mutableStateOf(controller.settings.webdavKeystorePassword) }
     var themeMode by remember(controller.settings.themeMode) { mutableStateOf(controller.settings.themeMode) }
     var themeId by remember(controller.settings.themeId) { mutableStateOf(controller.settings.themeId) }
+    var paletteId by remember(controller.settings.paletteId) { mutableStateOf(controller.settings.paletteId) }
     var renamingPeer by remember { mutableStateOf<TrustedPeerInfo?>(null) }
     var renameValue by remember { mutableStateOf("") }
 
@@ -732,6 +734,30 @@ internal fun SettingsScreen(controller: DesktopController) {
                     }
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            Text("Color palette", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(
+                "Recolors any preset for light & dark; shapes and motion stay.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val paletteEntries = listOf(
+                    LobbyPaletteCollections.ID_THEME_DEFAULT to "Theme default"
+                ) + LobbyPaletteCollections.all.map { it.id to it.name }
+                paletteEntries.chunked(2).forEach { rowEntries ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowEntries.forEach { (id, label) ->
+                            LobbyFilterChip(
+                                selected = LobbyPaletteCollections.normalizeId(paletteId) == id,
+                                onClick = { paletteId = id },
+                                label = label
+                            )
+                        }
+                    }
+                }
+            }
         }
         SettingsCard("Approval") {
             SettingsToggle(
@@ -778,7 +804,8 @@ internal fun SettingsScreen(controller: DesktopController) {
                     webdavKeystorePassword = keystorePassword,
                     themeMode = themeMode,
                     themePack = if (selectedTheme.family.isGlassFamily) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN,
-                    themeId = selectedTheme.id
+                    themeId = selectedTheme.id,
+                    paletteId = LobbyPaletteCollections.normalizeId(paletteId)
                 )
                 val applied = controller.applySettings(candidate)
                 if (applied) {
@@ -804,6 +831,7 @@ internal fun SettingsScreen(controller: DesktopController) {
                     keystorePassword = controller.settings.webdavKeystorePassword
                     themeMode = controller.settings.themeMode
                     themeId = controller.settings.themeId
+                    paletteId = controller.settings.paletteId
                 }
             }
         )

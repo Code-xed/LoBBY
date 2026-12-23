@@ -71,6 +71,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_call' && github.run_id || github.event_name }}
+  cancel-in-progress: true
+
 jobs:
   changes:
     name: Detect changed desktop platforms

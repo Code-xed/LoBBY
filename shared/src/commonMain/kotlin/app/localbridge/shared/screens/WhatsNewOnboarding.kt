@@ -2,7 +2,7 @@ package app.localbridge.shared.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -34,19 +35,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import app.localbridge.shared.components.LobbyExpressiveShape
 import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.TonalIconChip
+import app.localbridge.shared.design.LocalLobbyThemeSpec
+import app.localbridge.shared.design.tonal
 import app.localbridge.shared.feedback.LocalFeedback
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
@@ -206,20 +207,25 @@ fun WhatsNewOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = if (release.versionLabel.isNotBlank()) {
-                            "What's new · ${release.versionLabel}"
+                            "WHAT'S NEW · ${release.versionLabel}"
                         } else {
-                            "What's new"
+                            "WHAT'S NEW"
                         },
-                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        letterSpacing = 1.2.sp
+                    )
+                    Text(
+                        text = "A quick look at what changed",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
                     )
                 }
                 TextButton(
@@ -310,134 +316,138 @@ fun WhatsNewOverlay(
 
 @Composable
 private fun WhatsNewSlidePage(slide: WhatsNewSlide) {
+    val spec = LocalLobbyThemeSpec.current
+    val pair = tonal(
+        accent = slide.accent,
+        dark = spec.isDark,
+        surfaceBase = MaterialTheme.colorScheme.surfaceContainer,
+        onSurfaceBase = MaterialTheme.colorScheme.onSurface
+    )
+    val heroShape = RoundedCornerShape(spec.shapes.cardRadiusDp.coerceAtLeast(24f).dp)
+    val tileShape = RoundedCornerShape(spec.shapes.groupOuterRadiusDp.coerceAtLeast(18f).dp)
+    val heroBorder = if (spec.isGlass || spec.hasBorderStroke) {
+        BorderStroke(spec.borders.cardStrokeDp.coerceAtLeast(0.85f).dp, pair.content.copy(alpha = 0.22f))
+    } else {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        WhatsNewHeroArt(icon = slide.icon, accent = slide.accent)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = slide.eyebrow,
-            color = slide.accent,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.1.sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = slide.title,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = slide.body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        if (slide.bullets.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                slide.bullets.forEach { bullet ->
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
-                        modifier = Modifier.fillMaxWidth()
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = heroShape,
+            color = pair.container,
+            contentColor = pair.content,
+            border = heroBorder
+        ) {
+            Box(Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .size(156.dp)
+                        .align(Alignment.BottomEnd)
+                        .offset(34.dp, 34.dp)
+                        .graphicsLayer { rotationZ = 18f }
+                        .background(pair.content.copy(alpha = 0.10f), LobbyExpressiveShape.FLOWER_6.toComposeShape())
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        TonalIconChip(icon = slide.icon, accent = slide.accent, sizeDp = 54)
+                        Surface(
+                            shape = CircleShape,
+                            color = pair.content.copy(alpha = 0.16f),
+                            contentColor = pair.content
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .clip(CircleShape)
-                                    .background(slide.accent.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = PhosphorIcons.Bold.Check,
-                                    contentDescription = null,
-                                    tint = slide.accent,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                            }
                             Text(
-                                text = bullet,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
+                                text = slide.eyebrow,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.1.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = slide.title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = pair.content
+                        )
+                        Text(
+                            text = slide.body,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = pair.content.copy(alpha = 0.86f)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (slide.bullets.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                slide.bullets.chunked(2).forEach { rowBullets ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowBullets.forEach { bullet ->
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = tileShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(CircleShape)
+                                            .background(pair.content.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = PhosphorIcons.Bold.Check,
+                                            contentDescription = null,
+                                            tint = pair.content,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = bullet,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                        if (rowBullets.size == 1 && slide.bullets.size > 1) {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun WhatsNewHeroArt(
-    icon: ImageVector,
-    accent: Color
-) {
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
-    Box(
-        modifier = Modifier.size(188.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val maxR = size.minDimension * 0.46f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        accent.copy(alpha = 0.24f),
-                        accent.copy(alpha = 0.05f),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = maxR * 1.08f
-                ),
-                radius = maxR,
-                center = center
-            )
-            listOf(0.44f, 0.72f, 1.0f).forEach { fraction ->
-                drawCircle(
-                    color = accent.copy(alpha = 0.26f),
-                    radius = maxR * fraction,
-                    center = center,
-                    style = Stroke(width = 1.6.dp.toPx())
-                )
-            }
-            drawCircle(
-                color = accent,
-                radius = 6.dp.toPx(),
-                center = Offset(center.x + maxR * 0.66f, center.y - maxR * 0.48f)
-            )
-            drawCircle(
-                color = primary,
-                radius = 5.dp.toPx(),
-                center = Offset(center.x - maxR * 0.7f, center.y + maxR * 0.32f)
-            )
-            drawCircle(
-                color = tertiary,
-                radius = 4.dp.toPx(),
-                center = Offset(center.x + maxR * 0.12f, center.y + maxR * 0.78f)
-            )
-        }
-        TonalIconChip(icon = icon, accent = accent, sizeDp = 78)
     }
 }

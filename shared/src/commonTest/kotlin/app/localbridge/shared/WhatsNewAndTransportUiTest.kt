@@ -1,7 +1,10 @@
 package app.localbridge.shared
 
+import app.localbridge.shared.nav.LobbyRoute
 import app.localbridge.shared.screens.WhatsNewCatalog
 import app.localbridge.shared.screens.WhatsNewFeature
+import app.localbridge.shared.screens.availableShareSheetModes
+import app.localbridge.shared.screens.shareSheetDestination
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -62,5 +65,44 @@ class WhatsNewAndTransportUiTest {
             WhatsNewCatalog.release(release.id, setOf(WhatsNewFeature.DIRECT_P2P))
         )
         assertNull(WhatsNewCatalog.release("unknown-release", setOf(WhatsNewFeature.DIRECT_P2P)))
+    }
+
+    @Test
+    fun shareSheetModesExcludeDirectP2pWhenUnavailable() {
+        assertEquals(
+            listOf(
+                DiscoveryTransportMode.REMOTE_P2P,
+                DiscoveryTransportMode.WIFI_DIRECT,
+                DiscoveryTransportMode.LAN_MDNS
+            ),
+            availableShareSheetModes(directP2pAvailable = true)
+        )
+        assertEquals(
+            listOf(
+                DiscoveryTransportMode.WIFI_DIRECT,
+                DiscoveryTransportMode.LAN_MDNS
+            ),
+            availableShareSheetModes(directP2pAvailable = false)
+        )
+    }
+
+    @Test
+    fun shareSheetRoutesDirectP2pWithoutPeersToHome() {
+        assertEquals(
+            LobbyRoute.Home,
+            shareSheetDestination(DiscoveryTransportMode.REMOTE_P2P, hasPairedDirectP2pPeers = false)
+        )
+        assertEquals(
+            LobbyRoute.Send,
+            shareSheetDestination(DiscoveryTransportMode.REMOTE_P2P, hasPairedDirectP2pPeers = true)
+        )
+        assertEquals(
+            LobbyRoute.Send,
+            shareSheetDestination(DiscoveryTransportMode.WIFI_DIRECT, hasPairedDirectP2pPeers = false)
+        )
+        assertEquals(
+            LobbyRoute.Send,
+            shareSheetDestination(DiscoveryTransportMode.LAN_MDNS, hasPairedDirectP2pPeers = false)
+        )
     }
 }

@@ -37,8 +37,10 @@ import app.localbridge.shared.LocalProfile
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.RemoteP2pDiagnosticsProvider
+import app.localbridge.shared.RemoteP2pHomeController
 import app.localbridge.shared.StorageSpaceInfo
 import app.localbridge.shared.UnavailableRemoteP2pDiagnosticsProvider
+import app.localbridge.shared.UnavailableRemoteP2pHomeController
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
@@ -228,7 +230,12 @@ fun SettingsScreen(
     developerOptionsEnabled: Boolean = false,
     onToggleDeveloperOptions: (Boolean) -> Unit = {},
     remoteP2pDiagnostics: RemoteP2pDiagnosticsProvider = UnavailableRemoteP2pDiagnosticsProvider,
-    onCopyRemoteP2pLogs: (String) -> Unit = {}
+    onCopyRemoteP2pLogs: (String) -> Unit = {},
+    remoteP2pController: RemoteP2pHomeController = UnavailableRemoteP2pHomeController,
+    onCopyText: (label: String, value: String) -> Unit = { _, _ -> },
+    onPasteClipboard: () -> String? = { null },
+    onShareText: (title: String, value: String) -> Unit = { _, _ -> },
+    onShowQrToken: (title: String, subtitle: String, token: String, shareText: String) -> Unit = { _, _, _, _ -> }
 ) {
     var showProfileSheet by remember { mutableStateOf(false) }
 
@@ -341,7 +348,14 @@ fun SettingsScreen(
             onRenamePeer = onRenamePeer,
             onRevokePeer = onRevokePeer,
             onRevokeAllPeers = onRevokeAllPeers,
-            onBack = { onSelectCategory(null) }
+            onBack = { onSelectCategory(null) },
+            remoteP2pController = remoteP2pController,
+            remoteP2pDiagnostics = remoteP2pDiagnostics,
+            onCopyText = onCopyText,
+            onPasteClipboard = onPasteClipboard,
+            onShareText = onShareText,
+            onShowQrToken = onShowQrToken,
+            onCopyLogs = onCopyRemoteP2pLogs
         )
 
         "storage" -> SettingsStoragePage(

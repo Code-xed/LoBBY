@@ -812,7 +812,9 @@ internal fun MainScreenRoutes(
                 }
 
                 if (currentPage == "settings") {
-                    val trustedPeers = LobbyIdentity.trustedPeers(context)
+                    val trustedPeers = remember(transfer.serverRevision) {
+                        LobbyIdentity.trustedPeers(context)
+                    }
                     SettingsScreen(
                         performanceProfile = transfer.performanceProfile,
                         performanceTuning = transfer.performanceTuning,
@@ -925,6 +927,14 @@ internal fun MainScreenRoutes(
                         },
                         onRevokeAllPeers = {
                             LobbyIdentity.removeAllTrustedPeers(context)
+                            val remotePeerIds = if (remoteP2pHomeController.available) {
+                                remoteP2pHomeController.state.trustedPeers.map { it.peerId }
+                            } else {
+                                emptyList()
+                            }
+                            remotePeerIds.forEach { peerId ->
+                                remoteP2pScope.launch { remoteP2pHomeController.revokePeer(peerId) }
+                            }
                             transfer.serverRevision++
                         },
                         running = discoveryStorage.running,
@@ -1143,6 +1153,27 @@ internal fun MainScreenRoutes(
                                 "LOBBY direct P2P logs",
                                 logs
                             )
+                        },
+                        remoteP2pController = remoteP2pHomeController,
+                        onCopyText = { label, value ->
+                            AndroidPlatformHelpers.copyToClipboard(context, label, value)
+                            discoveryStorage.status = "$label copied"
+                        },
+                        onPasteClipboard = {
+                            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            manager?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                                ?.coerceToText(context)?.toString()
+                        },
+                        onShareText = { title, value ->
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, title)
+                                putExtra(Intent.EXTRA_TEXT, value)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, title))
+                        },
+                        onShowQrToken = { title, subtitle, token, shareText ->
+                            remoteP2pQrPayload = listOf(title, subtitle, token, shareText)
                         }
                     )
                 }

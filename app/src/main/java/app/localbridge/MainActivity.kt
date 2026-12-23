@@ -38,8 +38,10 @@ import app.localbridge.shared.LobbyExpressiveTheme
 import app.localbridge.shared.components.LocalFluidSheetBackSetter
 import app.localbridge.shared.nav.LobbyRoute
 import app.localbridge.shared.nav.rememberLobbyNavigator
+import app.localbridge.shared.screens.ShareModeChooserSheet
 import app.localbridge.shared.screens.WhatsNewCatalog
 import app.localbridge.shared.screens.WhatsNewFeature
+import app.localbridge.shared.screens.shareSheetDestination
 import app.localbridge.shared.send.DropletLayer
 import app.localbridge.state.DiscoveryAndStorageController
 import app.localbridge.state.LobbyAppearanceController
@@ -60,10 +62,12 @@ class MainActivity : ComponentActivity() {
     private val server: LocalBridgeServer? get() = LobbyServerService.activeServer
     private lateinit var discovery: LobbyDiscovery
     private var incomingShareHandler: ((Intent) -> Unit)? = null
+    private var shareChooserHandled = false
 
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        shareChooserHandled = savedInstanceState?.getBoolean("share_chooser_handled", false) ?: false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
                 splashScreenView.remove()
@@ -133,15 +137,6 @@ class MainActivity : ComponentActivity() {
             val wifiPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
                 nearbyWifiGranted = it
             }
-            val wifiDirectPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-                if (granted) {
-                    discoveryStorage.transportMode = DiscoveryTransportMode.WIFI_DIRECT
-                    store.saveTransportMode(DiscoveryTransportMode.WIFI_DIRECT)
-                } else {
-                    discoveryStorage.status = "Wi-Fi Direct permission denied"
-                }
-            }
-
             val sharedPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                 if (uri != null) discoveryStorage.updateSharedSafUri(uri)
             }
@@ -237,6 +232,56 @@ class MainActivity : ComponentActivity() {
                 DisposableEffect(remoteP2pHomeController) {
                     onDispose { remoteP2pHomeController.release() }
                 }
+                var pendingShare by remember {
+                    mutableStateOf(
+                        if (shareChooserHandled) null else initialShared.takeIf { it.isNotEmpty() }
+                    )
+                }
+                var pendingWifiDirectShare by remember { mutableStateOf<List<SharedItem>?>(null) }
+                fun applyShareFiles(files: List<SharedItem>, mode: DiscoveryTransportMode) {
+                    transfer.selectedFiles = files
+                    transfer.selectedDevice = null
+                    transfer.transferStatus = "Files ready to send"
+                    val hasPairedDirectP2p = remoteP2pHomeController.available &&
+                        remoteP2pHomeController.state.trustedPeers.isNotEmpty()
+                    navigator.switchTab(shareSheetDestination(mode, hasPairedDirectP2p))
+                }
+                val wifiDirectPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+                    if (granted) {
+                        discoveryStorage.transportMode = DiscoveryTransportMode.WIFI_DIRECT
+                        store.saveTransportMode(DiscoveryTransportMode.WIFI_DIRECT)
+                        pendingWifiDirectShare?.let { files ->
+                            pendingWifiDirectShare = null
+                            applyShareFiles(files, DiscoveryTransportMode.WIFI_DIRECT)
+                        }
+                    } else {
+                        discoveryStorage.status = "Wi-Fi Direct permission denied"
+                        pendingWifiDirectShare?.let { files ->
+                            shareChooserHandled = false
+                            pendingShare = files
+                        }
+                        pendingWifiDirectShare = null
+                    }
+                }
+                fun selectShareMode(mode: DiscoveryTransportMode) {
+                    val files = pendingShare ?: return
+                    pendingShare = null
+                    shareChooserHandled = true
+                    if (mode == DiscoveryTransportMode.WIFI_DIRECT &&
+                        !WifiDirectManager.hasRequiredPermissions(this@MainActivity)
+                    ) {
+                        pendingWifiDirectShare = files
+                        discoveryStorage.selectTransportMode(mode) { permission ->
+                            wifiDirectPermissionLauncher.launch(permission)
+                        }
+                        return
+                    }
+                    discoveryStorage.selectTransportMode(mode) { permission ->
+                        pendingWifiDirectShare = files
+                        wifiDirectPermissionLauncher.launch(permission)
+                    }
+                    applyShareFiles(files, mode)
+                }
                 val whatsNewRelease = remember(remoteP2pHomeController.available) {
                     WhatsNewCatalog.latestRelease(
                         availableFeatures = if (remoteP2pHomeController.available) {
@@ -322,10 +367,9 @@ class MainActivity : ComponentActivity() {
                         }
                         val incoming = AndroidPlatformHelpers.readSharedItems(this@MainActivity, incomingIntent)
                         if (incoming.isNotEmpty()) {
-                            transfer.selectedFiles = incoming
-                            transfer.selectedDevice = null
-                            transfer.transferStatus = "Files ready to send"
-                            navigator.switchTab(LobbyRoute.Send)
+                            shareChooserHandled = false
+                            pendingWifiDirectShare = null
+                            pendingShare = incoming
                         }
                         incomingIntent.getStringExtra("lobby_transfer_id")?.let { transfer.selectedHistoryTransferId = it }
                         if (incomingIntent.hasExtra("lobby_open_inbox")) {
@@ -474,6 +518,23 @@ class MainActivity : ComponentActivity() {
                                 onLaunchSendFolderPicker = { sendFolderPicker.launch(null) },
                                 onLaunchSendFilePicker = { sendFilePicker.launch(arrayOf("*/*")) }
                             )
+
+                            pendingShare?.let { files ->
+                                if (!showSplashOverlay && !showFirstLaunchGuide && !showWhatsNew) {
+                                    ShareModeChooserSheet(
+                                        fileCount = files.size,
+                                        firstFileName = files.firstOrNull()?.name,
+                                        currentMode = discoveryStorage.transportMode,
+                                        directP2pAvailable = remoteP2pHomeController.available,
+                                        hasPairedDirectP2pPeers = remoteP2pHomeController.state.trustedPeers.isNotEmpty(),
+                                        onSelectMode = { mode -> selectShareMode(mode) },
+                                        onDismiss = {
+                                            pendingShare = null
+                                            shareChooserHandled = true
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -485,6 +546,11 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         incomingShareHandler?.invoke(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("share_chooser_handled", shareChooserHandled)
     }
 
     private fun extractSupportedP2pUri(source: Intent?): String? {

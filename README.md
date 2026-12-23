@@ -119,7 +119,7 @@ Android app screenshots — the Windows and Linux desktop clients share the same
 - **Native transfer security:** Signed device identities, authenticated sessions, and AES-GCM-encrypted payload chunks. Native HTTP control metadata does not have a TLS wrapper yet, so use trusted local networks.
 - **WebDAV & browser security:** Browser/WebDAV endpoints are unencrypted by default for compatibility. Enable the optional Basic authentication and HTTPS/TLS options when needed, use only on trusted private networks, and turn sharing off when finished.
 - **Platform interoperability:** Android, Windows, and Linux native clients interoperate directly. iOS native backends and macOS packaging are not yet available.
-- **Compatibility:** Current releases are prereleases in the `v0.8.x-alpha` series; keep both devices on compatible versions for the newest avatar, preview, and auto-off features.
+- **Compatibility:** Current releases are prereleases in the `v0.9.x-alpha` series; keep all devices on compatible versions for the newest Direct P2P, avatar, preview, and auto-off features.
 
 <details>
 <summary><strong>Known Limitations & Roadmap</strong></summary>
@@ -127,7 +127,7 @@ Android app screenshots — the Windows and Linux desktop clients share the same
 ### Known Limitations
 
 - **Android hotspot auto-switching:** Third-party Android apps cannot programmatically switch `SoftApConfiguration` (`2.4 GHz` ↔ `5 GHz` / Wi-Fi 6) without privileged permissions; LoBBY detects mismatches and links to Hotspot settings.
-- **Platform backends:** `:shared` compiles for Android, Desktop JVM, and iOS targets. Native discovery, pairing, and encrypted transfer backends are implemented for **Android, Windows, and Linux**; iOS still uses stub ports and macOS has no packaged app yet.
+- **Platform backends:** `:shared` compiles for Android, Desktop JVM, and iOS targets. Native LAN/Wi-Fi Direct and Direct P2P backends are bundled for **Android, Windows, and Linux**; iOS still uses stub ports and macOS has no packaged app yet.
 - **Process-death sender resume:** Live pause/resume, transient retries, and receiver-side session restoration work, while durable sender resume across full app process kills is not yet persisted.
 - **Browser-only clients:** Browser-only devices aren't mDNS-discoverable and connect via the local URL or QR code.
 - **Android-specific helpers:** Wi-Fi band/hotspot helpers, Share Sheet intake, SAF pickers, haptics, and mobile permissions are Android-only by design.

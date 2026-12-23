@@ -202,6 +202,15 @@ internal class LobbyPreferencesStore(private val context: Context) {
         ConfigBackupStore.saveSnapshot(context)
     }
 
+    fun seenWhatsNewReleaseId(): String? =
+        prefs.getString("whats_new_seen_release_id", null)?.takeIf { it.isNotBlank() }
+
+    fun markWhatsNewSeen(releaseId: String) {
+        if (releaseId.isBlank()) return
+        prefs.edit().putString("whats_new_seen_release_id", releaseId).apply()
+        ConfigBackupStore.saveSnapshot(context)
+    }
+
     fun loadFileViewStyle(): FileViewStyle {
         val saved = prefs.getString("file_selector_view_style", FileViewStyle.DETAIL.name)
         return FileViewStyle.values().firstOrNull { it.name == saved } ?: FileViewStyle.DETAIL

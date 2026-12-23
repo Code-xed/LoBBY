@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -120,7 +121,7 @@ fun PondRadar(
     val clock by rememberLobbyClock()
 
     var stalledAfterTimeout by remember { mutableStateOf(false) }
-    LaunchedEffect(discoveryState, devices.size) {
+    LaunchedEffect(transportMode, discoveryState, devices.size) {
         if (discoveryState is DiscoveryUiState.Scanning && devices.isEmpty()) {
             stalledAfterTimeout = false
             delay(8000L)
@@ -298,7 +299,10 @@ fun PondRadar(
 
                     visibleDevices.forEach { device ->
                         val isTrusted = isTrustedDevice(device)
-                        val isSelected = selectedDevice?.baseUrl == device.baseUrl
+                        val isSelected = selectedDevice != null &&
+                            selectedDevice.host == device.host &&
+                            selectedDevice.port == device.port &&
+                            selectedDevice.deviceId == device.deviceId
                         val dimAlpha by animateFloatAsState(
                             targetValue = if (selectedDevice != null && !isSelected) 0.6f else 1f,
                             animationSpec = motion.fastEffects,
@@ -311,6 +315,7 @@ fun PondRadar(
                         ) {
                             Column(
                                 modifier = Modifier
+                                    .widthIn(max = 92.dp)
                                     .graphicsLayer { alpha = dimAlpha }
                                     .lobbyPressable(shape = RoundedCornerShape(16.dp)) {
                                         feedback.playHaptic(HapticEvent.SELECTION)
@@ -325,7 +330,7 @@ fun PondRadar(
                                     name = device.name,
                                     trusted = isTrusted,
                                     platform = device.platform,
-                                    size = 52.dp,
+                                    size = 48.dp,
                                     avatarId = device.avatarId,
                                     avatarColorId = device.avatarColorId,
                                     state = if (isSelected) AvatarState.Selected else AvatarState.Idle
@@ -336,7 +341,8 @@ fun PondRadar(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -368,38 +374,52 @@ fun PondRadar(
                 val height = constraints.maxHeight
                 val cx = width / 2f
                 val cy = height * 0.44f
-                val maxOrbitR = (minOf(width, height) / 2f) * 0.74f
-                val bottomReserve = (78.dp.toPx()).roundToInt()
+                val edgePad = 12.dp.toPx()
+                val bottomReserve = 78.dp.toPx()
+                val centerPlaceable = placeables.firstOrNull()
+                val centerHalf = centerPlaceable?.let { maxOf(it.width, it.height) / 2f } ?: 40.dp.toPx()
 
                 layout(width, height) {
                     // Place center avatar ("You")
-                    placeables.firstOrNull()?.let { centerPlaceable ->
-                        centerPlaceable.placeRelative(
-                            x = (cx - centerPlaceable.width / 2f).roundToInt(),
-                            y = (cy - centerPlaceable.height / 2f).roundToInt()
-                        )
-                    }
+                    centerPlaceable?.placeRelative(
+                        x = (cx - centerPlaceable.width / 2f).roundToInt(),
+                        y = (cy - centerPlaceable.height / 2f).roundToInt()
+                    )
 
-                    // Place visible device nodes deterministically without overlap
+                    // Place visible device nodes deterministically with clearance from center and peers
                     val usedAngles = mutableListOf<Float>()
+                    val maxOrbitR = (minOf(width, height) / 2f) * 0.80f
                     visibleDevices.forEachIndexed { idx, device ->
                         val p = placeables.getOrNull(idx + 1) ?: return@forEachIndexed
+                        val peerHalf = maxOf(p.width, p.height) / 2f
+                        val minSafeR = centerHalf + peerHalf + 12.dp.toPx()
+                        val maxSafeX = (width / 2f - p.width / 2f - edgePad).coerceAtLeast(minSafeR)
+                        val maxSafeY = (minOf(cy - p.height / 2f - edgePad, height - bottomReserve - cy - p.height / 2f))
+                            .coerceAtLeast(minSafeR)
                         val trusted = isTrustedDevice(device)
-                        val orbitR = maxOrbitR * if (trusted) 0.56f else 0.86f
+                        val targetR = maxOf(minSafeR, maxOrbitR * if (trusted) 0.78f else 0.94f)
                         val key = device.deviceId ?: device.name
                         var angleDeg = (abs(key.hashCode()) % 360).toFloat()
-                        // Avoid overlapping other nodes on the radar
-                        while (usedAngles.any { abs(it - angleDeg) < 42f }) {
-                            angleDeg = (angleDeg + 48f) % 360f
+                        var guard = 0
+                        while (guard < 12 && usedAngles.any {
+                                val diff = abs(it - angleDeg) % 360f
+                                minOf(diff, 360f - diff) < 52f
+                            }
+                        ) {
+                            angleDeg = (angleDeg + 56f) % 360f
+                            guard++
                         }
                         usedAngles.add(angleDeg)
                         val rad = angleDeg * (PI.toFloat() / 180f)
-                        val nx = cx + orbitR * cos(rad) - p.width / 2f
-                        val ny = cy + orbitR * sin(rad) - p.height / 2f
-                        val maxBottomY = (height - p.height - bottomReserve).coerceAtLeast(12)
+                        val rx = targetR.coerceAtMost(maxSafeX)
+                        val ry = targetR.coerceAtMost(maxSafeY)
+                        val nx = cx + rx * cos(rad) - p.width / 2f
+                        val ny = cy + ry * sin(rad) - p.height / 2f
+                        val padInt = edgePad.roundToInt()
+                        val maxBottomY = (height - p.height - bottomReserve.roundToInt()).coerceAtLeast(padInt)
                         p.placeRelative(
-                            x = nx.roundToInt().coerceIn(12, (width - p.width - 12).coerceAtLeast(12)),
-                            y = ny.roundToInt().coerceIn(12, maxBottomY)
+                            x = nx.roundToInt().coerceIn(padInt, (width - p.width - padInt).coerceAtLeast(padInt)),
+                            y = ny.roundToInt().coerceIn(padInt, maxBottomY)
                         )
                     }
 
@@ -578,6 +598,34 @@ internal fun resolveRadarCaption(
     if (hasActionableNotice) return trimmed
 
     val direct = transportMode == DiscoveryTransportMode.WIFI_DIRECT
+    val remoteP2p = transportMode == DiscoveryTransportMode.REMOTE_P2P
+    if (remoteP2p) {
+        return if (circuitTheme) {
+            when (state) {
+                DiscoveryUiState.Off -> "P2P array offline · Tap Turn on"
+                DiscoveryUiState.Starting -> "Opening direct P2P channel…"
+                is DiscoveryUiState.Scanning -> if (deviceCount == 0) {
+                    "No paired P2P peers yet · Invite below"
+                } else {
+                    "$deviceCount paired P2P ${if (deviceCount == 1) "beacon" else "beacons"} ready"
+                }
+                DiscoveryUiState.Stalled -> "Awaiting direct P2P peer…"
+                is DiscoveryUiState.Error -> state.reason
+            }
+        } else {
+            when (state) {
+                DiscoveryUiState.Off -> "P2P pond at rest · Tap Turn on"
+                DiscoveryUiState.Starting -> "Opening direct P2P ripples…"
+                is DiscoveryUiState.Scanning -> if (deviceCount == 0) {
+                    "No paired P2P peers yet · Invite below"
+                } else {
+                    "$deviceCount paired P2P ${if (deviceCount == 1) "peer" else "peers"} ready"
+                }
+                DiscoveryUiState.Stalled -> "Awaiting direct P2P peer…"
+                is DiscoveryUiState.Error -> state.reason
+            }
+        }
+    }
     return if (circuitTheme) {
         when (state) {
             DiscoveryUiState.Off -> if (direct) "Direct beam offline · Tap Turn on" else "Subspace array offline · Tap Turn on"

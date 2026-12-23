@@ -25,7 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,6 +40,10 @@ import androidx.compose.ui.unit.sp
 import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.DiscoveryTransportMode
+import app.localbridge.shared.RemoteP2pHomeController
+import app.localbridge.shared.RemoteP2pHomePanel
+import app.localbridge.shared.RemoteP2pModeBar
+import app.localbridge.shared.UnavailableRemoteP2pHomeController
 import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.ProgressBarStyle
@@ -129,19 +135,61 @@ fun HomeScreen(
     onPairDevice: (DiscoveredDevice) -> Unit = {},
     onSelectHistoryEntry: (TransferHistoryEntry) -> Unit = {},
     onOpenHistoryEntry: (TransferHistoryEntry, share: Boolean) -> Unit = { _, _ -> },
-    onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit = {}
+    onDeleteHistoryEntry: (TransferHistoryEntry) -> Unit = {},
+    remoteP2pController: RemoteP2pHomeController = UnavailableRemoteP2pHomeController,
+    onCopyRemoteP2pText: (label: String, value: String) -> Unit = { _, _ -> },
+    onPasteRemoteP2pClipboard: () -> String? = { null },
+    onShareRemoteP2pText: (title: String, value: String) -> Unit = { _, _ -> },
+    onShowRemoteP2pQr: (title: String, subtitle: String, token: String, shareText: String) -> Unit = { _, _, _, _ -> },
+    onRemoteP2pPeerPaired: (String) -> Unit = {},
+    onEditRemoteP2pPeer: (peerId: String, currentName: String, currentAddrs: List<String>) -> Unit = { _, _, _ -> }
 ) {
     val feedback = LocalFeedback.current
+    val sheetScope = rememberCoroutineScope()
     var showDeviceListSheet by remember { mutableStateOf(false) }
     var activePeerSheetDevice by remember { mutableStateOf<DiscoveredDevice?>(null) }
-
-    val discoveryState = remember(running, nearbyDevices.size, status) {
+    val remoteP2pActive = remoteP2pController.available &&
+        transportMode == DiscoveryTransportMode.REMOTE_P2P
+    val remoteP2pDevices = remember(remoteP2pController.available, remoteP2pController.state.trustedPeers) {
+        if (remoteP2pController.available) {
+            remoteP2pController.state.trustedPeers.map { it.toDiscoveredDevice() }
+        } else {
+            emptyList()
+        }
+    }
+    val radarRunning = if (remoteP2pActive) remoteP2pController.state.running else running
+    val radarStatus = if (remoteP2pActive) remoteP2pController.state.status else status
+    val radarDevices = remember(transportMode, remoteP2pActive, remoteP2pDevices, nearbyDevices) {
         when {
-            !running && (status.contains("failed", ignoreCase = true) || status.contains("denied", ignoreCase = true)) ->
-                DiscoveryUiState.Error(status)
-            !running -> DiscoveryUiState.Off
-            nearbyDevices.isEmpty() && status.startsWith("Starting", ignoreCase = true) -> DiscoveryUiState.Starting
-            else -> DiscoveryUiState.Scanning(nearbyDevices.size)
+            remoteP2pActive -> remoteP2pDevices
+            transportMode == DiscoveryTransportMode.WIFI_DIRECT ->
+                nearbyDevices.filter { it.host.startsWith("p2p://") }
+            else ->
+                nearbyDevices.filter {
+                    !it.host.startsWith("remotep2p://") && !it.host.startsWith("p2p://")
+                }
+        }
+    }
+    val radarSelectedDevice = selectedDevice?.takeIf { sel ->
+        radarDevices.any { it.host == sel.host && it.port == sel.port && it.deviceId == sel.deviceId }
+    }
+    androidx.compose.runtime.LaunchedEffect(transportMode) {
+        activePeerSheetDevice = null
+    }
+    val radarToggle: () -> Unit = if (remoteP2pActive) {
+        { sheetScope.launch { remoteP2pController.toggleNode() } }
+    } else {
+        onToggleServer
+    }
+
+    val discoveryState = remember(radarRunning, radarDevices.size, radarStatus, remoteP2pActive, remoteP2pController.state.startingOrStopping) {
+        when {
+            remoteP2pActive && remoteP2pController.state.startingOrStopping -> DiscoveryUiState.Starting
+            !radarRunning && (radarStatus.contains("failed", ignoreCase = true) || radarStatus.contains("denied", ignoreCase = true)) ->
+                DiscoveryUiState.Error(radarStatus)
+            !radarRunning -> DiscoveryUiState.Off
+            radarDevices.isEmpty() && radarStatus.startsWith("Starting", ignoreCase = true) -> DiscoveryUiState.Starting
+            else -> DiscoveryUiState.Scanning(radarDevices.size)
         }
     }
 
@@ -175,7 +223,11 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
         }
-        StatusPill(active = running, activeText = "LIVE", idleText = "IDLE")
+        StatusPill(
+            active = if (remoteP2pActive) remoteP2pController.state.running else running,
+            activeText = "LIVE",
+            idleText = "IDLE"
+        )
     }
 
     // Needs attention: pairing requests
@@ -243,49 +295,57 @@ fun HomeScreen(
             .lobbyReveal(1, key = "homeRadar"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (remoteP2pController.available) {
+            RemoteP2pModeBar(
+                selected = transportMode,
+                onSelect = onSelectTransportMode
+            )
+        }
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SectionLabel("NEARBY RADAR")
+            SectionLabel(if (remoteP2pActive) "DIRECT P2P RADAR" else "NEARBY RADAR")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                val homeChipSpec = LocalLobbyThemeSpec.current
-                val chipBase = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                }
-                Surface(
-                    shape = CircleShape,
-                    color = if (homeChipSpec.isGlass) Color.Transparent else chipBase,
-                    modifier = Modifier
-                        .lobbyPressable(shape = CircleShape) {
-                            val next = if (transportMode == DiscoveryTransportMode.LAN_MDNS) {
-                                DiscoveryTransportMode.WIFI_DIRECT
-                            } else {
-                                DiscoveryTransportMode.LAN_MDNS
+                if (!remoteP2pController.available) {
+                    val homeChipSpec = LocalLobbyThemeSpec.current
+                    val chipBase = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (homeChipSpec.isGlass) Color.Transparent else chipBase,
+                        modifier = Modifier
+                            .lobbyPressable(shape = CircleShape) {
+                                val next = if (transportMode == DiscoveryTransportMode.LAN_MDNS) {
+                                    DiscoveryTransportMode.WIFI_DIRECT
+                                } else {
+                                    DiscoveryTransportMode.LAN_MDNS
+                                }
+                                onSelectTransportMode(next)
                             }
-                            onSelectTransportMode(next)
-                        }
-                        .let {
-                            if (homeChipSpec.isGlass) it.lobbyGlassSurface(CircleShape, homeChipSpec, chipBase, fillAlpha = 0.86f, strokeWidthDp = 0.85f) else it
-                        }
-                ) {
-                    Text(
-                        text = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) "Wi-Fi Direct 5G" else "LAN Wi-Fi",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
+                            .let {
+                                if (homeChipSpec.isGlass) it.lobbyGlassSurface(CircleShape, homeChipSpec, chipBase, fillAlpha = 0.86f, strokeWidthDp = 0.85f) else it
+                            }
+                    ) {
+                        Text(
+                            text = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) "Wi-Fi Direct 5G" else "LAN Wi-Fi",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
                 }
                 TextButton(onClick = { showDeviceListSheet = true }) {
-                    Text(if (nearbyDevices.isEmpty()) "List view" else "List (${nearbyDevices.size})")
+                    Text(if (radarDevices.isEmpty()) "List view" else "List (${radarDevices.size})")
                 }
             }
         }
@@ -293,16 +353,16 @@ fun HomeScreen(
             CircuitFlashRadar(
                 localDeviceName = localDeviceName,
                 discoveryState = discoveryState,
-                devices = if (running) nearbyDevices else emptyList(),
-                selectedDevice = selectedDevice,
-                isTrustedDevice = isTrustedDevice,
+                devices = if (radarRunning) radarDevices else emptyList(),
+                selectedDevice = radarSelectedDevice,
+                isTrustedDevice = { it.host.startsWith("remotep2p://") || isTrustedDevice(it) },
                 onSelectDevice = { activePeerSheetDevice = it },
                 onOpenOverflowSheet = { showDeviceListSheet = true },
                 settings = circuitFlashSettings,
                 transportMode = transportMode,
-                serverStatus = status,
-                running = running,
-                onToggleServer = onToggleServer,
+                serverStatus = radarStatus,
+                running = radarRunning,
+                onToggleServer = radarToggle,
                 localAvatarId = localAvatarId,
                 localAvatarColorId = localAvatarColorId,
                 localPlatform = localPlatform
@@ -311,18 +371,30 @@ fun HomeScreen(
             PondRadar(
                 localDeviceName = localDeviceName,
                 discoveryState = discoveryState,
-                devices = if (running) nearbyDevices else emptyList(),
-                selectedDevice = selectedDevice,
-                isTrustedDevice = isTrustedDevice,
+                devices = if (radarRunning) radarDevices else emptyList(),
+                selectedDevice = radarSelectedDevice,
+                isTrustedDevice = { it.host.startsWith("remotep2p://") || isTrustedDevice(it) },
                 onSelectDevice = { activePeerSheetDevice = it },
                 onOpenOverflowSheet = { showDeviceListSheet = true },
                 transportMode = transportMode,
-                serverStatus = status,
-                running = running,
-                onToggleServer = onToggleServer,
+                serverStatus = radarStatus,
+                running = radarRunning,
+                onToggleServer = radarToggle,
                 localAvatarId = localAvatarId,
                 localAvatarColorId = localAvatarColorId,
                 localPlatform = localPlatform
+            )
+        }
+        if (remoteP2pActive) {
+            RemoteP2pHomePanel(
+                controller = remoteP2pController,
+                progressBarStyle = progressBarStyle,
+                onCopyText = onCopyRemoteP2pText,
+                onPasteClipboard = onPasteRemoteP2pClipboard,
+                onShareText = onShareRemoteP2pText,
+                onShowQrToken = onShowRemoteP2pQr,
+                onPeerPaired = onRemoteP2pPeerPaired,
+                showActiveTransferCard = false
             )
         }
     }
@@ -433,7 +505,8 @@ fun HomeScreen(
         }
     }
 
-    // Consolidated WebDAV & Browser QR access card
+    // Consolidated WebDAV & Browser QR access card (LAN / Wi-Fi Direct only; redundant in Direct P2P)
+    if (!remoteP2pActive) {
     val homeThemeSpec = LocalLobbyThemeSpec.current
     val webdavCardShape = RoundedCornerShape(if (homeThemeSpec.isGlass) 20.dp else 18.dp)
     Box(Modifier.lobbyReveal(4, key = "homeBrowser")) {
@@ -511,29 +584,35 @@ fun HomeScreen(
             }
         }
     }
+    }
 
     if (showDeviceListSheet) {
         LobbySheet(onDismissRequest = { showDeviceListSheet = false }) {
             val closeSheet = LocalSheetClose.current
             SheetHeader(
-                title = "Nearby devices",
-                subtitle = if (nearbyDevices.isEmpty()) "None found" else "${nearbyDevices.size} found",
+                title = if (remoteP2pActive) "Paired P2P devices" else "Nearby devices",
+                subtitle = if (radarDevices.isEmpty()) "None found" else "${radarDevices.size} found",
                 icon = PhosphorIcons.Bold.Users
             )
-            if (nearbyDevices.isEmpty()) {
+            if (radarDevices.isEmpty()) {
                 Text(
-                    "Turn on LoBBY on another device on the same Wi-Fi or hotspot.",
+                    if (remoteP2pActive) "Invite a device below to add it to your Direct P2P radar."
+                    else "Turn on LoBBY on another device on the same Wi-Fi or hotspot.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )
             } else {
                 LobbySection {
-                    nearbyDevices.forEachIndexed { index, device ->
-                        val trusted = isTrustedDevice(device)
+                    radarDevices.forEachIndexed { index, device ->
+                        val trusted = device.host.startsWith("remotep2p://") || isTrustedDevice(device)
+                        val isSelected = selectedDevice != null && (
+                            (selectedDevice.deviceId != null && selectedDevice.deviceId == device.deviceId) ||
+                                (selectedDevice.host == device.host && selectedDevice.port == device.port)
+                            )
                         LobbyGroupItem(
                             index = index,
-                            count = nearbyDevices.size,
-                            selected = selectedDevice?.baseUrl == device.baseUrl,
+                            count = radarDevices.size,
+                            selected = isSelected,
                             onClick = {
                                 closeSheet()
                                 activePeerSheetDevice = device
@@ -551,12 +630,16 @@ fun HomeScreen(
                                     size = 46.dp,
                                     avatarId = device.avatarId,
                                     avatarColorId = device.avatarColorId,
-                                    state = if (selectedDevice?.baseUrl == device.baseUrl) AvatarState.Selected else AvatarState.Idle
+                                    state = if (isSelected) AvatarState.Selected else AvatarState.Idle
                                 )
                                 Column(Modifier.weight(1f)) {
                                     Text(device.name.removePrefix("LoBBY-"), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                                     Text(
-                                        "${device.platform.label} · ${device.host}:${device.port}",
+                                        when {
+                                            device.host.startsWith("remotep2p://") -> "Direct P2P · paired"
+                                            device.host.startsWith("p2p://") -> "Wi-Fi Direct · ${device.platform.label}"
+                                            else -> "${device.platform.label} · ${device.host}:${device.port}"
+                                        },
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontFamily = JetBrainsMonoFamily(),
                                         fontSize = 11.sp
@@ -583,7 +666,8 @@ fun HomeScreen(
     }
 
     activePeerSheetDevice?.let { peer ->
-        val trusted = isTrustedDevice(peer)
+        val isRemoteP2pPeer = peer.host.startsWith("remotep2p://")
+        val trusted = isRemoteP2pPeer || isTrustedDevice(peer)
         val isWifiDirectPending = peer.host.startsWith("p2p://")
         LobbySheet(onDismissRequest = { activePeerSheetDevice = null }) {
             val closeSheet = LocalSheetClose.current
@@ -609,8 +693,11 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        if (isWifiDirectPending) "Wi-Fi Direct peer · ${peer.platform.label}"
-                        else "${peer.platform.label} · ${peer.host}:${peer.port}",
+                        when {
+                            isRemoteP2pPeer -> "Direct P2P peer · Relay-free QUIC"
+                            isWifiDirectPending -> "Wi-Fi Direct peer · ${peer.platform.label}"
+                            else -> "${peer.platform.label} · ${peer.host}:${peer.port}"
+                        },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontFamily = JetBrainsMonoFamily(),
                         fontSize = 12.sp
@@ -630,7 +717,71 @@ fun HomeScreen(
                 }
             }
 
-            if (isWifiDirectPending) {
+            if (isRemoteP2pPeer) {
+                val rawPeerId = peer.host.removePrefix("remotep2p://")
+                val p2pMeta = remoteP2pController.state.trustedPeers.firstOrNull { it.peerId == rawPeerId }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LobbyPrimaryButton(
+                        text = "Send files",
+                        icon = PhosphorIcons.Bold.PaperPlaneTilt,
+                        onClick = {
+                            closeSheet()
+                            onSelectDevice(peer)
+                        }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LobbyOutlinedButton(
+                            onClick = {
+                                feedback.selection()
+                                closeSheet()
+                                sheetScope.launch { remoteP2pController.pingPeer(rawPeerId) }
+                            },
+                            enabled = remoteP2pController.state.running,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Ping", fontWeight = FontWeight.SemiBold)
+                        }
+                        LobbyOutlinedButton(
+                            onClick = {
+                                feedback.selection()
+                                closeSheet()
+                                sheetScope.launch { remoteP2pController.diagnosePeer(rawPeerId) }
+                            },
+                            enabled = remoteP2pController.state.running,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Diagnose", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LobbyOutlinedButton(
+                            onClick = {
+                                feedback.selection()
+                                closeSheet()
+                                onEditRemoteP2pPeer(
+                                    rawPeerId,
+                                    p2pMeta?.effectiveName ?: peer.name,
+                                    p2pMeta?.knownAddrs.orEmpty()
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Edit", fontWeight = FontWeight.SemiBold)
+                        }
+                        LobbyOutlinedButton(
+                            onClick = {
+                                feedback.selection()
+                                closeSheet()
+                                sheetScope.launch { remoteP2pController.revokePeer(rawPeerId) }
+                            },
+                            destructive = true,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Remove", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            } else if (isWifiDirectPending) {
                 LobbyPrimaryButton(
                     text = "Connect Wi-Fi Direct",
                     icon = PhosphorIcons.Bold.WifiHigh,

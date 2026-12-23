@@ -62,8 +62,10 @@ object ConfigBackupStore {
             .put("website_uri", main.getString("website_uri", null))
             .put("auto_stop_minutes", main.getInt("auto_stop_minutes", LobbyServerService.DEFAULT_AUTO_STOP_MINUTES))
             .put("storage_onboarding_shown", main.getBoolean("storage_onboarding_shown", false))
+            .put("whats_new_seen_release_id", main.getString("whats_new_seen_release_id", null))
             .put("auto_accept_trusted", security.getBoolean("auto_accept_trusted", false))
             .put("receive_without_confirmation", security.getBoolean("receive_without_confirmation", false))
+            .put("remote_p2p_peer_meta", security.getString("remote_p2p_peer_meta", null))
             .put("profile", perf.getString("profile", null))
 
         runCatching {
@@ -133,6 +135,7 @@ object ConfigBackupStore {
             mainChanged = true
         }
         restoreBool("storage_onboarding_shown")
+        restoreString("whats_new_seen_release_id")
         if (mainChanged) mainEd.apply()
 
         val sec = appCtx.getSharedPreferences(PREFS_SECURITY, Context.MODE_PRIVATE)
@@ -145,6 +148,12 @@ object ConfigBackupStore {
         if (!sec.contains("receive_without_confirmation") && json.has("receive_without_confirmation")) {
             secEd.putBoolean("receive_without_confirmation", json.optBoolean("receive_without_confirmation"))
             secChanged = true
+        }
+        if (!sec.contains("remote_p2p_peer_meta") && !json.isNull("remote_p2p_peer_meta")) {
+            json.optString("remote_p2p_peer_meta").takeIf { it.isNotBlank() }?.let {
+                secEd.putString("remote_p2p_peer_meta", it)
+                secChanged = true
+            }
         }
         if (secChanged) secEd.apply()
 

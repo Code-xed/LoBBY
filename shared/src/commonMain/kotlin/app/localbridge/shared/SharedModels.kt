@@ -86,7 +86,8 @@ enum class RadarStyle(val title: String, val subtitle: String) {
 
 enum class DiscoveryTransportMode(val title: String, val subtitle: String) {
     LAN_MDNS("Local Wi-Fi / Hotspot", "Discover devices on the same network"),
-    WIFI_DIRECT("Wi-Fi Direct (5 GHz)", "Direct 5 GHz peer-to-peer without a router")
+    WIFI_DIRECT("Wi-Fi Direct (5 GHz)", "Direct 5 GHz peer-to-peer without a router"),
+    REMOTE_P2P("Direct P2P", "Relay-free direct QUIC over internet")
 }
 
 data class WebdavInterfaceInfo(

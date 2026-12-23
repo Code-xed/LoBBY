@@ -9,6 +9,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,12 +28,18 @@ import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
 import app.localbridge.shared.PerformanceProfileSelector
 import app.localbridge.shared.ProgressBarStyle
+import app.localbridge.shared.RemoteP2pDiagnosticsProvider
+import app.localbridge.shared.RemoteP2pDiagnosticsSection
+import app.localbridge.shared.RemoteP2pHomeController
 import app.localbridge.shared.StorageSpaceInfo
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
+import app.localbridge.shared.UnavailableRemoteP2pDiagnosticsProvider
+import app.localbridge.shared.UnavailableRemoteP2pHomeController
 import app.localbridge.shared.WebdavInterfaceInfo
 import app.localbridge.shared.WifiCapabilityInfo
+import app.localbridge.shared.buildRemoteP2pPairUrl
 import app.localbridge.shared.home.WebdavSecuritySettings
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyExpressiveShape
@@ -59,6 +71,8 @@ import com.adamglin.phosphoricons.bold.Lock
 import com.adamglin.phosphoricons.bold.ShieldCheck
 import com.adamglin.phosphoricons.bold.Sliders
 import com.adamglin.phosphoricons.bold.WifiHigh
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun SettingsPerformancePage(
@@ -302,7 +316,14 @@ internal fun SettingsTrustPage(
     onRenamePeer: (TrustedPeerInfo) -> Unit,
     onRevokePeer: (TrustedPeerInfo) -> Unit,
     onRevokeAllPeers: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    remoteP2pController: RemoteP2pHomeController = UnavailableRemoteP2pHomeController,
+    remoteP2pDiagnostics: RemoteP2pDiagnosticsProvider = UnavailableRemoteP2pDiagnosticsProvider,
+    onCopyText: (label: String, value: String) -> Unit = { _, _ -> },
+    onPasteClipboard: () -> String? = { null },
+    onShareText: (title: String, value: String) -> Unit = { _, _ -> },
+    onShowQrToken: (title: String, subtitle: String, token: String, shareText: String) -> Unit = { _, _, _, _ -> },
+    onCopyLogs: (String) -> Unit = {}
 ) {
     SettingsCategoryPage(
         title = "Receiving & device trust",
@@ -351,6 +372,7 @@ internal fun SettingsTrustPage(
                 }
             } else {
                 trustedPeers.forEachIndexed { index, peer ->
+                    val isDirectP2p = peer.deviceId.startsWith("remotep2p:")
                     LobbyGroupItem(index = index, count = trustedPeers.size) {
                         Row(
                             Modifier.padding(14.dp),
@@ -366,7 +388,21 @@ internal fun SettingsTrustPage(
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(peer.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Medium)
-                                Text(peer.deviceId, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = JetBrainsMonoFamily(), fontSize = 10.sp)
+                                if (isDirectP2p) {
+                                    Text(
+                                        text = "Direct P2P · ${peer.deviceId.removePrefix("remotep2p:")}",
+                                        color = Color(0xFF38BDF8),
+                                        fontFamily = JetBrainsMonoFamily(),
+                                        fontSize = 10.sp
+                                    )
+                                } else {
+                                    Text(
+                                        text = peer.deviceId,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontFamily = JetBrainsMonoFamily(),
+                                        fontSize = 10.sp
+                                    )
+                                }
                             }
                             TextButton(onClick = { onRenamePeer(peer) }) { Text("Rename") }
                             TextButton(onClick = { onRevokePeer(peer) }) { Text("Revoke") }
@@ -375,9 +411,181 @@ internal fun SettingsTrustPage(
                 }
             }
         }
+        if (remoteP2pController.available) {
+            SettingsDirectP2pSection(
+                controller = remoteP2pController,
+                onCopyText = onCopyText,
+                onPasteClipboard = onPasteClipboard,
+                onShareText = onShareText,
+                onShowQrToken = onShowQrToken
+            )
+        }
+        RemoteP2pDiagnosticsSection(
+            provider = remoteP2pDiagnostics,
+            onCopyLogs = onCopyLogs
+        )
         if (trustedPeers.size > 1) {
             LobbyOutlinedButton(onClick = onRevokeAllPeers, destructive = true, modifier = Modifier.fillMaxWidth()) {
                 Text("Revoke all trusted devices")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsDirectP2pSection(
+    controller: RemoteP2pHomeController,
+    onCopyText: (label: String, value: String) -> Unit,
+    onPasteClipboard: () -> String?,
+    onShareText: (title: String, value: String) -> Unit,
+    onShowQrToken: (title: String, subtitle: String, token: String, shareText: String) -> Unit
+) {
+    if (!controller.available) return
+    val scope = rememberCoroutineScope()
+    val state = controller.state
+    var inviteInput by remember { mutableStateOf("") }
+
+    LaunchedEffect(controller.available, state.running) {
+        while (controller.available && state.running) {
+            controller.refreshPeers()
+            delay(1000)
+        }
+    }
+
+    LobbySection(title = "Direct P2P", accent = Color(0xFF38BDF8)) {
+        LobbyGroupItem(index = 0, count = 2) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = state.lastError ?: state.status,
+                    color = if (state.lastError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium
+                )
+                if (state.peerId.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = state.peerId,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = JetBrainsMonoFamily(),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { onCopyText("Peer ID", state.peerId) }) { Text("Copy ID") }
+                    }
+                }
+                LobbyPrimaryButton(
+                    text = if (state.running) "Stop Direct P2P node" else "Start Direct P2P node",
+                    loading = state.startingOrStopping,
+                    enabled = !state.startingOrStopping,
+                    onClick = { scope.launch { controller.toggleNode() } }
+                )
+            }
+        }
+        LobbyGroupItem(index = 1, count = 2) {
+            SettingsToggle(
+                title = "Internet discovery (DHT & UPnP)",
+                subtitle = if (state.running) "Restart node to apply changes" else "Resolve paired peers across networks",
+                checked = state.internetDiscoveryEnabled,
+                onCheckedChange = { controller.setInternetDiscovery(it) },
+                icon = PhosphorIcons.Bold.Globe,
+                accent = Color(0xFF38BDF8)
+            )
+        }
+    }
+
+    LobbySection(title = "Pair a Direct P2P device", accent = Color(0xFF64B5F6)) {
+        LobbyGroupItem(index = 0, count = 1) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LobbyPrimaryButton(
+                    text = "Share invite link",
+                    enabled = state.running && !state.startingOrStopping,
+                    onClick = {
+                        scope.launch {
+                            val token = controller.createInvitation()
+                            if (!token.isNullOrBlank()) {
+                                val link = buildRemoteP2pPairUrl(token)
+                                onShareText(
+                                    "LoBBY P2P invite",
+                                    "Join me on LoBBY Direct P2P:\n$link\n\nCode:\n$token"
+                                )
+                            }
+                        }
+                    }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LobbyOutlinedButton(
+                        enabled = state.running || state.lastInvitation.isNotBlank(),
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            scope.launch {
+                                val token = state.lastInvitation.ifBlank {
+                                    controller.createInvitation().orEmpty()
+                                }
+                                if (token.isNotBlank()) {
+                                    onCopyText("Invite link", buildRemoteP2pPairUrl(token))
+                                }
+                            }
+                        }
+                    ) { Text("Copy link") }
+                    LobbyOutlinedButton(
+                        enabled = state.running,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            scope.launch {
+                                val token = state.lastInvitation.ifBlank {
+                                    controller.createInvitation().orEmpty()
+                                }
+                                if (token.isNotBlank()) {
+                                    val link = buildRemoteP2pPairUrl(token)
+                                    onShowQrToken(
+                                        "Pair with LoBBY P2P",
+                                        "Waiting for peer · single-use (10 min)",
+                                        token,
+                                        "Join me on LoBBY Direct P2P:\n$link\n\nCode:\n$token"
+                                    )
+                                }
+                            }
+                        }
+                    ) { Text("QR code") }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LobbyTextField(
+                        value = inviteInput,
+                        onValueChange = { inviteInput = it },
+                        label = { Text("Paste invite link or code") },
+                        placeholder = { Text("https://… or lobby-pair-v1:…") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = {
+                        onPasteClipboard()?.trim()?.takeIf { it.isNotEmpty() }?.let { inviteInput = it }
+                    }) { Text("Paste") }
+                }
+                if (inviteInput.isNotBlank()) {
+                    LobbyPrimaryButton(
+                        text = "Pair now",
+                        enabled = state.running,
+                        onClick = {
+                            val raw = inviteInput.trim()
+                            scope.launch {
+                                controller.acceptInvitation(raw)
+                                inviteInput = ""
+                            }
+                        }
+                    )
+                }
             }
         }
     }

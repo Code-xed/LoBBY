@@ -44,6 +44,7 @@ import app.localbridge.desktop.DesktopController
 import app.localbridge.desktop.core.DesktopPlatform
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
+import app.localbridge.shared.RemoteP2pDiagnosticsPanel
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TrustedPeerInfo
@@ -854,6 +855,15 @@ internal fun SettingsScreen(controller: DesktopController) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 18.sp
             )
+        }
+        val remoteP2pDiagnostics = controller.remoteP2pDiagnostics
+        if (remoteP2pDiagnostics.available) {
+            SettingsCard("Direct P2P (experimental)") {
+                RemoteP2pDiagnosticsPanel(
+                    provider = remoteP2pDiagnostics,
+                    onCopyLogs = { logs -> controller.copyText(logs, "Direct P2P logs copied") }
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
     }

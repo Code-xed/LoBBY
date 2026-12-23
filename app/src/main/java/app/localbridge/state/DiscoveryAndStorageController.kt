@@ -319,6 +319,11 @@ internal class DiscoveryAndStorageController(
         runOnUi: (() -> Unit) -> Unit,
         onWifiDirectConnected: (DiscoveredDevice) -> Unit
     ) {
+        if (transportMode == DiscoveryTransportMode.REMOTE_P2P) {
+            discovery.stopDiscovery()
+            wifiDirect.stop()
+            return
+        }
         if (transportMode == DiscoveryTransportMode.WIFI_DIRECT) {
             discovery.stopDiscovery()
             wifiDirect.start(

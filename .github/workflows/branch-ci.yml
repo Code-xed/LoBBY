@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - 'app/**'
+      - 'remote-p2p/**'
+      - 'plugins/remote-connectivity/**'
       - 'shared/src/androidMain/**'
       - 'shared/src/jvmSharedMain/**'
       - 'shared/src/commonMain/**'
@@ -23,6 +25,8 @@ on:
       - main
     paths:
       - 'app/**'
+      - 'remote-p2p/**'
+      - 'plugins/remote-connectivity/**'
       - 'shared/src/androidMain/**'
       - 'shared/src/jvmSharedMain/**'
       - 'shared/src/commonMain/**'
@@ -39,11 +43,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate-branch:
     name: Validate branch / pull request
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -70,22 +78,72 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Set up Rust 1.91
+        uses: dtolnay/rust-toolchain@1.91.0
+
+      - name: Add Android Rust targets
+        run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Expose Android NDK to cargo-ndk
+        shell: bash
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
+          if [[ -z "$NDK" || ! -d "$NDK" ]]; then
+            SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+            NDK="$(ls -d "$SDK"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [[ -z "$NDK" || ! -d "$NDK" ]]; then
+            echo "Android NDK not found in runner environment" >&2
+            exit 1
+          fi
+          echo "Using Android NDK: $NDK"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: remote-p2p -> target
+
       - name: Calculate dev test version
         id: version
         shell: bash
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          VERSION_NAME="0.8.0-dev.${GITHUB_RUN_NUMBER}+${SHORT_SHA}"
+          VERSION_NAME="0.9.0-dev.${GITHUB_RUN_NUMBER}+${SHORT_SHA}"
           VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "Building test APK ${VERSION_NAME} (versionCode ${VERSION_CODE})"
 
-      - name: Build debug APK & run unit tests
+      - name: Build debug and release APKs & run unit tests
         run: >-
-          gradle --no-daemon clean :shared:testDebugUnitTest :app:assembleDebug
+          gradle --no-daemon clean :shared:testDebugUnitTest :app:assembleDebug :app:assembleRelease
           -PversionCode=${{ steps.version.outputs.version_code }}
           -PversionName=${{ steps.version.outputs.version_name }}
+
+      - name: Verify native P2P libraries are packaged
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t APKS < <(find app/build/outputs/apk/debug app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | sort)
+          if (( ${#APKS[@]} != 2 )); then
+            echo "Expected debug and release APKs, found: ${APKS[*]:-none}" >&2
+            exit 1
+          fi
+          for apk in "${APKS[@]}"; do
+            echo "Checking $apk"
+            APK_ENTRIES="$(unzip -l "$apk")"
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              if ! grep -q "lib/$abi/liblobby_p2p_ffi.so" <<<"$APK_ENTRIES"; then
+                echo "Missing lib/$abi/liblobby_p2p_ffi.so in $apk" >&2
+                exit 1
+              fi
+            done
+          done
 
       - name: Prepare debug APK
         run: cp app/build/outputs/apk/debug/app-debug.apk LoBBY-debug.apk
@@ -96,4 +154,4 @@ jobs:
           path: LoBBY-debug.apk
           archive: false
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1

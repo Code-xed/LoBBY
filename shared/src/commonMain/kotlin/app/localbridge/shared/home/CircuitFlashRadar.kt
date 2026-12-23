@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -109,7 +110,7 @@ fun CircuitFlashRadar(
     val textMeasurer = rememberTextMeasurer()
 
     var stalledAfterTimeout by remember { mutableStateOf(false) }
-    LaunchedEffect(discoveryState, devices.size) {
+    LaunchedEffect(transportMode, discoveryState, devices.size) {
         if (discoveryState is DiscoveryUiState.Scanning && devices.isEmpty()) {
             stalledAfterTimeout = false
             delay(8000L)
@@ -210,6 +211,11 @@ fun CircuitFlashRadar(
     }
 
     val nodeCenters = remember { mutableStateOf<List<Offset>>(emptyList()) }
+    LaunchedEffect(transportMode, running, visibleDevices.size) {
+        if (!running || visibleDevices.isEmpty()) {
+            nodeCenters.value = emptyList()
+        }
+    }
     val trackingPath = remember { Path() }
 
     val radarShape = RoundedCornerShape(themeSpec.shapes.cardRadiusDp.dp)
@@ -253,7 +259,7 @@ fun CircuitFlashRadar(
 
                 // Live LoBBY peer node rays & corner-bracket tracking locks
                 val cx = size.width / 2f
-                val cy = size.height / 2f
+                val cy = size.height * 0.44f
                 val center = Offset(cx, cy)
 
                 if (visibleDevices.isNotEmpty() || scanEnergy > 0.05f) {
@@ -268,23 +274,25 @@ fun CircuitFlashRadar(
                     )
                 }
 
-                nodeCenters.value.forEach { target ->
-                    drawLine(
-                        color = signalColor.copy(alpha = 0.48f * scanEnergy),
-                        start = center,
-                        end = target,
-                        strokeWidth = 1.4.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawTrackingBox(
-                        path = trackingPath,
-                        center = target,
-                        halfW = 34.dp.toPx(),
-                        halfH = 38.dp.toPx(),
-                        bracketLen = 8.dp.toPx(),
-                        color = signalColor.copy(alpha = 0.85f * scanEnergy),
-                        strokeWidth = 1.5.dp.toPx()
-                    )
+                if (running && visibleDevices.isNotEmpty()) {
+                    nodeCenters.value.forEach { target ->
+                        drawLine(
+                            color = signalColor.copy(alpha = 0.48f * scanEnergy),
+                            start = center,
+                            end = target,
+                            strokeWidth = 1.4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawTrackingBox(
+                            path = trackingPath,
+                            center = target,
+                            halfW = 32.dp.toPx(),
+                            halfH = 34.dp.toPx(),
+                            bracketLen = 8.dp.toPx(),
+                            color = signalColor.copy(alpha = 0.85f * scanEnergy),
+                            strokeWidth = 1.5.dp.toPx()
+                        )
+                    }
                 }
             }
 
@@ -313,12 +321,20 @@ fun CircuitFlashRadar(
 
                     visibleDevices.forEach { device ->
                         val isTrusted = isTrustedDevice(device)
-                        val isSelected = selectedDevice?.baseUrl == device.baseUrl
+                        val isSelected = selectedDevice != null &&
+                            selectedDevice.host == device.host &&
+                            selectedDevice.port == device.port &&
+                            selectedDevice.deviceId == device.deviceId
                         val dimAlpha by animateFloatAsState(
                             targetValue = if (selectedDevice != null && !isSelected) 0.6f else 1f,
                             animationSpec = motion.fastEffects,
                             label = "circuitNodeDim"
                         )
+                        val nodeSubtitle = when {
+                            device.host.startsWith("remotep2p://") -> "DIRECT P2P"
+                            device.host.startsWith("p2p://") -> "WIFI DIRECT"
+                            else -> device.host.substringAfterLast('.').let { "NODE .$it" }
+                        }
                         AnimatedVisibility(
                             visible = true,
                             enter = scaleIn(motion.fastSpatial) + fadeIn(motion.defaultEffects),
@@ -326,6 +342,7 @@ fun CircuitFlashRadar(
                         ) {
                             Column(
                                 modifier = Modifier
+                                    .widthIn(max = 92.dp)
                                     .graphicsLayer { alpha = dimAlpha }
                                     .lobbyPressable(shape = RoundedCornerShape(16.dp)) {
                                         feedback.playHaptic(HapticEvent.SELECTION)
@@ -340,7 +357,7 @@ fun CircuitFlashRadar(
                                     name = device.name,
                                     trusted = isTrusted,
                                     platform = device.platform,
-                                    size = 50.dp,
+                                    size = 48.dp,
                                     avatarId = device.avatarId,
                                     avatarColorId = device.avatarColorId,
                                     state = if (isSelected) AvatarState.Selected else AvatarState.Idle
@@ -351,13 +368,16 @@ fun CircuitFlashRadar(
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = radarOnSurface,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = device.host.substringAfterLast('.').let { "NODE .$it" },
+                                    text = nodeSubtitle,
                                     fontFamily = monoFamily,
-                                    fontSize = 9.sp,
-                                    color = signalColor.copy(alpha = 0.90f)
+                                    fontSize = 8.5.sp,
+                                    color = signalColor.copy(alpha = 0.90f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -389,34 +409,52 @@ fun CircuitFlashRadar(
                 val height = constraints.maxHeight
                 val cx = width / 2f
                 val cy = height * 0.44f
-                val maxOrbitR = (minOf(width, height) / 2f) * 0.74f
-                val bottomReserve = (78.dp.toPx()).roundToInt()
+                val edgePad = 12.dp.toPx()
+                val bottomReserve = 78.dp.toPx()
+                val centerPlaceable = placeables.firstOrNull()
+                val centerHalf = centerPlaceable?.let { maxOf(it.width, it.height) / 2f } ?: 40.dp.toPx()
                 val anchors = mutableListOf<Offset>()
 
                 layout(width, height) {
-                    placeables.firstOrNull()?.let { centerPlaceable ->
-                        centerPlaceable.placeRelative(
-                            x = (cx - centerPlaceable.width / 2f).roundToInt(),
-                            y = (cy - centerPlaceable.height / 2f).roundToInt()
-                        )
-                    }
+                    centerPlaceable?.placeRelative(
+                        x = (cx - centerPlaceable.width / 2f).roundToInt(),
+                        y = (cy - centerPlaceable.height / 2f).roundToInt()
+                    )
 
                     val usedAngles = mutableListOf<Float>()
+                    val maxOrbitR = (minOf(width, height) / 2f) * 0.80f
                     visibleDevices.forEachIndexed { idx, device ->
                         val p = placeables.getOrNull(idx + 1) ?: return@forEachIndexed
+                        val peerHalf = maxOf(p.width, p.height) / 2f
+                        val minSafeR = centerHalf + peerHalf + 12.dp.toPx()
+                        val maxSafeX = (width / 2f - p.width / 2f - edgePad).coerceAtLeast(minSafeR)
+                        val maxSafeY = (minOf(cy - p.height / 2f - edgePad, height - bottomReserve - cy - p.height / 2f))
+                            .coerceAtLeast(minSafeR)
                         val trusted = isTrustedDevice(device)
-                        val orbitR = maxOrbitR * if (trusted) 0.56f else 0.86f
+                        val targetR = maxOf(minSafeR, maxOrbitR * if (trusted) 0.78f else 0.94f)
                         val key = device.deviceId ?: device.name
                         var angleDeg = (abs(key.hashCode()) % 360).toFloat()
-                        while (usedAngles.any { abs(it - angleDeg) < 42f }) {
-                            angleDeg = (angleDeg + 48f) % 360f
+                        var guard = 0
+                        while (guard < 12 && usedAngles.any {
+                                val diff = abs(it - angleDeg) % 360f
+                                minOf(diff, 360f - diff) < 52f
+                            }
+                        ) {
+                            angleDeg = (angleDeg + 56f) % 360f
+                            guard++
                         }
                         usedAngles.add(angleDeg)
                         val rad = angleDeg * (PI.toFloat() / 180f)
-                        val px = (cx + orbitR * cos(rad) - p.width / 2f).roundToInt().coerceIn(12, (width - p.width - 12).coerceAtLeast(12))
-                        val maxBottomY = (height - p.height - bottomReserve).coerceAtLeast(12)
-                        val py = (cy + orbitR * sin(rad) - p.height / 2f).roundToInt().coerceIn(12, maxBottomY)
-                        anchors.add(Offset(px + p.width / 2f, py + p.height / 2f))
+                        val cosA = cos(rad)
+                        val sinA = sin(rad)
+                        val rx = targetR.coerceAtMost(maxSafeX)
+                        val ry = targetR.coerceAtMost(maxSafeY)
+                        val px = (cx + rx * cosA - p.width / 2f).roundToInt()
+                            .coerceIn(edgePad.roundToInt(), (width - p.width - edgePad.roundToInt()).coerceAtLeast(edgePad.roundToInt()))
+                        val maxBottomY = (height - p.height - bottomReserve.roundToInt()).coerceAtLeast(edgePad.roundToInt())
+                        val py = (cy + ry * sinA - p.height / 2f).roundToInt()
+                            .coerceIn(edgePad.roundToInt(), maxBottomY)
+                        anchors.add(Offset(px + p.width / 2f, py + 28.dp.toPx()))
                         p.placeRelative(x = px, y = py)
                     }
                     if (nodeCenters.value != anchors) {

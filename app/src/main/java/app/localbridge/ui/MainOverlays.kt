@@ -65,6 +65,8 @@ import app.localbridge.shared.screens.FirstLaunchGuideOverlay
 import app.localbridge.shared.screens.GuidePermissionItem
 import app.localbridge.shared.screens.QueuedFilesPreviewSheet
 import app.localbridge.shared.screens.QueuedSendFileUi
+import app.localbridge.shared.screens.WhatsNewOverlay
+import app.localbridge.shared.screens.WhatsNewRelease
 import app.localbridge.shared.brand.LobbySplashOverlay
 import app.localbridge.state.DiscoveryAndStorageController
 import app.localbridge.state.LobbyAppearanceController
@@ -98,6 +100,9 @@ internal fun MainOverlays(
     onFinishSplash: () -> Unit,
     showFirstLaunchGuide: Boolean,
     onFinishFirstLaunchGuide: () -> Unit,
+    whatsNewRelease: WhatsNewRelease?,
+    showWhatsNew: Boolean,
+    onFinishWhatsNew: () -> Unit,
     storagePermissionDialog: Boolean,
     onDismissStorageDialog: () -> Unit,
     showExitConfirmDialog: Boolean,
@@ -687,6 +692,16 @@ internal fun MainOverlays(
                     .putBoolean("storage_onboarding_shown", true)
                     .apply()
                 onFinishFirstLaunchGuide()
+            }
+        )
+    }
+
+    if (showWhatsNew && whatsNewRelease != null) {
+        WhatsNewOverlay(
+            release = whatsNewRelease,
+            onFinish = {
+                store.markWhatsNewSeen(whatsNewRelease.id)
+                onFinishWhatsNew()
             }
         )
     }

@@ -1,18 +1,7 @@
 name: LoBBY Shared iOS CI
 
 on:
-  push:
-    branches-ignore:
-      - main
-    paths:
-      - 'shared/src/commonMain/**'
-      - 'shared/src/iosMain/**'
-      - 'shared/build.gradle.kts'
-      - 'build.gradle.kts'
-      - 'settings.gradle.kts'
-      - 'gradle.properties'
-      - 'gradle/**'
-      - '.github/workflows/shared-ios.yml'
+  # macOS runners are scarce and shared iOS compile is a merge gate.
   pull_request:
     branches:
       - main
@@ -29,6 +18,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   compile-ios:

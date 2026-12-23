@@ -1,0 +1,2 @@
+[crate-roots]
+lobby_p2p_ffi = "../lobby-p2p-ffi"

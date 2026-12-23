@@ -1,0 +1,97 @@
+name: LoBBY Desktop Windows Native P2P CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'remote-p2p/**'
+      - 'plugins/remote-connectivity/**'
+      - 'settings.gradle.kts'
+      - 'desktopApp/build.gradle.kts'
+      - 'desktopApp/src/remoteP2p*/**'
+      - 'desktopApp/src/main/kotlin/app/localbridge/desktop/**'
+      - 'shared/src/commonMain/kotlin/app/localbridge/shared/RemoteP2p*'
+      - 'shared/src/commonMain/kotlin/app/localbridge/shared/screens/Settings*.kt'
+      - '.github/workflows/remote-p2p-integration.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop-windows-native:
+    name: Desktop Windows native P2P tests and staging
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build WebDAV interfaces for desktop assets
+        shell: bash
+        working-directory: WebDAV-UI
+        run: |
+          yarn install --no-progress
+          node scripts/build-interfaces.mjs
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Rust 1.91
+        uses: dtolnay/rust-toolchain@1.91.0
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: remote-p2p -> target
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Run plugin API tests
+        shell: pwsh
+        run: |
+          gradle --no-daemon :plugins:remote-connectivity:test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run Windows desktop native P2P tests and stage app resources
+        shell: pwsh
+        run: |
+          gradle --no-daemon :desktopApp:test --tests "app.localbridge.p2p.DesktopRemoteP2pLoopbackTest" --tests "app.localbridge.p2p.DesktopRemoteP2pPluginTest" :desktopApp:prepareAppResources 2>&1 | Tee-Object -FilePath desktop-p2p-windows.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Windows DLL staged and prepared
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $staged = 'desktopApp/build/remoteP2p/appResources/windows-x64/lobby_p2p_ffi.dll'
+          if (-not (Test-Path $staged)) { throw "Missing staged DLL: $staged" }
+          $prepared = Get-ChildItem -Path 'desktopApp/build/compose' -Recurse -Filter 'lobby_p2p_ffi.dll' | Select-Object -First 1
+          if (-not $prepared) { throw 'prepareAppResources did not copy lobby_p2p_ffi.dll' }
+          Write-Host "Prepared resource: $($prepared.FullName)"
+
+      - name: Publish failure details
+        if: failure()
+        shell: pwsh
+        run: |
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '### Desktop Windows native P2P failure'
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```text'
+          if (Test-Path desktop-p2p-windows.log) {
+            Get-Content desktop-p2p-windows.log -Tail 250 | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value '```'

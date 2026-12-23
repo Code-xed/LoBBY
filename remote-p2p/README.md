@@ -1,4 +1,4 @@
-# LoBBY Remote P2P (experimental)
+# LoBBY Remote P2P
 
 This directory contains the Rust slices of the relay-free LoBBY Remote P2P engine
 described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total).
@@ -110,7 +110,7 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
   seeding.
 - UniFFI exposes `fetch_bitfield()` and `download_from_swarm()`.
 
-### Phase 7 — Android and Windows/desktop integration (opt-in)
+### Phase 7 — Android and Windows/Linux integration
 
 - `remote-p2p/lobby-p2p-ffi/uniffi.toml` configures generated Kotlin bindings
   (`app.localbridge.p2p.ffi`) and renames that avoid collisions with generated
@@ -118,24 +118,25 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
   `P2pNode.shutdown`, and `PeerConnection.closeConnection`.
 - `remote-p2p/uniffi/android.toml` and `desktop.toml` supply target-specific
   global UniFFI configuration, including Android cleaner / Java 8 compatibility.
-- Android debug builds always build the Rust library with `cargo ndk` for
-  `arm64-v8a`, `armeabi-v7a`, and `x86_64`, generate bindings, package
+- Android debug and release builds always build the Rust library with `cargo ndk`
+  for `arm64-v8a`, `armeabi-v7a`, and `x86_64`, generate bindings, package
   `liblobby_p2p_ffi.so` via generated `jniLibs`, and compile against JNA +
-  coroutines. Android release builds opt in with
-  `-Plobby.experimental.remoteP2p=true` and otherwise use platform stubs.
-- Desktop/Windows opt-in builds build the host `lobby_p2p_ffi` library, generate
-  bindings, stage the native library under Compose `appResourcesRootDir`, and
-  resolve it at runtime from an explicit override, Compose resources, or Cargo
-  build output. Missing native libraries fail closed as unavailable.
-- Shared diagnostics add an additive `RemoteP2pDiagnosticsSection` only when the
-  provider is available; default builds use platform stubs and keep existing UI
-  and screenshots unchanged.
+  coroutines. There is no opt-in flag or stub fallback.
+- Desktop/Windows/Linux builds always build the host `lobby_p2p_ffi` library,
+  generate bindings, stage the native library under Compose `appResourcesRootDir`
+  in packaged installers, and resolve it at runtime from an explicit override,
+  Compose resources, or Cargo build output. Missing native libraries fail closed
+  as unavailable.
+- Shared diagnostics add an additive `RemoteP2pDiagnosticsSection` when the
+  provider is available.
 - The loopback diagnostics self-test binds two nodes on `127.0.0.1:0` with
   discovery disabled, establishes mutual trust and direct QUIC paths, verifies
   authenticated pings, and closes cleanly without relay or external network use.
-- `.github/workflows/remote-p2p-integration.yml` validates opt-in desktop
+- `.github/workflows/remote-p2p-integration.yml` validates Windows native desktop
   integration on PRs and manual dispatch; `.github/workflows/branch-ci.yml`
-  validates the unified Android debug APK with native P2P libraries.
+  validates unified Android debug/release APKs with native P2P libraries; and
+  `.github/workflows/desktop.yml` runs native desktop tests and verifies packaged
+  MSI/DEB/RPM artifacts.
 
 ### Phase 8 — public plugin API
 
@@ -143,9 +144,9 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
   `RemoteP2P`, `RemotePeerConnection`, `RemoteP2pPlugin`, and
   `RemoteP2pPluginRegistry` interfaces with no native dependencies and no
   relay/TURN options.
-- Opt-in `AndroidRemoteP2pPlugin` and `DesktopRemoteP2pPlugin` adapters wrap
-  `lobby-p2p-ffi` behind `-Plobby.experimental.remoteP2p=true`, keeping all
-  security checks in `lobby-p2p-core`.
+- `AndroidRemoteP2pPlugin` and `DesktopRemoteP2pPlugin` adapters wrap
+  `lobby-p2p-ffi` in Android, Windows, and Linux builds, keeping all security
+  checks in `lobby-p2p-core`.
 
 iOS native library packaging remains deferred.
 

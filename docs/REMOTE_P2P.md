@@ -1,12 +1,11 @@
-# Remote P2P (experimental)
+# Remote P2P (Direct P2P)
 
-LoBBY Remote P2P is an experimental, relay-free direct transport branch targeting
-the architecture in `P2P-DRAFT.md`. All 8 planned phases are implemented:
-the Rust workspace lives in `remote-p2p/`, Android debug builds bundle the
-native Direct P2P integration, and Windows/desktop opt-in packaging sits behind
-`-Plobby.experimental.remoteP2p=true`; the public plugin API lives in
-`plugins/remote-connectivity/`. Android release builds, desktop default builds,
-UI, and screenshots remain unchanged; iOS native packaging remains deferred.
+LoBBY Remote P2P is a relay-free direct transport targeting the architecture in
+`P2P-DRAFT.md`. All 8 planned phases are implemented: the Rust workspace lives
+in `remote-p2p/`, Android, Windows, and Linux builds bundle the native Direct P2P
+integration in debug and release packages, and the public plugin API lives in
+`plugins/remote-connectivity/`. There is no opt-in Gradle flag or platform stub
+fallback. iOS native packaging remains deferred.
 
 ## Implemented slices
 
@@ -143,13 +142,12 @@ UI, and screenshots remain unchanged; iOS native packaging remains deferred.
 - **UniFFI exposure:** `fetch_bitfield()` and `download_from_swarm()` are
   available in `lobby-p2p-ffi`.
 
-### Phase 7 — Android and Windows/desktop integration (opt-in)
+### Phase 7 — Android and Windows/Linux integration
 
-- **Opt-in Gradle wiring:** Android debug builds always include the native
-  integration in `app` (normal `.debug` package, no separate P2P build). Desktop
-  builds and Android release builds still require `-Plobby.experimental.remoteP2p=true`;
-  otherwise they compile against platform stubs. Default release builds, UI, and
-  screenshots remain unchanged.
+- **Gradle wiring:** Android debug and release builds always include the native
+  integration in `app` (normal `.debug`/`.apk` packages, no separate P2P build).
+  Desktop builds always compile the native runtime and stage the host library
+  into packaged MSI/DEB/RPM builds; there is no opt-in flag or stub fallback.
 - **UniFFI Kotlin bindings:** `remote-p2p/lobby-p2p-ffi/uniffi.toml` configures
   the Kotlin package (`app.localbridge.p2p.ffi`), `lobby_p2p_ffi` shared
   library name, and names that avoid generated `AutoCloseable.close()`
@@ -157,34 +155,34 @@ UI, and screenshots remain unchanged; iOS native packaging remains deferred.
   `PeerConnection.closeConnection`). Target-specific global configs live in
   `remote-p2p/uniffi/android.toml` (Android cleaner, Java 8 compatibility) and
   `remote-p2p/uniffi/desktop.toml`.
-- **Android packaging:** debug builds (and release builds when opted in)
-  cross-compile `lobby_p2p_ffi` for `arm64-v8a`, `armeabi-v7a`, and `x86_64`
-  with `cargo ndk`, generate Kotlin bindings from the built library, package the
+- **Android packaging:** debug and release builds cross-compile
+  `lobby_p2p_ffi` for `arm64-v8a`, `armeabi-v7a`, and `x86_64` with `cargo ndk`
+  in release mode, generate Kotlin bindings from the built library, package the
   `.so` files via generated `jniLibs`, and add the JNA AAR plus coroutines
   dependencies.
-- **Windows/desktop packaging:** opt-in builds compile the host `lobby_p2p_ffi`
-  library, generate Kotlin bindings, stage the native library into Compose
-  `appResourcesRootDir` (`<os>-<arch>` target folder), and resolve the DLL/SO
-  at runtime from `lobby.p2p.native.dir`, Compose's
+- **Windows/Linux packaging:** desktop builds compile the host release
+  `lobby_p2p_ffi` library, generate Kotlin bindings, stage the native library
+  into Compose `appResourcesRootDir` (`<os>-<arch>` target folder), and resolve
+  the DLL/SO at runtime from `lobby.p2p.native.dir`, Compose's
   `compose.application.resources.dir`, or the local Cargo build output. The
   UniFFI `libraryOverride` system property is set before first FFI use; when no
   library is bundled the provider reports unavailable and fails closed.
-- **Additive diagnostics UI:** shared `RemoteP2pDiagnosticsProvider` and
+- **Diagnostics UI:** shared `RemoteP2pDiagnosticsProvider` and
   `RemoteP2pDiagnosticsSection` compose into the existing diagnostics pages.
-  The section renders only when the provider is available, so default builds
-  keep the current UI unchanged. Android exposes it from the About → Loopback
-  diagnostics page; desktop shows a Direct P2P Settings card only when the
-  native library is present.
+  The section renders when the provider is available. Android exposes it from
+  the About → Loopback diagnostics page; desktop shows Direct P2P settings and
+  diagnostics cards.
 - **Loopback self-test:** two nodes bind `127.0.0.1:0` with discovery disabled,
   trust each other's Ed25519 identities, establish authenticated direct QUIC
   paths in both directions, verify `isDirect` and remote peer identity, exchange
   authenticated pings, and close cleanly. No relay/TURN/circuit fallback or
   external network access is used.
-- **CI validation:** `.github/workflows/branch-ci.yml` validates the unified
-  debug APK with native P2P libraries; `.github/workflows/remote-p2p-integration.yml`
-  validates the opt-in Linux/Windows desktop tests and resource staging on PRs
-  and manual dispatch. Existing default release workflows stay authoritative for
-  desktop and iOS compilation.
+- **CI validation:** `.github/workflows/branch-ci.yml` validates unified debug
+  and release APKs with native P2P libraries; `.github/workflows/desktop.yml`
+  runs native desktop tests and verifies packaged Windows/Linux artifacts;
+  `.github/workflows/remote-p2p-integration.yml` validates Windows native tests
+  and resource staging on PRs and manual dispatch; `.github/workflows/android-build.yml`
+  builds and verifies the signed release APK with native P2P libraries.
 - **Deferred:** iOS native packaging.
 
 ### Phase 8 — public plugin API
@@ -196,11 +194,9 @@ UI, and screenshots remain unchanged; iOS native packaging remains deferred.
 - **Security stays in Rust:** the public API exposes no relay/TURN options;
   trust verification, revocation, manifest validation, and fail-closed
   no-relay enforcement remain inside `lobby-p2p-core`.
-- **Opt-in native adapters:** `AndroidRemoteP2pPlugin` / `AndroidRemoteP2P` (debug
-  builds by default, release with `-Plobby.experimental.remoteP2p=true`) and
-  `DesktopRemoteP2pPlugin` / `DesktopRemoteP2P` (with the flag) wrap the
-  generated UniFFI bindings. Default release/desktop builds do not depend on
-  `:plugins:remote-connectivity`.
+- **Native adapters:** `AndroidRemoteP2pPlugin` / `AndroidRemoteP2P` and
+  `DesktopRemoteP2pPlugin` / `DesktopRemoteP2P` wrap the generated UniFFI
+  bindings and ship in Android, Windows, and Linux builds.
 - **Tests:** `RemoteP2pPluginRegistryTest` validates versioning, duplicate
   rejection, fail-closed unavailable behavior, and lifecycle contracts;
   `DesktopRemoteP2pPluginTest` exercises pairing, direct ping, single-file
@@ -211,9 +207,10 @@ UI, and screenshots remain unchanged; iOS native packaging remains deferred.
 
 `.github/workflows/remote-p2p.yml` runs formatting, Clippy, and workspace tests
 on GitHub Actions. `.github/workflows/branch-ci.yml` runs the unified Android
-debug build with native P2P libraries, and
-`.github/workflows/remote-p2p-integration.yml` runs the opt-in desktop
-integration checks. Core integration tests bind loopback endpoints and verify:
+debug/release build with native P2P libraries,
+`.github/workflows/desktop.yml` runs desktop tests and packaged installers, and
+`.github/workflows/remote-p2p-integration.yml` runs Windows native integration
+checks. Core integration tests bind loopback endpoints and verify:
 
 1. trusted peers establish a direct IP path and exchange authenticated pings;
 2. untrusted outgoing dials fail locally;
@@ -233,4 +230,3 @@ integration checks. Core integration tests bind loopback endpoints and verify:
 ## Deferred
 
 - iOS native library packaging and KMP bindings
-- Full UI wiring for remote pairing, DHT discovery, file send/receive, and swarm downloads (Phase 7 currently wires only the loopback diagnostics self-test)

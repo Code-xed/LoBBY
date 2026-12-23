@@ -100,7 +100,7 @@ data class WhatsNewRelease(
 object WhatsNewCatalog {
     val directP2pRelease = WhatsNewRelease(
         id = "direct-p2p-v1",
-        versionLabel = "0.8",
+        versionLabel = "0.9",
         requiredFeatures = setOf(WhatsNewFeature.DIRECT_P2P),
         slides = listOf(
             WhatsNewSlide(

@@ -51,7 +51,7 @@ jobs:
   validate-branch:
     name: Validate branch / pull request
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -113,15 +113,15 @@ jobs:
         shell: bash
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          VERSION_NAME="0.8.0-dev.${GITHUB_RUN_NUMBER}+${SHORT_SHA}"
+          VERSION_NAME="0.9.0-dev.${GITHUB_RUN_NUMBER}+${SHORT_SHA}"
           VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "Building test APK ${VERSION_NAME} (versionCode ${VERSION_CODE})"
 
-      - name: Build debug APK & run unit tests
+      - name: Build debug and release APKs & run unit tests
         run: >-
-          gradle --no-daemon clean :shared:testDebugUnitTest :app:assembleDebug
+          gradle --no-daemon clean :shared:testDebugUnitTest :app:assembleDebug :app:assembleRelease
           -PversionCode=${{ steps.version.outputs.version_code }}
           -PversionName=${{ steps.version.outputs.version_name }}
 
@@ -129,14 +129,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -f "$APK"
-          APK_ENTRIES="$(unzip -l "$APK")"
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            if ! grep -q "lib/$abi/liblobby_p2p_ffi.so" <<<"$APK_ENTRIES"; then
-              echo "Missing lib/$abi/liblobby_p2p_ffi.so in APK" >&2
-              exit 1
-            fi
+          mapfile -t APKS < <(find app/build/outputs/apk/debug app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | sort)
+          if (( ${#APKS[@]} != 2 )); then
+            echo "Expected debug and release APKs, found: ${APKS[*]:-none}" >&2
+            exit 1
+          fi
+          for apk in "${APKS[@]}"; do
+            echo "Checking $apk"
+            APK_ENTRIES="$(unzip -l "$apk")"
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              if ! grep -q "lib/$abi/liblobby_p2p_ffi.so" <<<"$APK_ENTRIES"; then
+                echo "Missing lib/$abi/liblobby_p2p_ffi.so in $apk" >&2
+                exit 1
+              fi
+            done
           done
 
       - name: Prepare debug APK

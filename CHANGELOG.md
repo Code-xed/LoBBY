@@ -2,6 +2,14 @@
 
 > Note: Automated GitHub Release changelogs are generated from commit messages by [`.github/scripts/release_notes.py`](.github/scripts/release_notes.py) in the release workflow. This file tracks high-level milestone summaries.
 
+## 0.9.0-alpha (in development)
+
+- Direct P2P (relay-free Iroh/QUIC) now ships natively in Android, Windows, and Linux builds — no opt-in flag or stub fallback — with Rust/UniFFI libraries bundled in debug and release packages.
+- Added Direct P2P controls to Sharing settings: node status/start–stop, peer ID copy, internet discovery, invite share/copy/QR, paste-and-pair, trusted-peer management with immediate revocation refresh, and loopback diagnostics.
+- Added an Android share-sheet mode chooser (Direct P2P, Wi-Fi Direct, LAN) that preserves shared files and routes Direct P2P without paired peers to Home.
+- Added a reusable, feature-gated **What's New** onboarding overlay and restyled it with a tonal bento layout; refreshed the Transfers device grid with P2P/Wi-Fi Direct/LAN badges and device details.
+- Android, Windows, and Linux release workflows now build and verify the native P2P libraries in packaged artifacts.
+
 ## 0.8.0-alpha (in development)
 
 - Added a Compose Desktop client for **Windows and Linux** with native mDNS discovery, pairing, encrypted transfers, transfer history, Windows MSI, Linux DEB/RPM packaging, and a combined release pipeline.

@@ -40,7 +40,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Optional version name for desktop packages (for example 0.8.108-alpha)'
+        description: 'Optional version name for desktop packages (for example 0.9.0)'
         required: false
         type: string
       force:
@@ -51,7 +51,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: 'Version name for desktop packages (for example 0.8.108-alpha)'
+        description: 'Version name for desktop packages (for example 0.9.0)'
         required: false
         type: string
         default: ''
@@ -156,7 +156,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows == 'true' || needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -184,11 +184,19 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Set up Rust 1.91
+        uses: dtolnay/rust-toolchain@1.91.0
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: remote-p2p -> target
+
       - name: Compile and test desktop app
         shell: bash
         run: |
           set -o pipefail
-          gradle --no-daemon :desktopApp:test 2>&1 | tee desktop-test.log
+          gradle --no-daemon :plugins:remote-connectivity:test :desktopApp:test 2>&1 | tee desktop-test.log
 
       - name: Publish failure details
         if: failure()
@@ -281,7 +289,7 @@ jobs:
     needs: [changes, test-desktop]
     if: (github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -309,17 +317,36 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Set up Rust 1.91
+        uses: dtolnay/rust-toolchain@1.91.0
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: remote-p2p -> target
+
       - name: Build MSI installer
         shell: pwsh
         env:
-          LOBBY_VERSION: ${{ inputs.version || '0.8.0-alpha' }}
+          LOBBY_VERSION: ${{ inputs.version || '0.9.0-alpha' }}
         run: |
           gradle --no-daemon :desktopApp:packageMsi "-PversionName=$env:LOBBY_VERSION"
+
+      - name: Verify native Direct P2P library is staged and prepared
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $staged = 'desktopApp/build/remoteP2p/appResources/windows-x64/lobby_p2p_ffi.dll'
+          if (-not (Test-Path $staged)) { throw "Missing staged native P2P library: $staged" }
+          $prepared = Get-ChildItem -Path 'desktopApp/build/compose' -Recurse -Filter 'lobby_p2p_ffi.dll' -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if (-not $prepared) { throw 'packageMsi did not include lobby_p2p_ffi.dll in Compose resources' }
+          Write-Host "Prepared native resource: $($prepared.FullName)"
 
       - name: Prepare MSI artifact
         shell: pwsh
         env:
-          LOBBY_VERSION: ${{ inputs.version || '0.8.0-alpha' }}
+          LOBBY_VERSION: ${{ inputs.version || '0.9.0-alpha' }}
         run: |
           $msi = Get-ChildItem -Path desktopApp/build/compose/binaries/main/msi -Filter *.msi | Select-Object -First 1
           if (-not $msi) { throw 'MSI was not produced' }
@@ -330,8 +357,8 @@ jobs:
       - name: Upload MSI artifact
         uses: actions/upload-artifact@v7
         with:
-          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}.msi
-          path: release-files/LoBBY-${{ inputs.version || '0.8.0-alpha' }}.msi
+          name: LoBBY-${{ inputs.version || '0.9.0-alpha' }}.msi
+          path: release-files/LoBBY-${{ inputs.version || '0.9.0-alpha' }}.msi
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -346,7 +373,7 @@ jobs:
       - name: Download MSI artifact
         uses: actions/download-artifact@v8
         with:
-          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}.msi
+          name: LoBBY-${{ inputs.version || '0.9.0-alpha' }}.msi
           path: msi
 
       - name: Install, launch and verify installed app
@@ -392,7 +419,11 @@ jobs:
               Select-Object -First 1
           }
           if (-not $exe) { throw 'Installed LoBBY.exe was not found' }
+          $nativeP2p = Get-ChildItem -Path $exe.DirectoryName -Recurse -Filter 'lobby_p2p_ffi.dll' -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if (-not $nativeP2p) { throw 'Installed LoBBY is missing lobby_p2p_ffi.dll' }
           Write-Host "Launching $($exe.FullName)"
+          Write-Host "Native P2P library: $($nativeP2p.FullName)"
 
           $stdoutLog = Join-Path $env:RUNNER_TEMP 'lobby-stdout.log'
           $stderrLog = Join-Path $env:RUNNER_TEMP 'lobby-stderr.log'
@@ -454,7 +485,7 @@ jobs:
     needs: [changes, test-desktop]
     if: (github.event_name == 'workflow_call' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -482,6 +513,14 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Set up Rust 1.91
+        uses: dtolnay/rust-toolchain@1.91.0
+
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: remote-p2p -> target
+
       - name: Install Linux packaging tools
         run: |
           sudo apt-get update
@@ -489,13 +528,24 @@ jobs:
 
       - name: Build DEB and RPM packages
         env:
-          LOBBY_VERSION: ${{ inputs.version || '0.8.0-alpha' }}
+          LOBBY_VERSION: ${{ inputs.version || '0.9.0-alpha' }}
         run: |
           gradle --no-daemon :desktopApp:packageDeb :desktopApp:packageRpm "-PversionName=$LOBBY_VERSION"
 
+      - name: Verify native Direct P2P library is staged and prepared
+        run: |
+          set -euo pipefail
+          test -f desktopApp/build/remoteP2p/appResources/linux-x64/liblobby_p2p_ffi.so
+          PREPARED="$(find desktopApp/build/compose -type f -name 'liblobby_p2p_ffi.so' -print -quit)"
+          if [[ -z "$PREPARED" ]]; then
+            echo 'Package build did not include liblobby_p2p_ffi.so in Compose resources' >&2
+            exit 1
+          fi
+          echo "Prepared native resource: $PREPARED"
+
       - name: Prepare Linux artifacts
         env:
-          LOBBY_VERSION: ${{ inputs.version || '0.8.0-alpha' }}
+          LOBBY_VERSION: ${{ inputs.version || '0.9.0-alpha' }}
         run: |
           set -euo pipefail
           DEB="$(find desktopApp/build/compose/binaries/main/deb -maxdepth 1 -name '*.deb' -print -quit)"
@@ -519,7 +569,7 @@ jobs:
       - name: Upload Linux DEB
         uses: actions/upload-artifact@v7
         with:
-          path: release-files/LoBBY-${{ inputs.version || '0.8.0-alpha' }}.deb
+          path: release-files/LoBBY-${{ inputs.version || '0.9.0-alpha' }}.deb
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -527,7 +577,7 @@ jobs:
       - name: Upload Linux RPM
         uses: actions/upload-artifact@v7
         with:
-          path: release-files/LoBBY-${{ inputs.version || '0.8.0-alpha' }}.rpm
+          path: release-files/LoBBY-${{ inputs.version || '0.9.0-alpha' }}.rpm
           archive: false
           if-no-files-found: error
           retention-days: 7
@@ -542,13 +592,13 @@ jobs:
       - name: Download Linux DEB
         uses: actions/download-artifact@v8
         with:
-          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}.deb
+          name: LoBBY-${{ inputs.version || '0.9.0-alpha' }}.deb
           path: linux
 
       - name: Download Linux RPM
         uses: actions/download-artifact@v8
         with:
-          name: LoBBY-${{ inputs.version || '0.8.0-alpha' }}.rpm
+          name: LoBBY-${{ inputs.version || '0.9.0-alpha' }}.rpm
           path: linux
 
       - name: Install test dependencies
@@ -583,6 +633,10 @@ jobs:
             exit 1
           fi
           rpm -qlp "$RPM" 2>/dev/null | grep -qE '/bin/LoBBY$'
+          if ! rpm -qlp "$RPM" 2>/dev/null | grep -q 'liblobby_p2p_ffi\.so'; then
+            echo 'RPM is missing liblobby_p2p_ffi.so'
+            exit 1
+          fi
 
           echo "DEB_PACKAGE=${DEB_PACKAGE}" >> "$GITHUB_ENV"
           echo "DEB_PATH=${PWD}/${DEB}" >> "$GITHUB_ENV"
@@ -600,6 +654,10 @@ jobs:
           sudo apt-get install -y "$DEB_PATH"
           FILES="$(dpkg -L "$DEB_PACKAGE")"
           printf '%s\n' "$FILES" | grep -E '/bin/LoBBY$|\.desktop$' || true
+          if ! printf '%s\n' "$FILES" | grep -q 'liblobby_p2p_ffi\.so'; then
+            echo 'Installed DEB is missing liblobby_p2p_ffi.so'
+            exit 1
+          fi
           LAUNCHER="$(printf '%s\n' "$FILES" | grep -E '/bin/LoBBY$' | head -n1)"
           test -x "$LAUNCHER"
           DESKTOP_FILE="$(find /usr/local/share/applications /usr/share/applications -maxdepth 1 -iname '*lobby*.desktop' -print -quit)"

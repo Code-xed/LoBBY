@@ -56,6 +56,7 @@ import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbyTextField
 import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.design.LobbyThemePack
+import app.localbridge.shared.design.LobbyThemeRegistry
 import app.localbridge.shared.design.ThemeMode
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
@@ -94,7 +95,7 @@ internal fun SettingsScreen(controller: DesktopController) {
     var keystorePath by remember(controller.settings.webdavKeystorePath) { mutableStateOf(controller.settings.webdavKeystorePath) }
     var keystorePassword by remember(controller.settings.webdavKeystorePassword) { mutableStateOf(controller.settings.webdavKeystorePassword) }
     var themeMode by remember(controller.settings.themeMode) { mutableStateOf(controller.settings.themeMode) }
-    var themePack by remember(controller.settings.themePack) { mutableStateOf(controller.settings.themePack) }
+    var themeId by remember(controller.settings.themeId) { mutableStateOf(controller.settings.themeId) }
     var renamingPeer by remember { mutableStateOf<TrustedPeerInfo?>(null) }
     var renameValue by remember { mutableStateOf("") }
 
@@ -716,15 +717,19 @@ internal fun SettingsScreen(controller: DesktopController) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Text("Theme pack", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text("Theme preset", fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LobbyThemePack.values().forEach { pack ->
-                    LobbyFilterChip(
-                        selected = themePack == pack,
-                        onClick = { themePack = pack },
-                        label = pack.title
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LobbyThemeRegistry.builtInThemes.chunked(2).forEach { rowThemes ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowThemes.forEach { def ->
+                            LobbyFilterChip(
+                                selected = themeId == def.id,
+                                onClick = { themeId = def.id },
+                                label = def.name
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -747,6 +752,7 @@ internal fun SettingsScreen(controller: DesktopController) {
             text = "Apply changes",
             icon = PhosphorIcons.Bold.Check,
             onClick = {
+                val selectedTheme = LobbyThemeRegistry.resolveDefinition(themeId)
                 val candidate = controller.settings.copy(
                     deviceName = name,
                     downloadDir = folder,
@@ -771,7 +777,8 @@ internal fun SettingsScreen(controller: DesktopController) {
                     webdavKeystorePath = keystorePath,
                     webdavKeystorePassword = keystorePassword,
                     themeMode = themeMode,
-                    themePack = themePack
+                    themePack = if (selectedTheme.family.isGlassFamily) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN,
+                    themeId = selectedTheme.id
                 )
                 val applied = controller.applySettings(candidate)
                 if (applied) {
@@ -796,7 +803,7 @@ internal fun SettingsScreen(controller: DesktopController) {
                     keystorePath = controller.settings.webdavKeystorePath
                     keystorePassword = controller.settings.webdavKeystorePassword
                     themeMode = controller.settings.themeMode
-                    themePack = controller.settings.themePack
+                    themeId = controller.settings.themeId
                 }
             }
         )

@@ -115,8 +115,7 @@ fun LobbyGroupItem(
         interactiveModifier.lobbyGlassSurface(
             shape = shape,
             spec = spec,
-            baseColor = bg,
-            frostedTintStrength = if (spec.family == app.localbridge.shared.design.LobbyDesignFamily.APPLE_GLASS) 0.03f else 0f
+            baseColor = bg
         )
     } else {
         interactiveModifier

@@ -441,18 +441,24 @@ private fun ThemeImportSheet(
         )
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Base component family", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    LobbyDesignFamily.MATERIAL_3,
-                    LobbyDesignFamily.APPLE_GLASS,
-                    LobbyDesignFamily.FLUENT_UI
-                ).forEach { fam ->
-                    LobbyFilterChip(
-                        selected = importBaseFamily == fam,
-                        onClick = { onSelectBaseFamily(fam) },
-                        label = fam.title,
-                        modifier = Modifier.weight(1f)
-                    )
+            listOf(
+                LobbyDesignFamily.MATERIAL_3,
+                LobbyDesignFamily.APPLE_GLASS,
+                LobbyDesignFamily.IOS_GLASSMORPHISM,
+                LobbyDesignFamily.FLUENT_UI
+            ).chunked(2).forEach { rowFamilies ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowFamilies.forEach { fam ->
+                        LobbyFilterChip(
+                            selected = importBaseFamily == fam,
+                            onClick = { onSelectBaseFamily(fam) },
+                            label = fam.title,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }

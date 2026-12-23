@@ -1,6 +1,7 @@
 package app.localbridge.shared
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyDesignFamily
 import app.localbridge.shared.design.LobbyDockStyle
@@ -67,6 +68,111 @@ class ThemeTokenEngineTest {
         assertEquals(LobbySwitchStyle.FLUENT, fluentSpec.switchStyle)
         val fluentMotion = LobbyMotion.forDefinition(fluent, AnimationMode.FULL)
         assertNotNull(fluentMotion.fastSpatial)
+    }
+
+    @Test
+    fun iosGlassmorphismPresetIsBuiltInAndResolvesFamily() {
+        val glass = LobbyBuiltInThemes.IosGlassmorphism
+        val apple = LobbyBuiltInThemes.AppleGlass
+
+        assertEquals(LobbyBuiltInThemes.ID_IOS_GLASSMORPHISM, glass.id)
+        assertEquals(LobbyDesignFamily.IOS_GLASSMORPHISM, glass.family)
+        assertTrue(glass.family.isGlassFamily)
+        assertTrue(apple.family.isGlassFamily)
+        assertEquals(glass, LobbyBuiltInThemes.byFamily(LobbyDesignFamily.IOS_GLASSMORPHISM))
+        assertEquals(glass, LobbyThemeRegistry.resolveDefinition("ios_glassmorphism"))
+        assertEquals(LobbyBuiltInThemes.ID_IOS_GLASSMORPHISM, LobbyBuiltInThemes.migrateLegacyId("GLASSMORPHISM"))
+        assertTrue(LobbyThemeRegistry.builtInThemes.any { it.id == LobbyBuiltInThemes.ID_IOS_GLASSMORPHISM })
+        assertTrue(glass.surfaces.translucentSurfaces)
+        assertTrue(glass.surfaces.glassTintStrength > apple.surfaces.glassTintStrength)
+        assertNotEquals(apple.shapes.cardRadiusDp, glass.shapes.cardRadiusDp)
+        assertEquals(999f, glass.shapes.buttonRadiusDp)
+
+        val spec = LobbyThemeRegistry.resolveSpec(glass, isDark = true)
+        assertTrue(spec.isGlass)
+        assertEquals(LobbySwitchStyle.CUPERTINO, spec.switchStyle)
+        assertEquals(LobbyDockStyle.IOS_FROSTED_BAR, spec.dockStyle)
+    }
+
+    @Test
+    fun iosGlassmorphismMeetsWcagContrastAndTouchTargetFloors() {
+        val theme = LobbyBuiltInThemes.IosGlassmorphism
+        listOf("light" to theme.lightColors, "dark" to theme.darkColors).forEach { (mode, c) ->
+            val textPairs = listOf(
+                Triple("onBackground/background", c.onBackground, c.background),
+                Triple("onSurface/surface", c.onSurface, c.surface),
+                Triple("onSurface/surfaceContainer", c.onSurface, c.surfaceContainer),
+                Triple("onSurface/surfaceContainerHigh", c.onSurface, c.surfaceContainerHigh),
+                Triple("onSurface/surfaceContainerHighest", c.onSurface, c.surfaceContainerHighest),
+                Triple("onSurfaceVariant/surfaceContainer", c.onSurfaceVariant, c.surfaceContainer),
+                Triple("onSurfaceVariant/surfaceContainerHigh", c.onSurfaceVariant, c.surfaceContainerHigh),
+                Triple("onSurfaceVariant/surfaceContainerHighest", c.onSurfaceVariant, c.surfaceContainerHighest),
+                Triple("onSurfaceVariant/surfaceVariant", c.onSurfaceVariant, c.surfaceVariant),
+                Triple("onPrimary/primary", c.onPrimary, c.primary),
+                Triple("onPrimaryContainer/primaryContainer", c.onPrimaryContainer, c.primaryContainer),
+                Triple("onSecondary/secondary", c.onSecondary, c.secondary),
+                Triple("onSecondaryContainer/secondaryContainer", c.onSecondaryContainer, c.secondaryContainer),
+                Triple("onTertiary/tertiary", c.onTertiary, c.tertiary),
+                Triple("onTertiaryContainer/tertiaryContainer", c.onTertiaryContainer, c.tertiaryContainer),
+                Triple("onError/error", c.onError, c.error),
+                Triple("error/surface", c.error, c.surface),
+                Triple("success/surface", c.success, c.surface),
+                Triple("warning/surface", c.warning, c.surface),
+                Triple("info/surface", c.info, c.surface),
+                Triple("link/background", c.link, c.background),
+                Triple("link/surfaceContainer", c.link, c.surfaceContainer),
+                Triple("focusRing/surface", c.focusRing, c.surface)
+            )
+            textPairs.forEach { (label, fg, bg) ->
+                val ratio = contrastRatio(fg, bg)
+                assertTrue(ratio >= 4.5f, "$mode $label contrast $ratio is below 4.5:1")
+            }
+            val uiPairs = listOf(
+                Triple("outline/surface", c.outline, c.surface),
+                Triple("outline/background", c.outline, c.background),
+                Triple("outline/surfaceContainerHigh", c.outline, c.surfaceContainerHigh),
+                Triple("outline/surfaceContainerHighest", c.outline, c.surfaceContainerHighest)
+            )
+            uiPairs.forEach { (label, fg, bg) ->
+                val ratio = contrastRatio(fg, bg)
+                assertTrue(ratio >= 3f, "$mode $label contrast $ratio is below 3:1")
+            }
+        }
+
+        val dims = theme.dimensions
+        assertTrue(dims.primaryButtonHeightDp >= 44f)
+        assertTrue(dims.compactButtonHeightDp >= 44f)
+        assertTrue(dims.inputMinHeightDp >= 44f)
+        val surfaces = theme.surfaces
+        listOf(
+            surfaces.cardFillAlpha,
+            surfaces.elevatedFillAlpha,
+            surfaces.dockFillAlpha,
+            surfaces.sheetFillAlpha,
+            surfaces.dialogFillAlpha
+        ).forEach { alpha ->
+            assertTrue(alpha in 0.80f..0.96f, "Glass fill alpha $alpha is outside the frosted legibility range")
+        }
+    }
+
+    @Test
+    fun exportsAndReimportsIosGlassmorphismTokens() {
+        val theme = LobbyBuiltInThemes.IosGlassmorphism
+        val exported = ThemeTokenImporter.exportToW3cJson(theme)
+        val result = ThemeTokenImporter.importTheme(exported)
+        assertTrue(result is ThemeTokenImporter.ImportResult.Success)
+        val imported = result.theme
+        assertEquals(theme.name, imported.name)
+        assertEquals(LobbyDesignFamily.IOS_GLASSMORPHISM, imported.family)
+        assertEquals(theme.shapes.cardRadiusDp, imported.shapes.cardRadiusDp)
+        assertEquals(theme.surfaces.glassTintStrength, imported.surfaces.glassTintStrength)
+        assertTrue(LobbyThemeRegistry.resolveSpec(imported, isDark = false).isGlass)
+    }
+
+    private fun contrastRatio(a: Color, b: Color): Float {
+        val first = a.luminance()
+        val second = b.luminance()
+        return (maxOf(first, second) + 0.05f) / (minOf(first, second) + 0.05f)
     }
 
     @Test

@@ -16,6 +16,7 @@ import app.localbridge.desktop.DesktopController
 import app.localbridge.desktop.DesktopSection
 import app.localbridge.shared.LobbyExpressiveTheme
 import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.LobbyThemeRegistry
 import kotlinx.coroutines.delay
 
 internal val CardShape = RoundedCornerShape(22.dp)
@@ -40,6 +41,7 @@ internal fun LobbyDesktopContent(
     LobbyExpressiveTheme(
         themeMode = controller.settings.themeMode,
         themePack = controller.settings.themePack,
+        themeDefinition = LobbyThemeRegistry.resolveDefinition(controller.settings.themeId),
         animationMode = animationMode,
         appActive = appActive
     ) {

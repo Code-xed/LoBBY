@@ -54,7 +54,6 @@ import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.QuickToggleTile
 import app.localbridge.shared.components.SettingsHubTile
 import app.localbridge.shared.design.AnimationMode
-import app.localbridge.shared.design.LobbyDesignFamily
 import app.localbridge.shared.design.LobbyThemeDefinition
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.LobbyThemeRegistry
@@ -193,7 +192,7 @@ fun SettingsScreen(
     availableThemes: List<LobbyThemeDefinition> = LobbyThemeRegistry.builtInThemes,
     activeThemeId: String = themePack.id,
     onSelectTheme: (LobbyThemeDefinition) -> Unit = { def ->
-        onSelectThemePack(if (def.family == LobbyDesignFamily.APPLE_GLASS) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN)
+        onSelectThemePack(if (def.family.isGlassFamily) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN)
     },
     onImportCustomTheme: (LobbyThemeDefinition) -> Unit = {},
     onImportCustomThemes: ((List<LobbyThemeDefinition>) -> Unit)? = null,

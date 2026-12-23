@@ -21,7 +21,6 @@ import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.brand.LobbyLauncherIcon
 import app.localbridge.shared.brand.LobbyLogoStyle
 import app.localbridge.shared.design.AnimationMode
-import app.localbridge.shared.design.LobbyDesignFamily
 import app.localbridge.shared.design.LobbyThemeDefinition
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.LobbyThemeRegistry
@@ -119,7 +118,7 @@ internal class LobbyAppearanceController(
 
     fun selectTheme(def: LobbyThemeDefinition) {
         activeThemeId = def.id
-        themePack = if (def.family == LobbyDesignFamily.APPLE_GLASS) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN
+        themePack = if (def.family.isGlassFamily) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN
         store.saveThemeSelection(def.id, themePack)
     }
 

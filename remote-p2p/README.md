@@ -118,10 +118,11 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
   `P2pNode.shutdown`, and `PeerConnection.closeConnection`.
 - `remote-p2p/uniffi/android.toml` and `desktop.toml` supply target-specific
   global UniFFI configuration, including Android cleaner / Java 8 compatibility.
-- Android opt-in builds (`-Plobby.experimental.remoteP2p=true`) build the Rust
-  library with `cargo ndk` for `arm64-v8a`, `armeabi-v7a`, and `x86_64`, generate
-  bindings, package `liblobby_p2p_ffi.so` via generated `jniLibs`, and compile
-  against JNA + coroutines only when opted in.
+- Android debug builds always build the Rust library with `cargo ndk` for
+  `arm64-v8a`, `armeabi-v7a`, and `x86_64`, generate bindings, package
+  `liblobby_p2p_ffi.so` via generated `jniLibs`, and compile against JNA +
+  coroutines. Android release builds opt in with
+  `-Plobby.experimental.remoteP2p=true` and otherwise use platform stubs.
 - Desktop/Windows opt-in builds build the host `lobby_p2p_ffi` library, generate
   bindings, stage the native library under Compose `appResourcesRootDir`, and
   resolve it at runtime from an explicit override, Compose resources, or Cargo
@@ -132,8 +133,9 @@ described in `Implementation Sketches Don't Track/P2P-DRAFT.md` (8 phases total)
 - The loopback diagnostics self-test binds two nodes on `127.0.0.1:0` with
   discovery disabled, establishes mutual trust and direct QUIC paths, verifies
   authenticated pings, and closes cleanly without relay or external network use.
-- `.github/workflows/remote-p2p-integration.yml` validates the opt-in Android
-  and desktop integration on GitHub Actions.
+- `.github/workflows/remote-p2p-integration.yml` validates opt-in desktop
+  integration on PRs and manual dispatch; `.github/workflows/branch-ci.yml`
+  validates the unified Android debug APK with native P2P libraries.
 
 ### Phase 8 — public plugin API
 

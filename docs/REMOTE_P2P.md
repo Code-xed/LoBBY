@@ -2,10 +2,11 @@
 
 LoBBY Remote P2P is an experimental, relay-free direct transport branch targeting
 the architecture in `P2P-DRAFT.md`. All 8 planned phases are implemented:
-the Rust workspace lives in `remote-p2p/`, opt-in Android and Windows/desktop
-native packaging sits behind `-Plobby.experimental.remoteP2p=true`, and the
-public plugin API lives in `plugins/remote-connectivity/`. Default builds, UI,
-and screenshots remain unchanged; iOS native packaging remains deferred.
+the Rust workspace lives in `remote-p2p/`, Android debug builds bundle the
+native Direct P2P integration, and Windows/desktop opt-in packaging sits behind
+`-Plobby.experimental.remoteP2p=true`; the public plugin API lives in
+`plugins/remote-connectivity/`. Android release builds, desktop default builds,
+UI, and screenshots remain unchanged; iOS native packaging remains deferred.
 
 ## Implemented slices
 
@@ -144,10 +145,11 @@ and screenshots remain unchanged; iOS native packaging remains deferred.
 
 ### Phase 7 — Android and Windows/desktop integration (opt-in)
 
-- **Opt-in Gradle wiring:** passing `-Plobby.experimental.remoteP2p=true`
-  activates the native integration in `app` and `desktopApp`. The property
-  defaults to `false`; default Gradle/CI builds, dependencies, UI, and
-  screenshots are unchanged and compile against platform stubs.
+- **Opt-in Gradle wiring:** Android debug builds always include the native
+  integration in `app` (normal `.debug` package, no separate P2P build). Desktop
+  builds and Android release builds still require `-Plobby.experimental.remoteP2p=true`;
+  otherwise they compile against platform stubs. Default release builds, UI, and
+  screenshots remain unchanged.
 - **UniFFI Kotlin bindings:** `remote-p2p/lobby-p2p-ffi/uniffi.toml` configures
   the Kotlin package (`app.localbridge.p2p.ffi`), `lobby_p2p_ffi` shared
   library name, and names that avoid generated `AutoCloseable.close()`
@@ -155,10 +157,11 @@ and screenshots remain unchanged; iOS native packaging remains deferred.
   `PeerConnection.closeConnection`). Target-specific global configs live in
   `remote-p2p/uniffi/android.toml` (Android cleaner, Java 8 compatibility) and
   `remote-p2p/uniffi/desktop.toml`.
-- **Android packaging:** opt-in builds cross-compile `lobby_p2p_ffi` for
-  `arm64-v8a`, `armeabi-v7a`, and `x86_64` with `cargo ndk`, generate Kotlin
-  bindings from the built library, package the `.so` files via generated
-  `jniLibs`, and add the JNA AAR plus coroutines dependencies.
+- **Android packaging:** debug builds (and release builds when opted in)
+  cross-compile `lobby_p2p_ffi` for `arm64-v8a`, `armeabi-v7a`, and `x86_64`
+  with `cargo ndk`, generate Kotlin bindings from the built library, package the
+  `.so` files via generated `jniLibs`, and add the JNA AAR plus coroutines
+  dependencies.
 - **Windows/desktop packaging:** opt-in builds compile the host `lobby_p2p_ffi`
   library, generate Kotlin bindings, stage the native library into Compose
   `appResourcesRootDir` (`<os>-<arch>` target folder), and resolve the DLL/SO
@@ -177,10 +180,11 @@ and screenshots remain unchanged; iOS native packaging remains deferred.
   paths in both directions, verify `isDirect` and remote peer identity, exchange
   authenticated pings, and close cleanly. No relay/TURN/circuit fallback or
   external network access is used.
-- **CI validation:** `.github/workflows/remote-p2p-integration.yml` validates
-  the opt-in Android debug APK packaging and the opt-in Linux/Windows desktop
-  tests and resource staging. Existing default workflows stay authoritative for
-  default builds and iOS compilation.
+- **CI validation:** `.github/workflows/branch-ci.yml` validates the unified
+  debug APK with native P2P libraries; `.github/workflows/remote-p2p-integration.yml`
+  validates the opt-in Linux/Windows desktop tests and resource staging on PRs
+  and manual dispatch. Existing default release workflows stay authoritative for
+  desktop and iOS compilation.
 - **Deferred:** iOS native packaging.
 
 ### Phase 8 — public plugin API
@@ -192,10 +196,11 @@ and screenshots remain unchanged; iOS native packaging remains deferred.
 - **Security stays in Rust:** the public API exposes no relay/TURN options;
   trust verification, revocation, manifest validation, and fail-closed
   no-relay enforcement remain inside `lobby-p2p-core`.
-- **Opt-in native adapters:** `AndroidRemoteP2pPlugin` / `AndroidRemoteP2P` and
-  `DesktopRemoteP2pPlugin` / `DesktopRemoteP2P` wrap the generated UniFFI
-  bindings when `-Plobby.experimental.remoteP2p=true` is passed. Default builds
-  do not depend on `:plugins:remote-connectivity`.
+- **Opt-in native adapters:** `AndroidRemoteP2pPlugin` / `AndroidRemoteP2P` (debug
+  builds by default, release with `-Plobby.experimental.remoteP2p=true`) and
+  `DesktopRemoteP2pPlugin` / `DesktopRemoteP2P` (with the flag) wrap the
+  generated UniFFI bindings. Default release/desktop builds do not depend on
+  `:plugins:remote-connectivity`.
 - **Tests:** `RemoteP2pPluginRegistryTest` validates versioning, duplicate
   rejection, fail-closed unavailable behavior, and lifecycle contracts;
   `DesktopRemoteP2pPluginTest` exercises pairing, direct ping, single-file
@@ -205,9 +210,10 @@ and screenshots remain unchanged; iOS native packaging remains deferred.
 ## Verification
 
 `.github/workflows/remote-p2p.yml` runs formatting, Clippy, and workspace tests
-on GitHub Actions. `.github/workflows/remote-p2p-integration.yml` runs the
-opt-in Android and desktop integration checks. Core integration tests bind
-loopback endpoints and verify:
+on GitHub Actions. `.github/workflows/branch-ci.yml` runs the unified Android
+debug build with native P2P libraries, and
+`.github/workflows/remote-p2p-integration.yml` runs the opt-in desktop
+integration checks. Core integration tests bind loopback endpoints and verify:
 
 1. trusted peers establish a direct IP path and exchange authenticated pings;
 2. untrusted outgoing dials fail locally;

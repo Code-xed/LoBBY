@@ -256,7 +256,8 @@ fun extractRemoteP2pToken(raw: String, expectedPrefix: String): String {
 
 /**
  * Platform-neutral controller powering the Home Direct P2P mode.
- * Default / F-Droid / iOS builds bind [UnavailableRemoteP2pHomeController].
+ * Android debug builds and opted-in desktop/release builds bind the native
+ * controller; default release, desktop, and iOS builds bind the no-op stub.
  */
 interface RemoteP2pHomeController {
     val available: Boolean
@@ -302,7 +303,7 @@ interface RemoteP2pHomeController {
     fun release()
 }
 
-/** No-op controller used whenever `-Plobby.experimental.remoteP2p=true` is not enabled. */
+/** No-op controller used when native Direct P2P is not packaged (default release/desktop/iOS). */
 object UnavailableRemoteP2pHomeController : RemoteP2pHomeController {
     override val available: Boolean = false
     override val state: RemoteP2pUiState = RemoteP2pUiState()

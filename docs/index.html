@@ -34,30 +34,33 @@
 {"@type":"Question","name":"Which Linux packages are available?","acceptedAnswer":{"@type":"Answer","text":"LoBBY ships a 64-bit DEB for Debian/Ubuntu and a 64-bit RPM for Fedora/RHEL-family distributions. Both are attached to every GitHub release."}},
 {"@type":"Question","name":"Is LoBBY free?","acceptedAnswer":{"@type":"Answer","text":"Yes. LoBBY is open source under the Apache-2.0 license."}}]}]}
 </script>
+<script>document.documentElement.classList.add('js')</script>
 
 <style>
 :root{--bg:#0B1119;--bg2:#101926;--card:rgba(255,255,255,.04);--line:rgba(255,255,255,.09);--tx:#e8eef6;--mu:#93a1b5;--ac:#38e1c4;--ac2:#6aa8ff;--r:20px}
 *{box-sizing:border-box;margin:0}
-html{scroll-behavior:smooth}
-body{background:var(--bg);color:var(--tx);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+html{scroll-padding-top:84px;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+body{background:var(--bg);color:var(--tx);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+@supports not (overflow:clip){body{overflow-x:hidden}}
 a{color:inherit;text-decoration:none}
 img{max-width:100%;display:block}
+[hidden]{display:none!important}
 .skip{position:absolute;left:-999px}.skip:focus{left:12px;top:12px;background:#fff;color:#000;padding:8px 12px;border-radius:8px;z-index:99}
 .wrap{max-width:1120px;margin:0 auto;padding:0 22px}
 .glow{position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(600px 400px at var(--mx,70%) var(--my,10%),rgba(56,225,196,.13),transparent 70%),radial-gradient(700px 500px at 10% 90%,rgba(106,168,255,.1),transparent 70%)}
 /* nav */
-header{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:rgba(11,17,25,.7);border-bottom:1px solid transparent;transition:.3s}
-header.s{border-color:var(--line)}
+header{position:sticky;top:0;z-index:30;background:rgba(11,17,25,.94);border-bottom:1px solid transparent;transition:border-color .2s ease}
+header.s{border-color:var(--line);background:rgba(11,17,25,.98)}
 nav{display:flex;align-items:center;justify-content:space-between;height:66px}
 .logo{display:flex;gap:10px;align-items:center;font-weight:800;font-size:20px;letter-spacing:-.02em}
 .logo i{width:28px;height:28px;border-radius:8px;background:var(--bg2);border:1px solid var(--line);display:grid;place-items:center}
 .logo i:after{content:"";width:9px;height:9px;border-radius:50%;background:var(--ac);box-shadow:0 0 0 5px rgba(56,225,196,.2)}
 .links{display:flex;gap:26px;align-items:center;color:var(--mu);font-size:15px}
 .links a:hover{color:var(--tx)}
-.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:999px;font-weight:650;font-size:15px;border:1px solid var(--line);background:var(--card);transition:.25s;cursor:pointer;color:var(--tx)}
-.btn:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.25)}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:999px;font-weight:650;font-size:15px;border:1px solid var(--line);background:var(--card);transition:border-color .2s ease,background-color .2s ease,box-shadow .2s ease,transform .2s ease;cursor:pointer;color:var(--tx)}
 .btn.p{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#05121a;border:0;box-shadow:0 8px 30px -8px rgba(56,225,196,.6)}
-.btn.p:hover{box-shadow:0 12px 36px -6px rgba(56,225,196,.8)}
+@media(hover:hover) and (pointer:fine){.btn:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.25)}.btn.p:hover{box-shadow:0 12px 36px -6px rgba(56,225,196,.8)}}
 /* hero */
 .hero{padding:70px 0 40px;display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center}
 .pill{display:inline-flex;gap:8px;align-items:center;padding:6px 14px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--mu);font-size:13px;margin-bottom:22px}
@@ -78,15 +81,16 @@ h1{font-size:clamp(34px,5.4vw,60px);line-height:1.06;letter-spacing:-.035em;font
 .sweep{position:absolute;inset:4%;border-radius:50%;background:conic-gradient(from 0deg,rgba(56,225,196,.35),transparent 28%);animation:spin 5s linear infinite;mask:radial-gradient(circle,#000 0,#000 100%)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .me{position:absolute;inset:0;margin:auto;width:64px;height:64px;border-radius:50%;background:var(--ac);display:grid;place-items:center;color:#05121a;font-weight:800;box-shadow:0 0 0 10px rgba(56,225,196,.15),0 0 50px rgba(56,225,196,.5)}
-.dev{position:absolute;padding:8px 12px;border-radius:14px;background:rgba(16,25,38,.92);border:1px solid var(--line);font-size:13px;display:flex;gap:8px;align-items:center;white-space:nowrap;animation:float 6s ease-in-out infinite;opacity:0;transform:scale(.8);transition:.6s}
-.dev.on{opacity:1;transform:none}
+.dev{position:absolute;padding:8px 12px;border-radius:14px;background:rgba(16,25,38,.92);border:1px solid var(--line);font-size:13px;display:flex;gap:8px;align-items:center;white-space:nowrap;animation:float 6s ease-in-out infinite;animation-play-state:paused;opacity:0;transform:scale(.8);transition:opacity .6s ease,transform .6s ease}
+.dev.on{opacity:1;transform:none;animation-play-state:running}
 .dev:nth-of-type(2n){animation-delay:-3s}
-@keyframes float{50%{margin-top:-8px}}
+@keyframes float{0%,100%{translate:0 0}50%{translate:0 -8px}}
+.stage.is-paused *{animation-play-state:paused!important}
 .dev em{font-style:normal;color:var(--ac);font-size:11px}
 .d1{top:6%;left:6%}.d2{top:20%;right:-2%}.d3{bottom:10%;left:0}.d4{bottom:22%;right:4%}
 .xfer{position:absolute;left:50%;bottom:-6%;transform:translateX(-50%);width:min(88%,330px);padding:12px 14px;border-radius:14px;background:rgba(16,25,38,.95);border:1px solid var(--line);font-size:13px}
 .bar{height:6px;border-radius:9px;background:rgba(255,255,255,.08);margin-top:8px;overflow:hidden}
-.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ac),var(--ac2));border-radius:9px}
+.bar i{display:block;height:100%;width:100%;transform:scaleX(0);transform-origin:left center;background:linear-gradient(90deg,var(--ac),var(--ac2));border-radius:9px;will-change:transform}
 /* sections */
 section{padding:84px 0}
 .eyebrow{color:var(--ac);font-weight:700;font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
@@ -97,9 +101,9 @@ h2{font-size:clamp(26px,3.6vw,42px);letter-spacing:-.03em;line-height:1.12;margi
 .stat b{display:block;font-size:26px;letter-spacing:-.02em}
 .stat span{color:var(--mu);font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-.card{position:relative;padding:28px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);overflow:hidden;transition:.3s}
-.card:before{content:"";position:absolute;inset:0;background:radial-gradient(240px circle at var(--cx,50%) var(--cy,0),rgba(56,225,196,.14),transparent 70%);opacity:0;transition:.3s}
-.card:hover{transform:translateY(-4px);border-color:rgba(56,225,196,.35)}.card:hover:before{opacity:1}
+.card{position:relative;padding:28px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);overflow:hidden;transition:transform .25s ease,border-color .25s ease}
+.card:before{content:"";position:absolute;inset:0;background:radial-gradient(240px circle at var(--cx,50%) var(--cy,0),rgba(56,225,196,.14),transparent 70%);opacity:0;transition:opacity .25s ease}
+@media(hover:hover) and (pointer:fine){.card:hover{transform:translateY(-4px);border-color:rgba(56,225,196,.35)}.card:hover:before{opacity:1}}
 .card>*{position:relative}
 .ico{width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:rgba(56,225,196,.1);color:var(--ac);margin-bottom:16px}
 .ico svg{width:22px;height:22px}
@@ -109,13 +113,14 @@ h2{font-size:clamp(26px,3.6vw,42px);letter-spacing:-.03em;line-height:1.12;margi
 .plat{grid-template-columns:repeat(3,1fr)}
 .plat .card a{display:inline-block;margin-top:16px;color:var(--ac);font-weight:650}
 /* shots */
-.shots{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 22px 24px;margin:0 -22px;scrollbar-width:thin}
-.shots img{height:520px;width:auto;border-radius:26px;border:1px solid var(--line);scroll-snap-align:center;box-shadow:0 30px 60px -30px #000;transition:.3s}
-.shots img:hover{transform:translateY(-6px)}
+.shots{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x proximity;padding:6px 22px 24px;margin:0 -22px;scrollbar-width:thin;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.shots img{flex:0 0 auto;max-width:none;height:520px;width:auto;border-radius:26px;border:1px solid var(--line);scroll-snap-align:center;box-shadow:0 30px 60px -30px #000;transition:transform .25s ease}
+@media(hover:hover) and (pointer:fine){.shots img:hover{transform:translateY(-6px)}}
 /* tabs */
 .tabs{display:inline-flex;padding:5px;border:1px solid var(--line);border-radius:999px;background:var(--card);margin-bottom:28px}
-.tabs button{all:unset;cursor:pointer;padding:9px 22px;border-radius:999px;font-weight:650;font-size:14px;color:var(--mu);transition:.25s}
+.tabs button{all:unset;cursor:pointer;padding:9px 22px;border-radius:999px;font-weight:650;font-size:14px;color:var(--mu);transition:background-color .2s ease,color .2s ease}
 .tabs button[aria-selected=true]{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#05121a}
+.tabs button:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
 .steps{display:none;grid-template-columns:repeat(4,1fr);gap:14px;counter-reset:s}
 .steps.on{display:grid}
 .step{padding:22px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);counter-increment:s;color:var(--mu);font-size:15px}
@@ -140,12 +145,13 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px}
 footer nav{height:auto;gap:18px;display:flex;flex-wrap:wrap}
 footer a:hover{color:var(--ac)}
 /* reveal */
-.rv{opacity:0;transform:translateY(26px);transition:opacity .7s,transform .7s}
-.rv.in{opacity:1;transform:none}
+.rv{opacity:1;transform:none}
+.js .rv{opacity:0;transform:translateY(18px);transition:opacity .55s ease,transform .55s ease}
+.js .rv.in{opacity:1;transform:none}
 :focus-visible{outline:2px solid var(--ac);outline-offset:3px}
 @media(max-width:860px){.hero{grid-template-columns:1fr;padding-top:40px}.grid,.plat{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.steps{grid-template-columns:1fr 1fr}.links a:not(.btn){display:none}.shots img{height:420px}.stage{max-width:380px;margin-bottom:50px}}
 @media(max-width:520px){.steps{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv,.js .rv{opacity:1!important;transform:none!important}}
 </style>
 </head>
 <body id="top">
@@ -216,10 +222,10 @@ footer a:hover{color:var(--ac)}
   <h2 class="rv">A look inside LoBBY</h2>
   <p class="sub rv">Screenshots from the Android app — the same Compose Multiplatform design language drives the Windows and Linux desktop clients.</p>
   <div class="shots rv">
-    <img loading="lazy" width="260" height="520" src="assets/lobby-screenshot-1.jpg" alt="LoBBY Android screenshot showing device discovery">
-    <img loading="lazy" width="260" height="520" src="assets/lobby-screenshot-2.jpg" alt="LoBBY Android screenshot showing file selection">
-    <img loading="lazy" width="260" height="520" src="assets/lobby-screenshot-3.jpg" alt="LoBBY Android screenshot showing an active transfer">
-    <img loading="lazy" width="260" height="520" src="assets/lobby-screenshot-4.jpg" alt="LoBBY Android screenshot showing transfer history">
+    <img loading="lazy" decoding="async" width="1080" height="1920" src="assets/lobby-screenshot-1.jpg" alt="LoBBY Android screenshot showing device discovery">
+    <img loading="lazy" decoding="async" width="1080" height="1920" src="assets/lobby-screenshot-2.jpg" alt="LoBBY Android screenshot showing file selection">
+    <img loading="lazy" decoding="async" width="1080" height="1920" src="assets/lobby-screenshot-3.jpg" alt="LoBBY Android screenshot showing an active transfer">
+    <img loading="lazy" decoding="async" width="1080" height="1920" src="assets/lobby-screenshot-4.jpg" alt="LoBBY Android screenshot showing transfer history">
   </div>
 </div></section>
 
@@ -242,23 +248,23 @@ footer a:hover{color:var(--ac)}
   <h2 class="rv">Up and sharing in four steps</h2>
   <p class="sub rv">Install on any of the three platforms, then keep them on the same Wi-Fi or LAN.</p>
   <div class="tabs rv" role="tablist" aria-label="Platform">
-    <button role="tab" aria-selected="true" data-t="a">Android</button>
-    <button role="tab" aria-selected="false" data-t="w">Windows</button>
-    <button role="tab" aria-selected="false" data-t="l">Linux</button>
+    <button role="tab" id="tab-a" aria-controls="t-a" aria-selected="true" tabindex="0" data-t="a">Android</button>
+    <button role="tab" id="tab-w" aria-controls="t-w" aria-selected="false" tabindex="-1" data-t="w">Windows</button>
+    <button role="tab" id="tab-l" aria-controls="t-l" aria-selected="false" tabindex="-1" data-t="l">Linux</button>
   </div>
-  <ol class="steps on" id="t-a" style="list-style:none;padding:0">
+  <ol class="steps on" id="t-a" role="tabpanel" aria-labelledby="tab-a" style="list-style:none;padding:0">
     <li class="step"><b>Install</b> the latest APK from GitHub Releases.</li>
     <li class="step"><b>Grant access</b> to storage (defaults to <code>Downloads/LobbyShare</code>) or pick a folder.</li>
     <li class="step"><b>Tap the power icon</b> on the Home radar to start discovery.</li>
     <li class="step"><b>Pick a device</b>, confirm the 6-digit code, and send.</li>
   </ol>
-  <ol class="steps" id="t-w" style="list-style:none;padding:0">
+  <ol class="steps" id="t-w" role="tabpanel" aria-labelledby="tab-w" hidden style="list-style:none;padding:0">
     <li class="step"><b>Install</b> the 64-bit MSI from the same GitHub release.</li>
     <li class="step"><b>Launch LoBBY</b> and allow it through Windows Firewall for private networks.</li>
     <li class="step"><b>Start discovery</b> on the Devices screen; the receiver listens on port <code>8765</code>.</li>
     <li class="step"><b>Pick a phone or another desktop</b>, confirm the 6-digit code, and send.</li>
   </ol>
-  <ol class="steps" id="t-l" style="list-style:none;padding:0">
+  <ol class="steps" id="t-l" role="tabpanel" aria-labelledby="tab-l" hidden style="list-style:none;padding:0">
     <li class="step"><b>Install</b> the DEB or RPM from the same GitHub release.</li>
     <li class="step"><b>Launch LoBBY</b> and allow it through your firewall on local networks if prompted.</li>
     <li class="step"><b>Start discovery</b> on the Devices screen; the receiver listens on port <code>8765</code>.</li>
@@ -304,32 +310,173 @@ footer a:hover{color:var(--ac)}
 
 <script>
 (function(){
-  var d=document,q=function(s,c){return (c||d).querySelectorAll(s)};
-  // sticky header
-  addEventListener('scroll',function(){d.getElementById('hd').classList.toggle('s',scrollY>10)},{passive:true});
-  // reveal on scroll
-  var io=new IntersectionObserver(function(e){e.forEach(function(x){if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}})},{threshold:.12});
-  q('.rv').forEach(function(el,i){el.style.transitionDelay=(i%3)*80+'ms';io.observe(el)});
-  // cursor glow + card spotlight
-  addEventListener('pointermove',function(e){var g=d.querySelector('.glow');g.style.setProperty('--mx',e.clientX+'px');g.style.setProperty('--my',e.clientY+'px')},{passive:true});
-  q('.card').forEach(function(c){c.addEventListener('pointermove',function(e){var r=c.getBoundingClientRect();c.style.setProperty('--cx',e.clientX-r.left+'px');c.style.setProperty('--cy',e.clientY-r.top+'px')})});
-  // tabs
-  var tabs=q('.tabs button');
-  tabs.forEach(function(b){b.addEventListener('click',function(){
-    tabs.forEach(function(x){x.setAttribute('aria-selected',x===b)});
-    q('.steps').forEach(function(s){s.classList.remove('on')});
-    d.getElementById('t-'+b.dataset.t).classList.add('on');
-  })});
-  // OS-aware download label
-  var ua=navigator.userAgent,l=/Android/i.test(ua)?'Android':/Windows/i.test(ua)?'Windows':/Linux|X11/i.test(ua)?'Linux':'Android';
-  d.getElementById('mainDl').textContent='Download for '+l;
-  // hero: devices appear, then fake transfer loop
-  q('.dev').forEach(function(el,i){setTimeout(function(){el.classList.add('on')},500+i*650)});
-  var files=['holiday-photos.zip','project-final.pdf','movie-night.mkv','backup-2026.tar'],fi=0,bar=d.getElementById('bar'),pc=d.getElementById('pc'),fn=d.getElementById('fn');
-  function run(){var p=0;fn.textContent=files[fi++%files.length];
-    var t=setInterval(function(){p+=Math.random()*9+3;if(p>=100){p=100;clearInterval(t);setTimeout(run,1400)}
-      bar.style.width=p+'%';pc.textContent=Math.round(p)+'%'},120)}
-  setTimeout(run,1800);
+  'use strict';
+  var d=document;
+  var q=function(s,c){return Array.prototype.slice.call((c||d).querySelectorAll(s));};
+  var root=d.documentElement;
+  var reduceMotion=false,finePointer=false;
+  try{
+    reduceMotion=!!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    finePointer=!!(window.matchMedia&&window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+  }catch(e){}
+  var raf=window.requestAnimationFrame?window.requestAnimationFrame.bind(window):function(fn){return setTimeout(fn,16);};
+  function revealAll(){q('.rv').forEach(function(el){el.classList.add('in');});}
+
+  try{
+    // Sticky header state, throttled to one update per frame.
+    var hd=d.getElementById('hd');
+    if(hd){
+      var headerTick=0;
+      var syncHeader=function(){headerTick=0;hd.classList.toggle('s',(window.scrollY||window.pageYOffset||0)>10);};
+      syncHeader();
+      window.addEventListener('scroll',function(){if(!headerTick)headerTick=raf(syncHeader);},{passive:true});
+    }
+
+    // Reveal on scroll with no-JS and no-IntersectionObserver fallbacks.
+    var revealEls=q('.rv');
+    if(revealEls.length){
+      if(reduceMotion||!('IntersectionObserver' in window)){
+        revealAll();
+      }else{
+        var io=new IntersectionObserver(function(entries){
+          entries.forEach(function(entry){
+            if(entry.isIntersecting){entry.target.classList.add('in');io.unobserve(entry.target);}
+          });
+        },{threshold:0.12,rootMargin:'0px 0px -4% 0px'});
+        revealEls.forEach(function(el,i){el.style.transitionDelay=((i%3)*60)+'ms';io.observe(el);});
+      }
+    }
+
+    // Pointer glow is limited to fine pointers and one write per frame.
+    var glow=d.querySelector('.glow');
+    if(glow&&finePointer&&!reduceMotion){
+      var gx=0,gy=0,glowTick=0;
+      var applyGlow=function(){glowTick=0;glow.style.setProperty('--mx',gx+'px');glow.style.setProperty('--my',gy+'px');};
+      window.addEventListener('pointermove',function(e){
+        if(e.pointerType&&e.pointerType!=='mouse')return;
+        gx=e.clientX;gy=e.clientY;
+        if(!glowTick)glowTick=raf(applyGlow);
+      },{passive:true});
+    }
+
+    // Card spotlight, also fine-pointer only and frame-throttled.
+    if(finePointer&&!reduceMotion){
+      q('.card').forEach(function(card){
+        var cardTick=0,px=0,py=0;
+        var applyCard=function(){
+          cardTick=0;
+          var r=card.getBoundingClientRect();
+          card.style.setProperty('--cx',(px-r.left)+'px');
+          card.style.setProperty('--cy',(py-r.top)+'px');
+        };
+        card.addEventListener('pointermove',function(e){
+          if(e.pointerType&&e.pointerType!=='mouse'&&e.pointerType!=='pen')return;
+          px=e.clientX;py=e.clientY;
+          if(!cardTick)cardTick=raf(applyCard);
+        },{passive:true});
+        card.addEventListener('pointerleave',function(){card.style.removeProperty('--cx');card.style.removeProperty('--cy');});
+      });
+    }
+
+    // Platform tabs with keyboard support.
+    var tabs=q('.tabs [role="tab"]');
+    var selectTab=function(tab,focus){
+      if(!tab)return;
+      tabs.forEach(function(t){
+        var selected=t===tab;
+        t.setAttribute('aria-selected',selected?'true':'false');
+        t.tabIndex=selected?0:-1;
+        var panel=d.getElementById(t.getAttribute('aria-controls')||('t-'+t.getAttribute('data-t')));
+        if(panel){panel.classList.toggle('on',selected);panel.hidden=!selected;}
+      });
+      if(focus&&tab.focus)tab.focus();
+    };
+    tabs.forEach(function(tab,i){
+      tab.addEventListener('click',function(){selectTab(tab,false);});
+      tab.addEventListener('keydown',function(e){
+        var next=-1;
+        if(e.key==='ArrowRight')next=(i+1)%tabs.length;
+        else if(e.key==='ArrowLeft')next=(i-1+tabs.length)%tabs.length;
+        else if(e.key==='Home')next=0;
+        else if(e.key==='End')next=tabs.length-1;
+        if(next>=0){e.preventDefault();selectTab(tabs[next],true);}
+      });
+    });
+    if(tabs.length){
+      var selectedTab=tabs.filter(function(t){return t.getAttribute('aria-selected')==='true';})[0]||tabs[0];
+      selectTab(selectedTab,false);
+    }
+
+    // OS-aware download label.
+    var mainDl=d.getElementById('mainDl');
+    if(mainDl){
+      var ua=navigator.userAgent||'';
+      var label=/Android/i.test(ua)?'Android':/Windows/i.test(ua)?'Windows':/Linux|X11/i.test(ua)?'Linux':'Android';
+      mainDl.textContent='Download for '+label;
+    }
+
+    // Hero devices and fake transfer, paused offscreen/hidden and reduced-motion safe.
+    var devs=q('.dev');
+    var stage=d.querySelector('.stage');
+    if(reduceMotion){
+      devs.forEach(function(el){el.classList.add('on');});
+    }else{
+      devs.forEach(function(el,i){setTimeout(function(){el.classList.add('on');},500+i*650);});
+    }
+    var bar=d.getElementById('bar'),pc=d.getElementById('pc'),fn=d.getElementById('fn');
+    if(bar)bar.style.transform='scaleX(0)';
+    if(bar&&pc&&fn&&!reduceMotion){
+      var files=['holiday-photos.zip','project-final.pdf','movie-night.mkv','backup-2026.tar'];
+      var fi=0,p=0,heroTick=0,heroDelay=0,heroInView=true;
+      var paintProgress=function(){
+        bar.style.transform='scaleX('+(p/100)+')';
+        pc.textContent=Math.round(p)+'%';
+      };
+      var stopHero=function(){
+        if(heroDelay){clearTimeout(heroDelay);heroDelay=0;}
+        if(heroTick){clearInterval(heroTick);heroTick=0;}
+      };
+      var beginRun=function(){
+        if(document.hidden||!heroInView||heroTick)return;
+        fn.textContent=files[fi++%files.length];
+        p=0;
+        paintProgress();
+        heroTick=setInterval(function(){
+          p+=Math.random()*9+3;
+          if(p>=100){
+            p=100;
+            paintProgress();
+            clearInterval(heroTick);heroTick=0;
+            heroDelay=setTimeout(function(){heroDelay=0;beginRun();},1400);
+            return;
+          }
+          paintProgress();
+        },120);
+      };
+      var syncHero=function(){
+        if(document.hidden||!heroInView){
+          stopHero();
+          if(stage)stage.classList.add('is-paused');
+          return;
+        }
+        if(stage)stage.classList.remove('is-paused');
+        if(!heroTick&&!heroDelay)heroDelay=setTimeout(function(){heroDelay=0;beginRun();},1800);
+      };
+      if(stage&&'IntersectionObserver' in window){
+        var stageIo=new IntersectionObserver(function(entries){
+          heroInView=entries[0]?entries[0].isIntersecting:true;
+          syncHero();
+        },{threshold:0.05});
+        stageIo.observe(stage);
+      }else{
+        syncHero();
+      }
+      d.addEventListener('visibilitychange',syncHero);
+    }
+  }catch(err){
+    root.classList.remove('js');
+    revealAll();
+  }
 })();
 </script>
 </body>

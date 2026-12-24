@@ -84,7 +84,7 @@ Android app screenshots — the Windows and Linux desktop clients share the same
 - **WebDAV & browser interface:** Local URL and QR code, file browsing, uploads, downloads, deletes, custom share folders, optional Basic authentication, and an optional HTTPS/TLS listener.
 - **Auto-off after inactivity:** Sharing can stop automatically after 15 minutes idle by default (choose Never/Off, 5, 15, 30, or 60 minutes). Native requests, WebDAV/browser traffic, and in-progress transfers reset or postpone shutdown.
 - **Throughput benchmark:** Loopback and paired-device speed tests with saved tuning profiles.
-- **Shared expressive UI:** Material 3 Frosted Glass, Apple Liquid Glass, and Fluent UI presets, plus W3C design-token and Tailwind theme import/export.
+- **Shared expressive UI:** Material 3 Frosted Glass, Apple Liquid Glass, iOS Glassmorphism, and Fluent UI presets, plus eight adaptive four-seed color palettes for light and dark, W3C design-token and Tailwind theme import/export, and a palette/mode switcher on the [LoBBY landing page](docs/index.html).
 
 ### Android app highlights
 

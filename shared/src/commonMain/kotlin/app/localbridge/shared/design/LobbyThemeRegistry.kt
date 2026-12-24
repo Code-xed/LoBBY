@@ -221,11 +221,12 @@ fun Modifier.lobbyGlassSurface(
     fillAlpha: Float = spec.cardFillAlpha,
     strokeWidthDp: Float = spec.borders.cardStrokeDp,
     frostedTint: Color = spec.colors.primary,
-    frostedTintStrength: Float = 0.04f
+    frostedTintStrength: Float? = null
 ): Modifier {
+    val resolvedTintStrength = (frostedTintStrength ?: spec.surfaces.glassTintStrength).coerceIn(0f, 0.25f)
     val withFill = if (spec.surfaces.translucentSurfaces) {
         val denseAlpha = fillAlpha.coerceIn(0.76f, 0.96f)
-        val tintedBase = lerp(baseColor, frostedTint, frostedTintStrength.coerceIn(0f, 0.25f))
+        val tintedBase = lerp(baseColor, frostedTint, resolvedTintStrength)
         this
             .background(tintedBase.copy(alpha = denseAlpha), shape)
             .let {

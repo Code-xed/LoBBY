@@ -45,7 +45,7 @@ and iOS backends remain separate roadmap items.
 - [x] Minimise-to-tray and run receiver while the window is hidden
 - [x] Auto-off after inactivity (Off / 5 / 15 / 30 / 60 min), matching Android
 - [x] Idle shutdown blocked while a receive is active; reason shown in the UI
-- [x] Theme mode/pack selection through the shared expressive theme
+- [x] Theme mode/pack selection through the shared expressive theme, plus adaptive palette collections persisted independently
 - [x] Drag-and-drop files onto a device card to send them
 
 ### D5 — Deliberate exclusions (mobile-only or later platform work)

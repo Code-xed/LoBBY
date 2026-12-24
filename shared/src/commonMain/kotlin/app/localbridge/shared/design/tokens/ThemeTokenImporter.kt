@@ -414,6 +414,7 @@ object ThemeTokenImporter {
             append("    \"translucent\": {\"${'$'}type\":\"boolean\",\"${'$'}value\":${sf.translucentSurfaces}},\n")
             append("    \"cardAlpha\": ${numObj(sf.cardFillAlpha)},\n")
             append("    \"dockAlpha\": ${numObj(sf.dockFillAlpha)},\n")
+            append("    \"glassTint\": ${numObj(sf.glassTintStrength)},\n")
             append("    \"ambientGlow\": {\"${'$'}type\":\"boolean\",\"${'$'}value\":${sf.ambientBackdropGlow}}\n")
             append("  },\n")
             append("  \"shadow\": {\n")
@@ -786,6 +787,7 @@ object ThemeTokenImporter {
         }
         val vibe = findValue(tokens, "vibe", "spec.vibe")?.lowercase()
         when (vibe) {
+            "glassmorphism", "ios glassmorphism" -> return LobbyDesignFamily.IOS_GLASSMORPHISM
             "glass" -> return LobbyDesignFamily.APPLE_GLASS
             "brutalist", "cyber" -> return LobbyDesignFamily.FLUENT_UI
         }
@@ -859,6 +861,7 @@ object ThemeTokenImporter {
             translucentSurfaces = findValue(tokens, "surface.translucent", "translucent")?.toBooleanStrictOrNull() ?: base.translucentSurfaces,
             cardFillAlpha = findValue(tokens, "surface.cardalpha", "card-alpha")?.toFloatOrNull()?.coerceIn(0.25f, 1f) ?: base.cardFillAlpha,
             dockFillAlpha = findValue(tokens, "surface.dockalpha", "dock-alpha")?.toFloatOrNull()?.coerceIn(0.35f, 1f) ?: base.dockFillAlpha,
+            glassTintStrength = findValue(tokens, "surface.glasstint", "glass-tint-strength")?.toFloatOrNull()?.coerceIn(0f, 0.25f) ?: base.glassTintStrength,
             scrimAlpha = overlayAlpha ?: base.scrimAlpha,
             ambientBackdropGlow = findValue(tokens, "surface.ambientglow", "ambient-glow")?.toBooleanStrictOrNull() ?: base.ambientBackdropGlow
         )

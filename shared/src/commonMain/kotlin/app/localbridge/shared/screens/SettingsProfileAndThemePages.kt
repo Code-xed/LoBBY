@@ -60,9 +60,11 @@ import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.components.SheetHeader
 import app.localbridge.shared.components.profileAvatarSwatchColor
 import app.localbridge.shared.design.LobbyDesignFamily
+import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyThemeDefinition
 import app.localbridge.shared.design.LobbyThemeRegistry
 import app.localbridge.shared.design.ThemeMode
+import app.localbridge.shared.design.withPalette
 import app.localbridge.shared.design.tokens.ThemeTokenImporter
 import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
@@ -80,6 +82,7 @@ import com.adamglin.phosphoricons.bold.User
 internal fun SettingsAppearancePage(
     availableThemes: List<LobbyThemeDefinition>,
     activeThemeId: String,
+    activePaletteId: String = LobbyPaletteCollections.ID_THEME_DEFAULT,
     themeMode: ThemeMode,
     dynamicColor: Boolean,
     radarStyle: RadarStyle,
@@ -92,6 +95,7 @@ internal fun SettingsAppearancePage(
     pendingThemeImportText: String?,
     onConsumePendingThemeImportText: () -> Unit,
     onSelectTheme: (LobbyThemeDefinition) -> Unit,
+    onSelectPalette: (String) -> Unit = {},
     onImportCustomTheme: (LobbyThemeDefinition) -> Unit,
     onImportCustomThemes: ((List<LobbyThemeDefinition>) -> Unit)?,
     onDeleteCustomTheme: (String) -> Unit,
@@ -129,6 +133,9 @@ internal fun SettingsAppearancePage(
 
     val customThemesOnly = availableThemes.filter { it.sourceFormat != "builtin" }
     val activeTheme = LobbyThemeRegistry.resolveDefinition(activeThemeId, customThemesOnly)
+    val paletteId = LobbyPaletteCollections.normalizeId(activePaletteId)
+    val activePalette = LobbyPaletteCollections.byId(paletteId)
+    val exportTheme = activeTheme.withPalette(paletteId)
 
     SettingsCategoryPage(
         title = "Appearance",
@@ -140,7 +147,7 @@ internal fun SettingsAppearancePage(
         onBack = onBack
     ) {
         LobbySection(title = "Theme & design system", accent = Color(0xFF5B7CFA)) {
-            LobbyGroupItem(index = 0, count = 3) {
+            LobbyGroupItem(index = 0, count = 4) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Theme preset", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                     availableThemes.chunked(2).forEach { rowThemes ->
@@ -184,7 +191,7 @@ internal fun SettingsAppearancePage(
                         }
                         LobbyOutlinedButton(
                             onClick = {
-                                onCopyThemeJson(ThemeTokenImporter.exportToW3cJson(activeTheme))
+                                onCopyThemeJson(ThemeTokenImporter.exportToW3cJson(exportTheme))
                                 copiedThemeJson = true
                             },
                             modifier = Modifier.weight(1f)
@@ -204,7 +211,59 @@ internal fun SettingsAppearancePage(
                     }
                 }
             }
-            LobbyGroupItem(index = 1, count = 3) {
+            LobbyGroupItem(index = 1, count = 4) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Color palette", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf(
+                                activePalette?.lightSeed ?: activeTheme.lightColors.primary,
+                                activePalette?.jewelSeed ?: activeTheme.lightColors.secondary,
+                                activePalette?.darkSeed ?: activeTheme.lightColors.tertiary
+                            ).forEach { swatch ->
+                                Box(Modifier.size(9.dp).clip(CircleShape).background(swatch))
+                            }
+                        }
+                    }
+                    val paletteEntries = listOf(
+                        LobbyPaletteCollections.ID_THEME_DEFAULT to "Theme default"
+                    ) + LobbyPaletteCollections.all.map { it.id to it.name }
+                    paletteEntries.chunked(2).forEach { rowEntries ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowEntries.forEach { (id, label) ->
+                                LobbyFilterChip(
+                                    selected = paletteId == id,
+                                    onClick = {
+                                        copiedThemeJson = false
+                                        onSelectPalette(id)
+                                    },
+                                    label = label,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (rowEntries.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                    Text(
+                        text = if (activePalette == null) {
+                            "Uses ${activeTheme.name}'s own colors. Pick a collection to recolor any theme while keeping its shapes and motion."
+                        } else {
+                            "${activePalette.name} · ${activePalette.subtitle}. Adapts to light and dark while keeping ${activeTheme.name}'s shapes and motion."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            LobbyGroupItem(index = 2, count = 4) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Theme mode", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                     Row(
@@ -222,7 +281,7 @@ internal fun SettingsAppearancePage(
                     }
                 }
             }
-            LobbyGroupItem(index = 2, count = 3) {
+            LobbyGroupItem(index = 3, count = 4) {
                 SettingsToggle(
                     title = "Material You wallpaper palette",
                     subtitle = "Use Android 12+ system dynamic colors.",
@@ -441,18 +500,24 @@ private fun ThemeImportSheet(
         )
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Base component family", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    LobbyDesignFamily.MATERIAL_3,
-                    LobbyDesignFamily.APPLE_GLASS,
-                    LobbyDesignFamily.FLUENT_UI
-                ).forEach { fam ->
-                    LobbyFilterChip(
-                        selected = importBaseFamily == fam,
-                        onClick = { onSelectBaseFamily(fam) },
-                        label = fam.title,
-                        modifier = Modifier.weight(1f)
-                    )
+            listOf(
+                LobbyDesignFamily.MATERIAL_3,
+                LobbyDesignFamily.APPLE_GLASS,
+                LobbyDesignFamily.IOS_GLASSMORPHISM,
+                LobbyDesignFamily.FLUENT_UI
+            ).chunked(2).forEach { rowFamilies ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowFamilies.forEach { fam ->
+                        LobbyFilterChip(
+                            selected = importBaseFamily == fam,
+                            onClick = { onSelectBaseFamily(fam) },
+                            label = fam.title,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }

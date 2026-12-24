@@ -12,6 +12,7 @@ import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.RadarStyle
 import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.design.AnimationMode
+import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyThemeDefinition
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.MotionOptions
@@ -134,6 +135,14 @@ internal class LobbyPreferencesStore(private val context: Context) {
         return LobbyBuiltInThemes.migrateLegacyId(savedId)
     }
 
+    fun loadPaletteId(): String =
+        LobbyPaletteCollections.normalizeId(prefs.getString("color_palette", null))
+
+    fun savePaletteId(paletteId: String) {
+        prefs.edit().putString("color_palette", LobbyPaletteCollections.normalizeId(paletteId)).apply()
+        ConfigBackupStore.saveSnapshot(context)
+    }
+
     fun loadAnimationMode(): AnimationMode {
         val saved = prefs.getString("animation_mode", AnimationMode.FULL.name)
         return AnimationMode.values().firstOrNull { it.name == saved } ?: AnimationMode.FULL
@@ -250,6 +259,7 @@ internal class LobbyPreferencesStore(private val context: Context) {
             .remove("theme_mode")
             .remove("theme_pack")
             .remove("theme_id")
+            .remove("color_palette")
             .remove("dynamic_color")
             .remove("progress_bar_style")
             .remove("animation_mode")

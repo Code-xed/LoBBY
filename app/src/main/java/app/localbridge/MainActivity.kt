@@ -204,6 +204,7 @@ class MainActivity : ComponentActivity() {
                 themeMode = appearance.themeMode,
                 themePack = appearance.themePack,
                 themeDefinition = appearance.activeTheme,
+                paletteId = appearance.activePaletteId,
                 dynamicColor = appearance.dynamicColor,
                 animationMode = appearance.animationMode,
                 motionOptions = appearance.motionOptions,

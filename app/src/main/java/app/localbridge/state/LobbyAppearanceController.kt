@@ -21,7 +21,7 @@ import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.brand.LobbyLauncherIcon
 import app.localbridge.shared.brand.LobbyLogoStyle
 import app.localbridge.shared.design.AnimationMode
-import app.localbridge.shared.design.LobbyDesignFamily
+import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyThemeDefinition
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.LobbyThemeRegistry
@@ -49,6 +49,7 @@ internal class LobbyAppearanceController(
     var themePack by mutableStateOf(store.loadThemePack())
     var customThemes by mutableStateOf(store.loadCustomThemes())
     var activeThemeId by mutableStateOf(store.loadActiveThemeId())
+    var activePaletteId by mutableStateOf(store.loadPaletteId())
     var pendingThemeImportText by mutableStateOf<String?>(null)
     var dynamicColor by mutableStateOf(store.prefs.getBoolean("dynamic_color", false))
     var animationMode by mutableStateOf(store.loadAnimationMode())
@@ -119,8 +120,14 @@ internal class LobbyAppearanceController(
 
     fun selectTheme(def: LobbyThemeDefinition) {
         activeThemeId = def.id
-        themePack = if (def.family == LobbyDesignFamily.APPLE_GLASS) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN
+        themePack = if (def.family.isGlassFamily) LobbyThemePack.IOS_GLASS else LobbyThemePack.OBSIDIAN
         store.saveThemeSelection(def.id, themePack)
+    }
+
+    fun selectPalette(paletteId: String) {
+        val normalized = LobbyPaletteCollections.normalizeId(paletteId)
+        activePaletteId = normalized
+        store.savePaletteId(normalized)
     }
 
     fun importCustomTheme(imported: LobbyThemeDefinition): String {
@@ -200,6 +207,7 @@ internal class LobbyAppearanceController(
         themeMode = ThemeMode.DARK
         themePack = LobbyThemePack.OBSIDIAN
         activeThemeId = LobbyBuiltInThemes.ID_MATERIAL_3
+        activePaletteId = LobbyPaletteCollections.ID_THEME_DEFAULT
         dynamicColor = false
         progressBarStyle = ProgressBarStyle.WORMY_LINE
         animationMode = AnimationMode.FULL

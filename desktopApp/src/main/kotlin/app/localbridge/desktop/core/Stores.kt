@@ -10,8 +10,10 @@ import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.core.LobbyBenchmarkCodec
 import app.localbridge.shared.core.LobbyHistoryCodec
 import app.localbridge.shared.core.LobbyPorts
+import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.ThemeMode
+import app.localbridge.shared.design.presets.LobbyBuiltInThemes
 import org.json.JSONObject
 import java.io.File
 
@@ -75,7 +77,9 @@ data class DesktopSettings(
     val webdavKeystorePath: String = "",
     val webdavKeystorePassword: String = "",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val themePack: LobbyThemePack = LobbyThemePack.OBSIDIAN
+    val themePack: LobbyThemePack = LobbyThemePack.OBSIDIAN,
+    val themeId: String = LobbyBuiltInThemes.ID_MATERIAL_3,
+    val paletteId: String = LobbyPaletteCollections.ID_THEME_DEFAULT
 ) {
     fun transferTuning(): TransferTuning =
         if (transferProfile == TransferProfile.CUSTOM) {
@@ -99,6 +103,9 @@ class SettingsStore(private val dataDir: File) {
         if (!file.isFile) return DesktopSettings()
         return runCatching {
             val json = JSONObject(file.readText(Charsets.UTF_8))
+            val loadedThemePack = runCatching {
+                LobbyThemePack.valueOf(json.optString("themePack", LobbyThemePack.OBSIDIAN.name))
+            }.getOrDefault(LobbyThemePack.OBSIDIAN)
             DesktopSettings(
                 deviceName = json.optString("deviceName", AppPaths.defaultDeviceName)
                     .trim().ifBlank { AppPaths.defaultDeviceName },
@@ -131,9 +138,13 @@ class SettingsStore(private val dataDir: File) {
                 themeMode = runCatching {
                     ThemeMode.valueOf(json.optString("themeMode", ThemeMode.SYSTEM.name))
                 }.getOrDefault(ThemeMode.SYSTEM),
-                themePack = runCatching {
-                    LobbyThemePack.valueOf(json.optString("themePack", LobbyThemePack.OBSIDIAN.name))
-                }.getOrDefault(LobbyThemePack.OBSIDIAN)
+                themePack = loadedThemePack,
+                themeId = LobbyBuiltInThemes.migrateLegacyId(
+                    json.optString("themeId", loadedThemePack.id)
+                ),
+                paletteId = LobbyPaletteCollections.normalizeId(
+                    json.optString("paletteId", LobbyPaletteCollections.ID_THEME_DEFAULT)
+                )
             )
         }.getOrDefault(DesktopSettings())
     }
@@ -165,6 +176,8 @@ class SettingsStore(private val dataDir: File) {
             .put("webdavKeystorePassword", settings.webdavKeystorePassword)
             .put("themeMode", settings.themeMode.name)
             .put("themePack", settings.themePack.name)
+            .put("themeId", settings.themeId)
+            .put("paletteId", LobbyPaletteCollections.normalizeId(settings.paletteId))
         file.writeText(json.toString(), Charsets.UTF_8)
     }
 }

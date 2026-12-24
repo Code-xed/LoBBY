@@ -24,8 +24,13 @@ import androidx.compose.ui.unit.sp
 enum class LobbyDesignFamily(val title: String) {
     MATERIAL_3("Material 3"),
     APPLE_GLASS("Apple Liquid Glass"),
+    IOS_GLASSMORPHISM("iOS Glassmorphism"),
     FLUENT_UI("Fluent UI"),
-    CUSTOM("Custom")
+    CUSTOM("Custom");
+
+    /** Glass-based families that map to the legacy `IOS_GLASS` compatibility pack. */
+    val isGlassFamily: Boolean
+        get() = this == APPLE_GLASS || this == IOS_GLASSMORPHISM
 }
 
 enum class LobbySwitchStyle { MATERIAL, CUPERTINO, FLUENT }
@@ -247,7 +252,9 @@ data class LobbySurfaceTokens(
     val dialogFillAlpha: Float = 1f,
     val scrimAlpha: Float = 0.48f,
     val ambientBackdropGlow: Boolean = false,
-    val itemSpacingDp: Float = 2f
+    val itemSpacingDp: Float = 2f,
+    /** Primary/accent tint blended into frosted glass fills; kept low so text contrast stays stable. */
+    val glassTintStrength: Float = 0.04f
 )
 
 @Immutable

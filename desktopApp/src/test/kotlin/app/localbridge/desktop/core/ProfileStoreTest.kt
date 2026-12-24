@@ -3,6 +3,10 @@ package app.localbridge.desktop.core
 import app.localbridge.shared.ProfileAvatarColorPreset
 import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.TrustedPeerInfo
+import app.localbridge.shared.design.LobbyPaletteCollections
+import app.localbridge.shared.design.LobbyThemePack
+import app.localbridge.shared.design.presets.LobbyBuiltInThemes
+import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,6 +59,35 @@ class ProfileStoreTest {
         val loaded = store.load()
         assertFalse(loaded.automaticBenchmark)
         assertFalse(loaded.transferTuning().automaticBenchmark)
+    }
+
+    @Test
+    fun `settings persist selected built in theme and migrate legacy pack`() {
+        val dir = Files.createTempDirectory("lobby-theme").toFile()
+        val store = SettingsStore(dir)
+        store.save(
+            DesktopSettings(
+                themeId = LobbyBuiltInThemes.ID_IOS_GLASSMORPHISM,
+                themePack = LobbyThemePack.IOS_GLASS
+            )
+        )
+        assertEquals(LobbyBuiltInThemes.ID_IOS_GLASSMORPHISM, store.load().themeId)
+
+        File(dir, "settings.json").writeText("""{"themePack":"IOS_GLASS"}""")
+        val migrated = store.load()
+        assertEquals(LobbyBuiltInThemes.ID_APPLE_GLASS, migrated.themeId)
+        assertEquals(LobbyThemePack.IOS_GLASS, migrated.themePack)
+    }
+
+    @Test
+    fun `settings persist palette collection and normalize unknown ids`() {
+        val dir = Files.createTempDirectory("lobby-palette").toFile()
+        val store = SettingsStore(dir)
+        store.save(DesktopSettings(paletteId = LobbyPaletteCollections.Orchid.id))
+        assertEquals(LobbyPaletteCollections.Orchid.id, store.load().paletteId)
+
+        File(dir, "settings.json").writeText("""{"paletteId":"does_not_exist"}""")
+        assertEquals(LobbyPaletteCollections.ID_THEME_DEFAULT, store.load().paletteId)
     }
 
     @Test

@@ -9,6 +9,7 @@
 - Added an Android share-sheet mode chooser (Direct P2P, Wi-Fi Direct, LAN) that preserves shared files and routes Direct P2P without paired peers to Home.
 - Added a reusable, feature-gated **What's New** onboarding overlay and restyled it with a tonal bento layout; refreshed the Transfers device grid with P2P/Wi-Fi Direct/LAN badges and device details.
 - Android, Windows, and Linux release workflows now build and verify the native P2P libraries in packaged artifacts.
+- Added eight adaptive four-seed color palettes (Lobby Signal, Cobalt, Orchid, Crimson, Amber, Evergreen, Lagoon, Terracotta) that recolor any theme in light/dark while preserving its shapes and motion, persisted on Android and desktop and selectable on the landing page alongside System/Light/Dark modes.
 
 ## 0.8.0-alpha (in development)
 

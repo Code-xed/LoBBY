@@ -54,6 +54,7 @@ import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyDockStyle
 import app.localbridge.shared.design.LobbyFontChoice
 import app.localbridge.shared.design.LobbyMotion
+import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyProgressStyle
 import app.localbridge.shared.design.LobbyThemeBackdrop
 import app.localbridge.shared.design.LobbyThemeDefinition
@@ -73,6 +74,7 @@ import app.localbridge.shared.design.ThemeMode
 import app.localbridge.shared.design.ThemeRevealHost
 import app.localbridge.shared.design.lobbyGlassSurface
 import app.localbridge.shared.design.rememberPlatformDynamicScheme
+import app.localbridge.shared.design.withPalette
 import app.localbridge.shared.feedback.FeedbackPort
 import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.feedback.NoOpFeedbackPort
@@ -136,6 +138,7 @@ fun LobbyExpressiveTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
     themePack: LobbyThemePack = LobbyThemePack.OBSIDIAN,
     themeDefinition: LobbyThemeDefinition? = null,
+    paletteId: String = LobbyPaletteCollections.ID_THEME_DEFAULT,
     dynamicColor: Boolean = false,
     animationMode: AnimationMode = AnimationMode.FULL,
     motionOptions: MotionOptions = MotionOptions(),
@@ -153,7 +156,8 @@ fun LobbyExpressiveTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val resolvedDef = themeDefinition ?: LobbyThemeRegistry.resolveDefinition(themePack.id)
+    val resolvedDef = (themeDefinition ?: LobbyThemeRegistry.resolveDefinition(themePack.id))
+        .withPalette(paletteId)
     val dynamicScheme = if (dynamicColor) rememberPlatformDynamicScheme(dark) else null
     val baseScheme = LobbyThemeRegistry.resolveColorScheme(resolvedDef, dark, dynamicScheme)
     val colorScheme = remember(baseScheme, matchRadarAccent, radarStyle, circuitFlashSettings) {

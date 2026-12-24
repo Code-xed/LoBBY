@@ -25,12 +25,13 @@ import app.localbridge.shared.design.ObsidianLightColors
 
 /**
  * Built-in theme definitions covering Material 3, Apple iOS / Liquid Glass,
- * and Fluent UI. Each preset customizes shapes, borders, surfaces, shadows,
- * dimensions, typography, motion, and component renderers — not just colors.
+ * iOS Glassmorphism, and Fluent UI. Each preset customizes shapes, borders, surfaces,
+ * shadows, dimensions, typography, motion, and component renderers — not just colors.
  */
 object LobbyBuiltInThemes {
     const val ID_MATERIAL_3 = "material3"
     const val ID_APPLE_GLASS = "apple_glass"
+    const val ID_IOS_GLASSMORPHISM = "ios_glassmorphism"
     const val ID_FLUENT_UI = "fluent_ui"
 
     val Material3 = LobbyThemeDefinition(
@@ -284,7 +285,8 @@ object LobbyBuiltInThemes {
             dialogFillAlpha = 0.90f,
             scrimAlpha = 0.44f,
             ambientBackdropGlow = true,
-            itemSpacingDp = 1.5f
+            itemSpacingDp = 1.5f,
+            glassTintStrength = 0.03f
         ),
         shadows = LobbyShadowTokens(
             cardElevationDp = 0f,
@@ -313,6 +315,182 @@ object LobbyBuiltInThemes {
             slowSpatialStiffness = 240f,
             useTweenEffects = true,
             effectDurationMs = 220,
+            pressScale = 0.97f,
+            cornerMorphOnSelect = false
+        ),
+        components = LobbyComponentTokens(
+            switchStyle = LobbySwitchStyle.CUPERTINO,
+            spinnerStyle = LobbySpinnerStyle.CUPERTINO_TICKS,
+            progressStyle = LobbyProgressStyle.CUPERTINO,
+            dockStyle = LobbyDockStyle.IOS_FROSTED_BAR,
+            inputStyle = LobbyInputStyle.FILLED_PILL,
+            sliderStyle = LobbySliderStyle.CUPERTINO,
+            chipStyle = LobbyChipStyle.FROSTED_GLASS
+        )
+    )
+
+    /**
+     * Production-oriented iOS-style glassmorphism preset guided by Apple HIG Materials
+     * and Liquid Glass accessibility guidance: regular-variant frosted density (never
+     * near-clear over arbitrary content), layered specular rims and top sheen, WCAG AA
+     * contrast tokens (>= 4.5:1 text pairs), and >= 44 dp compact touch targets.
+     * The palette uses iOS indigo/cyan/mint accents on mist light and midnight dark
+     * surfaces, with pill actions, concentric radii, and quiet high-damping springs.
+     */
+    val IosGlassmorphism = LobbyThemeDefinition(
+        id = ID_IOS_GLASSMORPHISM,
+        name = "iOS Glassmorphism",
+        subtitle = "Layered frosted glass, pill controls & specular light",
+        family = LobbyDesignFamily.IOS_GLASSMORPHISM,
+        lightColors = LobbyColorTokens(
+            background = Color(0xFFEEF3FB),
+            onBackground = Color(0xFF0B1320),
+            surface = Color(0xFFF7FAFF),
+            onSurface = Color(0xFF0B1320),
+            surfaceVariant = Color(0xFFE3EBF6),
+            onSurfaceVariant = Color(0xFF4B5B76),
+            surfaceContainerLow = Color(0xFFFCFDFF),
+            surfaceContainer = Color(0xFFF7FAFF),
+            surfaceContainerHigh = Color(0xFFEDF2FA),
+            surfaceContainerHighest = Color(0xFFE1E8F4),
+            primary = Color(0xFF5856D6),
+            onPrimary = Color(0xFFFFFFFF),
+            primaryContainer = Color(0xFFE5E4FF),
+            onPrimaryContainer = Color(0xFF1B1A66),
+            secondary = Color(0xFF0E7490),
+            onSecondary = Color(0xFFFFFFFF),
+            secondaryContainer = Color(0xFFD3EEF6),
+            onSecondaryContainer = Color(0xFF06333F),
+            tertiary = Color(0xFF087F6D),
+            onTertiary = Color(0xFFFFFFFF),
+            tertiaryContainer = Color(0xFFCCF3E8),
+            onTertiaryContainer = Color(0xFF033B32),
+            outline = Color(0xFF6F7F9B),
+            outlineVariant = Color(0xFFCBD7E8),
+            error = Color(0xFFC0262D),
+            onError = Color(0xFFFFFFFF),
+            success = Color(0xFF087F6D),
+            warning = Color(0xFF8A5A00),
+            info = Color(0xFF5856D6),
+            focusRing = Color(0xFF5856D6),
+            link = Color(0xFF4A48BF),
+            inverseSurface = Color(0xFF0F1729),
+            inverseOnSurface = Color(0xFFF7FAFF),
+            skeleton = Color(0xFFDCE5F2),
+            scrim = Color(0xFF0B1320).copy(alpha = 0.48f)
+        ),
+        darkColors = LobbyColorTokens(
+            background = Color(0xFF0A0E1A),
+            onBackground = Color(0xFFE8EEFF),
+            surface = Color(0xFF101624),
+            onSurface = Color(0xFFE8EEFF),
+            surfaceVariant = Color(0xFF1A2438),
+            onSurfaceVariant = Color(0xFFA9B8D6),
+            surfaceContainerLow = Color(0xFF121A2A),
+            surfaceContainer = Color(0xFF151E30),
+            surfaceContainerHigh = Color(0xFF1D283D),
+            surfaceContainerHighest = Color(0xFF26334B),
+            primary = Color(0xFFA9B8FF),
+            onPrimary = Color(0xFF0A0E1A),
+            primaryContainer = Color(0xFF2C3277),
+            onPrimaryContainer = Color(0xFFE2E5FF),
+            secondary = Color(0xFF64D2FF),
+            onSecondary = Color(0xFF04303F),
+            secondaryContainer = Color(0xFF123B4D),
+            onSecondaryContainer = Color(0xFFCFF4FF),
+            tertiary = Color(0xFF5EE6BA),
+            onTertiary = Color(0xFF00281B),
+            tertiaryContainer = Color(0xFF123D32),
+            onTertiaryContainer = Color(0xFFC8F9E8),
+            outline = Color(0xFF6C82AE),
+            outlineVariant = Color(0xFF26344D),
+            error = Color(0xFFFF8A9A),
+            onError = Color(0xFF3A0008),
+            success = Color(0xFF5EE6BA),
+            warning = Color(0xFFFFD27A),
+            info = Color(0xFFA9B8FF),
+            focusRing = Color(0xFFA9B8FF),
+            link = Color(0xFFA9B8FF),
+            inverseSurface = Color(0xFFE8EEFF),
+            inverseOnSurface = Color(0xFF0A0E1A),
+            skeleton = Color(0xFF26334B),
+            scrim = Color(0xFF02060F).copy(alpha = 0.56f)
+        ),
+        shapes = LobbyShapeTokens(
+            smallDp = 14f,
+            mediumDp = 20f,
+            largeDp = 26f,
+            extraLargeDp = 32f,
+            buttonRadiusDp = 999f,
+            cardRadiusDp = 26f,
+            groupOuterRadiusDp = 24f,
+            groupInnerRadiusDp = 4f,
+            inputRadiusDp = 18f,
+            chipRadiusDp = 999f,
+            dialogRadiusDp = 30f,
+            sheetTopRadiusDp = 32f,
+            dockRadiusDp = 36f,
+            dockItemRadiusDp = 26f,
+            dockCenterRadiusDp = 30f,
+            progressRadiusDp = 999f
+        ),
+        borders = LobbyBorderTokens(
+            cardStrokeDp = 0.9f,
+            cardBorderAlpha = 0.30f,
+            inputStrokeDp = 1f,
+            inputFocusedStrokeDp = 1.75f,
+            dockStrokeDp = 0.9f,
+            dockBorderAlpha = 0.38f,
+            dialogStrokeDp = 0.9f,
+            specularTopAlpha = 0.40f,
+            specularBottomAlpha = 0.09f,
+            subtleWashTopAlpha = 0.11f
+        ),
+        surfaces = LobbySurfaceTokens(
+            translucentSurfaces = true,
+            cardFillAlpha = 0.82f,
+            elevatedFillAlpha = 0.90f,
+            dockFillAlpha = 0.86f,
+            sheetFillAlpha = 0.94f,
+            dialogFillAlpha = 0.94f,
+            scrimAlpha = 0.44f,
+            ambientBackdropGlow = true,
+            itemSpacingDp = 2f,
+            glassTintStrength = 0.06f
+        ),
+        shadows = LobbyShadowTokens(
+            cardElevationDp = 0f,
+            buttonElevationDp = 0f,
+            dockElevationDp = 8f,
+            dialogElevationDp = 4f,
+            sheetElevationDp = 4f
+        ),
+        dimensions = LobbyDimensionTokens(
+            primaryButtonHeightDp = 52f,
+            compactButtonHeightDp = 44f,
+            inputMinHeightDp = 50f,
+            progressHeightDp = 8f,
+            switchWidthDp = 52f,
+            switchHeightDp = 32f,
+            cardHorizontalPaddingDp = 16f,
+            cardVerticalPaddingDp = 14f,
+            dockHorizontalPaddingDp = 24f,
+            dockBottomPaddingDp = 28f,
+            dockCenterLiftDp = 0f
+        ),
+        typography = LobbyTypographyTokens(
+            fontChoice = LobbyFontChoice.ROUNDED,
+            scaleFactor = 1f,
+            headingBoldness = 700,
+            letterSpacingTightSp = -0.4f
+        ),
+        motion = LobbyMotionTokens(
+            spatialDamping = 0.88f,
+            spatialStiffness = 440f,
+            fastSpatialStiffness = 660f,
+            slowSpatialStiffness = 260f,
+            useTweenEffects = true,
+            effectDurationMs = 200,
             pressScale = 0.97f,
             cornerMorphOnSelect = false
         ),
@@ -470,11 +648,12 @@ object LobbyBuiltInThemes {
         )
     )
 
-    val all: List<LobbyThemeDefinition> = listOf(Material3, AppleGlass, FluentUi)
+    val all: List<LobbyThemeDefinition> = listOf(Material3, AppleGlass, IosGlassmorphism, FluentUi)
 
     fun byFamily(family: LobbyDesignFamily): LobbyThemeDefinition = when (family) {
         LobbyDesignFamily.MATERIAL_3, LobbyDesignFamily.CUSTOM -> Material3
         LobbyDesignFamily.APPLE_GLASS -> AppleGlass
+        LobbyDesignFamily.IOS_GLASSMORPHISM -> IosGlassmorphism
         LobbyDesignFamily.FLUENT_UI -> FluentUi
     }
 
@@ -482,6 +661,7 @@ object LobbyBuiltInThemes {
     fun migrateLegacyId(raw: String?): String = when (raw?.trim()?.uppercase()) {
         null, "", "OBSIDIAN", "MATERIAL3", "MATERIAL_3" -> ID_MATERIAL_3
         "IOS_GLASS", "APPLE_GLASS" -> ID_APPLE_GLASS
+        "IOS_GLASSMORPHISM", "GLASSMORPHISM" -> ID_IOS_GLASSMORPHISM
         "FLUENT", "FLUENT_UI" -> ID_FLUENT_UI
         else -> raw.trim()
     }

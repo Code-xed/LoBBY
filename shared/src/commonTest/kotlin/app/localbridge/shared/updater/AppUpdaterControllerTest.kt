@@ -61,7 +61,7 @@ class AppUpdaterControllerTest {
 
     @Test
     fun manualCheckCanRevealIgnoredNewerRelease() {
-        val platform = FakeUpdaterPlatform().apply { ignoredTag = "2.0.0" }
+        val platform = FakeUpdaterPlatform().apply { ignoredTagValue = "2.0.0" }
         withController(
             platform = platform,
             fetch = { Result.success(sampleUpdate("2.0.0")) }
@@ -88,7 +88,7 @@ class AppUpdaterControllerTest {
 
             controller.ignoreThisVersion()
 
-            assertEquals("2.0.0", platform.ignoredTag)
+            assertEquals("2.0.0", platform.ignoredTagValue)
             assertFalse(controller.uiState.value.showDialog)
 
             controller.checkForUpdates(force = false, showNoUpdateFeedback = false)
@@ -160,7 +160,7 @@ class AppUpdaterControllerTest {
             assertTrue(controller.uiState.value.isDownloading)
             assertEquals(0f, controller.uiState.value.downloadProgress ?: -1f)
 
-            platform.ignoredTag = "2.0.0"
+            platform.ignoredTagValue = "2.0.0"
             preferences.setChannel(UpdateChannel.BETA)
 
             assertEquals(
@@ -168,7 +168,7 @@ class AppUpdaterControllerTest {
                 controller.uiState.value
             )
             assertEquals(0, fetchCount)
-            assertNull(platform.ignoredTag)
+            assertNull(platform.ignoredTagValue)
         }
     }
 

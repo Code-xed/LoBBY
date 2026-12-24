@@ -33,12 +33,12 @@ class UpdatePreferencesTest {
     @Test
     fun changingChannelClearsIgnoredRelease() {
         val platform = FakeUpdaterPlatform(currentVersionName = "1.1.0")
-        platform.ignoredTag = "1.2.0"
+        platform.ignoredTagValue = "1.2.0"
         val preferences = UpdatePreferences("1.1.0", platform)
 
         preferences.setChannel(UpdateChannel.BETA)
 
-        assertNull(platform.ignoredTag)
+        assertNull(platform.ignoredTagValue)
         assertEquals(UpdateChannel.BETA, preferences.channel.value)
         assertEquals("beta", platform.storedChannel)
         assertEquals(UpdateChannel.BETA, UpdatePreferences("1.1.0", platform).channel.value)
@@ -47,12 +47,12 @@ class UpdatePreferencesTest {
     @Test
     fun initializationAndReselectingSameChannelPreserveIgnoredRelease() {
         val platform = FakeUpdaterPlatform(currentVersionName = "1.1.0")
-        platform.ignoredTag = "1.2.0"
+        platform.ignoredTagValue = "1.2.0"
         val preferences = UpdatePreferences("1.1.0", platform)
 
         preferences.setChannel(UpdateChannel.STABLE)
 
-        assertEquals("1.2.0", platform.ignoredTag)
+        assertEquals("1.2.0", platform.ignoredTagValue)
         assertEquals(UpdateChannel.STABLE, preferences.channel.value)
         assertEquals("stable", platform.storedChannel)
     }
@@ -79,12 +79,12 @@ class UpdatePreferencesTest {
         assertEquals(UpdateChannel.ALL_RELEASES, preferences.channel.value)
         assertEquals("all", platform.storedChannel)
 
-        platform.ignoredTag = "2.0.0"
+        platform.ignoredTagValue = "2.0.0"
         preferences.setChannel(UpdateChannel.STABLE)
 
         assertEquals(UpdateChannel.ALL_RELEASES, preferences.channel.value)
         assertEquals("all", platform.storedChannel)
-        assertEquals("2.0.0", platform.ignoredTag)
+        assertEquals("2.0.0", platform.ignoredTagValue)
     }
 
     @Test

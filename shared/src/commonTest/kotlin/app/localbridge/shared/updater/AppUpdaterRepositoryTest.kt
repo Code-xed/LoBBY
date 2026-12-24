@@ -237,7 +237,7 @@ class AppUpdaterRepositoryTest {
         val platform = FakeUpdaterPlatform()
         platform.httpHandler = { _, _ -> UpdaterHttpResponse(status = 200, body = stableJson) }
 
-        val result = AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.STABLE, platform)
+        val result = runSuspendBlock { AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.STABLE, platform) }
 
         assertTrue(result.isSuccess)
         assertEquals("v1.2.0", result.getOrThrow().tag)
@@ -254,7 +254,7 @@ class AppUpdaterRepositoryTest {
             UpdaterHttpResponse(status = 200, body = "[]")
         }
 
-        val result = AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.BETA, platform)
+        val result = runSuspendBlock { AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.BETA, platform) }
 
         assertTrue(result.isFailure)
         assertTrue(result.exceptionOrNull() is NoChannelReleaseException)
@@ -268,12 +268,12 @@ class AppUpdaterRepositoryTest {
     fun notFoundAndEmptyResponsesBecomeNoChannelRelease() {
         val platform = FakeUpdaterPlatform()
         platform.httpHandler = { _, _ -> UpdaterHttpResponse(status = 404, body = "{}") }
-        val notFound = AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.STABLE, platform)
+        val notFound = runSuspendBlock { AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.STABLE, platform) }
         assertTrue(notFound.isFailure)
         assertTrue(notFound.exceptionOrNull() is NoChannelReleaseException)
 
         platform.httpHandler = { _, _ -> UpdaterHttpResponse(status = 200, body = """{"tag_name":"v1.0.0","assets":[]}""") }
-        val noAsset = AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.STABLE, platform)
+        val noAsset = runSuspendBlock { AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.STABLE, platform) }
         assertTrue(noAsset.isFailure)
         assertTrue(noAsset.exceptionOrNull() is NoChannelReleaseException)
     }
@@ -282,12 +282,12 @@ class AppUpdaterRepositoryTest {
     fun serverErrorsAndMalformedJsonBecomeFailures() {
         val platform = FakeUpdaterPlatform()
         platform.httpHandler = { _, _ -> UpdaterHttpResponse(status = 503, body = "") }
-        val serverError = AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.STABLE, platform)
+        val serverError = runSuspendBlock { AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.STABLE, platform) }
         assertTrue(serverError.isFailure)
         assertEquals("GitHub releases API error: 503", serverError.exceptionOrNull()?.message)
 
         platform.httpHandler = { _, _ -> UpdaterHttpResponse(status = 200, body = "not json") }
-        val malformed = AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.STABLE, platform)
+        val malformed = runSuspendBlock { AppUpdaterRepository.getLatestChannelUpdate(UpdateChannel.STABLE, platform) }
         assertTrue(malformed.isFailure)
         assertTrue(malformed.exceptionOrNull() !is NoChannelReleaseException)
     }

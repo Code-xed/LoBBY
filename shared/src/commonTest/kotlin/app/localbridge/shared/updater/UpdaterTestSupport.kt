@@ -33,8 +33,8 @@ internal class FakeUpdaterPlatform(
     ),
     override var currentVersionName: String = "1.0.0"
 ) : AppUpdaterPlatformGateway {
-    var supportedAbis: List<String> = listOf("x86_64")
-    var ignoredTag: String? = null
+    var abis: List<String> = listOf("x86_64")
+    var ignoredTagValue: String? = null
     var storedChannel: String? = null
     val deletedPaths = mutableListOf<String>()
     val installedPaths = mutableListOf<String>()
@@ -50,12 +50,12 @@ internal class FakeUpdaterPlatform(
     val httpRequests = mutableListOf<Pair<String, Map<String, String>>>()
     var httpHandler: (suspend (url: String, headers: Map<String, String>) -> UpdaterHttpResponse)? = null
 
-    override fun getSupportedAbis(): List<String> = supportedAbis
+    override fun getSupportedAbis(): List<String> = abis
 
-    override fun getIgnoredTag(): String? = ignoredTag
+    override fun getIgnoredTag(): String? = ignoredTagValue
 
     override fun setIgnoredTag(tag: String?) {
-        ignoredTag = tag
+        ignoredTagValue = tag
     }
 
     override fun getUpdateChannel(): String? = storedChannel

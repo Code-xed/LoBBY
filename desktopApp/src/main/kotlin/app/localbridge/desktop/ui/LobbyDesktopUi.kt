@@ -17,6 +17,8 @@ import app.localbridge.desktop.DesktopSection
 import app.localbridge.shared.LobbyExpressiveTheme
 import app.localbridge.shared.design.AnimationMode
 import app.localbridge.shared.design.LobbyThemeRegistry
+import app.localbridge.shared.updater.AppUpdaterHost
+import app.localbridge.shared.updater.rememberAppUpdaterController
 import kotlinx.coroutines.delay
 
 internal val CardShape = RoundedCornerShape(22.dp)
@@ -46,24 +48,33 @@ internal fun LobbyDesktopContent(
         animationMode = animationMode,
         appActive = appActive
     ) {
-        Box(Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.fillMaxSize().padding(18.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                DesktopSidebar(controller)
-                Box(Modifier.weight(1f).fillMaxHeight()) {
-                    when (controller.section) {
-                        DesktopSection.DEVICES -> DevicesScreen(controller)
-                        DesktopSection.TRANSFERS -> TransfersScreen(controller)
-                        DesktopSection.SETTINGS -> SettingsScreen(controller)
+        val updaterController = rememberAppUpdaterController(
+            onFeedback = controller::showNotice
+        )
+        AppUpdaterHost(
+            controller = updaterController,
+            modifier = Modifier.fillMaxSize(),
+            autoCheck = appActive
+        ) {
+            Box(Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
+                    DesktopSidebar(controller)
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        when (controller.section) {
+                            DesktopSection.DEVICES -> DevicesScreen(controller)
+                            DesktopSection.TRANSFERS -> TransfersScreen(controller)
+                            DesktopSection.SETTINGS -> SettingsScreen(controller, updaterController)
+                        }
                     }
                 }
+                NoticeBar(controller, Modifier.align(Alignment.BottomCenter))
+                OutgoingPairDialog(controller)
+                IncomingPairDialog(controller)
+                IncomingTransferDialog(controller)
             }
-            NoticeBar(controller, Modifier.align(Alignment.BottomCenter))
-            OutgoingPairDialog(controller)
-            IncomingPairDialog(controller)
-            IncomingTransferDialog(controller)
         }
     }
     val notice = controller.notice

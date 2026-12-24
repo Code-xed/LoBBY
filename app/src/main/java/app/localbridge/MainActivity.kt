@@ -43,6 +43,9 @@ import app.localbridge.shared.screens.WhatsNewCatalog
 import app.localbridge.shared.screens.WhatsNewFeature
 import app.localbridge.shared.screens.shareSheetDestination
 import app.localbridge.shared.send.DropletLayer
+import app.localbridge.shared.updater.AndroidUpdaterRuntime
+import app.localbridge.shared.updater.AppUpdaterHost
+import app.localbridge.shared.updater.rememberAppUpdaterController
 import app.localbridge.state.DiscoveryAndStorageController
 import app.localbridge.state.LobbyAppearanceController
 import app.localbridge.state.TransferSessionController
@@ -67,6 +70,7 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AndroidUpdaterRuntime.initialize(applicationContext)
         shareChooserHandled = savedInstanceState?.getBoolean("share_chooser_handled", false) ?: false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
@@ -86,6 +90,9 @@ class MainActivity : ComponentActivity() {
             val wifiDirect = remember { WifiDirectManager(applicationContext) }
             val discoveryStorage = remember {
                 DiscoveryAndStorageController(this@MainActivity, store, discovery, wifiDirect)
+            }
+            val updaterController = rememberAppUpdaterController { message ->
+                discoveryStorage.status = message
             }
             val initialShared = remember { AndroidPlatformHelpers.readSharedItems(this@MainActivity, intent) }
             val transfer = remember {
@@ -428,7 +435,13 @@ class MainActivity : ComponentActivity() {
 
                 CompositionLocalProvider(LocalFluidSheetBackSetter provides { handler -> activeSheetBackHandler = handler }) {
                     DropletLayer {
-                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                        AppUpdaterHost(
+                            controller = updaterController,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(MaterialTheme.colorScheme.background)
+                        ) {
+                            Box(Modifier.fillMaxSize()) {
                             MainScreenRoutes(
                                 context = this@MainActivity,
                                 store = store,
@@ -458,7 +471,8 @@ class MainActivity : ComponentActivity() {
                                 },
                                 remoteP2pHomeController = remoteP2pHomeController,
                                 pendingP2pLink = pendingP2pLink,
-                                onConsumePendingP2pLink = { pendingP2pLink = null }
+                                onConsumePendingP2pLink = { pendingP2pLink = null },
+                                updaterController = updaterController
                             )
 
                             ExpressiveNavBar(
@@ -535,6 +549,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     )
                                 }
+                            }
                             }
                         }
                     }

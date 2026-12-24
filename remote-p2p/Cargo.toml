@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = ["lobby-p2p-core", "lobby-p2p-ffi"]
 
 [workspace.package]

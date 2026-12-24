@@ -244,7 +244,7 @@ class AppUpdaterRepositoryTest {
         val (url, headers) = platform.httpRequests.single()
         assertEquals("https://api.github.com/repos/Code-xed/LoBBY/releases/latest", url)
         assertEquals("application/vnd.github+json", headers["Accept"])
-        assertEquals("LOBBY-Test", headers["User-Agent"])
+        assertEquals("LoBBY-Test", headers["User-Agent"])
     }
 
     @Test

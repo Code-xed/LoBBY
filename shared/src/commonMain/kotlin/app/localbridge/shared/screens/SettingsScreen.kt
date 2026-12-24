@@ -67,6 +67,7 @@ import app.localbridge.shared.feedback.LocalFeedback
 import app.localbridge.shared.feedback.SoundEvent
 import app.localbridge.shared.home.CircuitFlashSettings
 import app.localbridge.shared.home.WebdavSecuritySettings
+import app.localbridge.shared.updater.AppUpdaterController
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Broadcast
@@ -237,7 +238,8 @@ fun SettingsScreen(
     onCopyText: (label: String, value: String) -> Unit = { _, _ -> },
     onPasteClipboard: () -> String? = { null },
     onShareText: (title: String, value: String) -> Unit = { _, _ -> },
-    onShowQrToken: (title: String, subtitle: String, token: String, shareText: String) -> Unit = { _, _, _, _ -> }
+    onShowQrToken: (title: String, subtitle: String, token: String, shareText: String) -> Unit = { _, _, _, _ -> },
+    updaterController: AppUpdaterController? = null
 ) {
     var showProfileSheet by remember { mutableStateOf(false) }
 
@@ -474,7 +476,8 @@ fun SettingsScreen(
             onToggleDeveloperOptions = onToggleDeveloperOptions,
             onOpenUrl = onOpenUrl,
             onSelectCategory = onSelectCategory,
-            onBack = { onSelectCategory(null) }
+            onBack = { onSelectCategory(null) },
+            updaterController = updaterController
         )
 
         else -> SettingsHubContent(

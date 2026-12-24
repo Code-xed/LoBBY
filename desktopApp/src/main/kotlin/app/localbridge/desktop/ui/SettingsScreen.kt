@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,20 +60,30 @@ import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.LobbyThemeRegistry
 import app.localbridge.shared.design.ThemeMode
+import app.localbridge.shared.updater.AppUpdaterController
+import app.localbridge.shared.updater.AppUpdaterPlatform
+import app.localbridge.shared.updater.UpdateChannelPickerDialog
+import app.localbridge.shared.updater.updateChannelDescription
+import app.localbridge.shared.updater.updateChannelLabel
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.CaretRight
 import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.bold.Devices
 import com.adamglin.phosphoricons.bold.File as FileIcon
 import com.adamglin.phosphoricons.bold.FolderOpen
 import com.adamglin.phosphoricons.bold.Lightning
+import com.adamglin.phosphoricons.bold.Tray
 import java.io.File
 import java.net.URI
 import java.util.Locale
 import javax.swing.JFileChooser
 
 @Composable
-internal fun SettingsScreen(controller: DesktopController) {
+internal fun SettingsScreen(
+    controller: DesktopController,
+    updaterController: AppUpdaterController? = null
+) {
     var name by remember(controller.settings.deviceName) { mutableStateOf(controller.settings.deviceName) }
     var folder by remember(controller.settings.downloadDir) { mutableStateOf(controller.settings.downloadDir) }
     var trusted by remember(controller.settings.autoAcceptTrusted) { mutableStateOf(controller.settings.autoAcceptTrusted) }
@@ -890,6 +901,100 @@ internal fun SettingsScreen(controller: DesktopController) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 lineHeight = 18.sp
             )
+        }
+        if (updaterController != null && AppUpdaterPlatform.isSupported) {
+            val updaterState by updaterController.uiState.collectAsState()
+            var showUpdateChannel by remember { mutableStateOf(false) }
+            SettingsCard("Updates") {
+                if (!AppUpdaterPlatform.hasSingleUpdateChannel) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showUpdateChannel = true }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Update channel",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = updateChannelDescription(updaterState.updateChannel),
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = updateChannelLabel(updaterState.updateChannel),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = PhosphorIcons.Bold.CaretRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    Spacer(Modifier.height(8.dp))
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !updaterState.isChecking) {
+                            updaterController.checkForUpdates(
+                                force = true,
+                                showNoUpdateFeedback = true
+                            )
+                        }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = PhosphorIcons.Bold.Tray,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Check for updates",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (updaterState.isChecking) {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                        Text(
+                            text = if (updaterState.isChecking) {
+                                "Checking GitHub for a newer release…"
+                            } else {
+                                "Look for a newer LOBBY release on GitHub"
+                            },
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            if (showUpdateChannel) {
+                UpdateChannelPickerDialog(
+                    current = updaterState.updateChannel,
+                    onSelect = { selected ->
+                        updaterController.setUpdateChannel(selected)
+                        showUpdateChannel = false
+                    },
+                    onDismiss = { showUpdateChannel = false }
+                )
+            }
         }
         val remoteP2pDiagnostics = controller.remoteP2pDiagnostics
         if (remoteP2pDiagnostics.available) {

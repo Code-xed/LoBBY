@@ -69,6 +69,7 @@ import app.localbridge.shared.screens.HomeScreen
 import app.localbridge.shared.screens.QueuedSendFileUi
 import app.localbridge.shared.screens.SendScreen
 import app.localbridge.shared.screens.SettingsScreen
+import app.localbridge.shared.updater.AppUpdaterController
 import app.localbridge.state.DiscoveryAndStorageController
 import app.localbridge.state.LobbyAppearanceController
 import app.localbridge.state.TransferSessionController
@@ -111,7 +112,8 @@ internal fun MainScreenRoutes(
     onLaunchSplashPreview: () -> Unit,
     onLaunchOnboarding: () -> Unit,
     pendingP2pLink: String? = null,
-    onConsumePendingP2pLink: () -> Unit = {}
+    onConsumePendingP2pLink: () -> Unit = {},
+    updaterController: AppUpdaterController? = null
 ) {
     val scrollPositions = remember { mutableMapOf<String, ScrollState>() }
     val dateFormatter = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()) }
@@ -1176,7 +1178,8 @@ internal fun MainScreenRoutes(
                         },
                         onShowQrToken = { title, subtitle, token, shareText ->
                             remoteP2pQrPayload = listOf(title, subtitle, token, shareText)
-                        }
+                        },
+                        updaterController = updaterController
                     )
                 }
             }

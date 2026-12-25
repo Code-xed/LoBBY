@@ -9,6 +9,7 @@ import app.localbridge.shared.updater.linuxLauncherPathFrom
 import app.localbridge.shared.updater.linuxUpdateFileExtensions
 import app.localbridge.shared.updater.resolveLinuxInstallMethod
 import app.localbridge.shared.updater.updateDirectory
+import app.localbridge.shared.updater.validateUpdateInstallerPath
 import app.localbridge.shared.updater.windowsInstallerCommand
 import java.io.File
 import java.nio.file.Files
@@ -152,6 +153,49 @@ class DesktopUpdaterTest {
 
             assertFalse(downloaded.exists())
             assertTrue(outside.exists())
+        }
+    }
+
+    @Test
+    fun `installer validation only accepts regular installers inside the update directory`() {
+        withTempDir { root ->
+            val updates = updateDirectory(root.toPath())
+            val valid = Files.createFile(updates.resolve("LOBBY-2.0.0.msi")).apply {
+                Files.write(this, byteArrayOf(1, 2, 3))
+            }
+            assertEquals(
+                valid.toAbsolutePath().normalize(),
+                validateUpdateInstallerPath(valid.toString(), updates, listOf(".msi"))
+            )
+
+            val outside = Files.createFile(root.toPath().resolve("LOBBY-2.0.0.msi")).apply {
+                Files.write(this, byteArrayOf(1))
+            }
+            kotlin.test.assertFailsWith<IllegalArgumentException> {
+                validateUpdateInstallerPath(outside.toString(), updates, listOf(".msi"))
+            }
+
+            val wrongExtension = Files.createFile(updates.resolve("LOBBY-2.0.0.exe")).apply {
+                Files.write(this, byteArrayOf(1))
+            }
+            kotlin.test.assertFailsWith<IllegalArgumentException> {
+                validateUpdateInstallerPath(wrongExtension.toString(), updates, listOf(".msi"))
+            }
+
+            val emptyInstaller = Files.createFile(updates.resolve("LOBBY-empty.msi"))
+            kotlin.test.assertFailsWith<IllegalArgumentException> {
+                validateUpdateInstallerPath(emptyInstaller.toString(), updates, listOf(".msi"))
+            }
+
+            val symlink = updates.resolve("LOBBY-link.msi")
+            val linkCreated = runCatching {
+                Files.createSymbolicLink(symlink, outside)
+            }.isSuccess
+            if (linkCreated) {
+                kotlin.test.assertFailsWith<IllegalArgumentException> {
+                    validateUpdateInstallerPath(symlink.toString(), updates, listOf(".msi"))
+                }
+            }
         }
     }
 

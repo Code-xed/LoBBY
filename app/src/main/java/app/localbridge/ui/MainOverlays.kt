@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import android.webkit.HttpAuthHandler
 import android.webkit.SslErrorHandler
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
@@ -48,6 +50,7 @@ import app.localbridge.FileSelectorRepository
 import app.localbridge.LobbyIdentity
 import app.localbridge.LobbyPreferencesStore
 import app.localbridge.SelectedSelectorEntry
+import app.localbridge.shared.WebdavPreviewPolicy
 import app.localbridge.shared.components.LobbyDialog
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyOutlinedButton
@@ -316,8 +319,10 @@ internal fun MainOverlays(
         val targetUrl = if (discoveryStorage.running) {
             discoveryStorage.webdavPreviewUrl()
         } else {
-            "file:///android_asset/webdav/${discoveryStorage.selectedWebdavInterface}/index.html"
+            WebdavPreviewPolicy.offlineAssetUrl(discoveryStorage.selectedWebdavInterface)
+                ?: "file:///android_asset/webdav/default/index.html"
         }
+        val previewOrigin = WebdavPreviewPolicy.parseServerOrigin(targetUrl)
         Dialog(
             onDismissRequest = onDismissWebviewDialog,
             properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -345,14 +350,29 @@ internal fun MainOverlays(
                             android.webkit.WebView(ctx).apply {
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
-                                settings.allowFileAccess = true
-                                if (targetUrl.startsWith("file://")) {
-                                    @Suppress("DEPRECATION")
-                                    settings.allowFileAccessFromFileURLs = true
-                                    @Suppress("DEPRECATION")
-                                    settings.allowUniversalAccessFromFileURLs = true
-                                }
+                                // Bundled assets stay readable with file access off;
+                                // live previews only need same-origin WebDAV requests.
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                @Suppress("DEPRECATION")
+                                settings.allowFileAccessFromFileURLs = false
+                                @Suppress("DEPRECATION")
+                                settings.allowUniversalAccessFromFileURLs = false
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                 webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean {
+                                        val url = request?.url?.toString() ?: return true
+                                        return !WebdavPreviewPolicy.isAllowedNavigation(targetUrl, url)
+                                    }
+
+                                    @Suppress("DEPRECATION")
+                                    override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                                        return url == null || !WebdavPreviewPolicy.isAllowedNavigation(targetUrl, url)
+                                    }
+
                                     override fun onReceivedHttpAuthRequest(
                                         view: WebView?,
                                         handler: HttpAuthHandler?,
@@ -360,7 +380,17 @@ internal fun MainOverlays(
                                         realm: String?
                                     ) {
                                         val security = discoveryStorage.webdavSecurity
-                                        if (security.requireAuth && security.username.isNotBlank()) {
+                                        val currentUrl = view?.url.orEmpty()
+                                        val pageOrigin = WebdavPreviewPolicy.parseServerOrigin(currentUrl)
+                                        val pageMatches = currentUrl.isBlank() ||
+                                            currentUrl == "about:blank" ||
+                                            pageOrigin == previewOrigin
+                                        if (previewOrigin != null &&
+                                            pageMatches &&
+                                            host.equals(previewOrigin.host, ignoreCase = true) &&
+                                            security.requireAuth &&
+                                            security.username.isNotBlank()
+                                        ) {
                                             handler?.proceed(security.username, security.password)
                                         } else {
                                             handler?.cancel()
@@ -372,8 +402,11 @@ internal fun MainOverlays(
                                         handler: SslErrorHandler?,
                                         error: android.net.http.SslError?
                                     ) {
-                                        val url = error?.url.orEmpty()
-                                        if (url.startsWith("https://127.0.0.1:") || url.startsWith("https://localhost:")) {
+                                        val errorOrigin = WebdavPreviewPolicy.parseServerOrigin(error?.url.orEmpty())
+                                        if (previewOrigin != null &&
+                                            errorOrigin == previewOrigin &&
+                                            errorOrigin.scheme == "https"
+                                        ) {
                                             handler?.proceed()
                                         } else {
                                             handler?.cancel()

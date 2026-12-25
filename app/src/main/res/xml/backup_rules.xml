@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- WebDAV credentials and TLS passwords stay on the device. -->
+<!-- Security-sensitive preferences, runtime state, and user files stay on the device. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="lobby_security.xml" />
+    <exclude domain="sharedpref" path="lobby_transfer_history.xml" />
+    <exclude domain="file" path="remote_p2p" />
+    <exclude domain="file" path="lobby-outgoing" />
+    <exclude domain="file" path="lobby-incoming" />
+    <exclude domain="file" path="file_selector_index.json" />
+    <exclude domain="file" path="lobby_config_snapshot.json" />
+    <exclude domain="file" path="Shared" />
+    <exclude domain="external" path="." />
 </full-backup-content>

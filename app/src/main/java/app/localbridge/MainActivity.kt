@@ -38,6 +38,7 @@ import app.localbridge.shared.LobbyExpressiveTheme
 import app.localbridge.shared.components.LocalFluidSheetBackSetter
 import app.localbridge.shared.nav.LobbyRoute
 import app.localbridge.shared.nav.rememberLobbyNavigator
+import app.localbridge.shared.parseRemoteP2pLinkKind
 import app.localbridge.shared.screens.ShareModeChooserSheet
 import app.localbridge.shared.screens.WhatsNewCatalog
 import app.localbridge.shared.screens.WhatsNewFeature
@@ -570,14 +571,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extractSupportedP2pUri(source: Intent?): String? {
-        val data = source?.data ?: return null
-        if (data.scheme == "lobby") return data.toString()
-        if (data.scheme == "https" && data.host == "code-xed.github.io") {
-            val path = data.path.orEmpty()
-            if (path.startsWith("/LoBBY/pair") || path.startsWith("/LoBBY/file")) {
-                return data.toString()
-            }
-        }
-        return null
+        val link = source?.data?.toString() ?: return null
+        return link.takeIf { parseRemoteP2pLinkKind(it) != null }
     }
 }

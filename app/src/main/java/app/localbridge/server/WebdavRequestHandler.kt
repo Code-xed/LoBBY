@@ -12,6 +12,7 @@ import app.localbridge.TransferFileInfo
 import app.localbridge.TransferHistoryEntry
 import app.localbridge.TransferHistoryStore
 import app.localbridge.WebdavInterfaces
+import app.localbridge.shared.core.LobbyHttpLimits
 import app.localbridge.shared.core.LobbyWebdav
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.formatFileSize
@@ -462,7 +463,14 @@ internal class WebdavRequestHandler(
 
     private fun upload(session: IHTTPSession, relativePath: String): Response {
         val uploadId = UUID.randomUUID().toString().replace("-", "")
-        val contentLength = session.headers["content-length"]?.toLongOrNull()?.takeIf { it >= 0L }
+        val contentLength = try {
+            parseContentLength(session)
+        } catch (error: IllegalArgumentException) {
+            return textResponse(Response.Status.BAD_REQUEST, error.message ?: "Invalid Content-Length")
+        }
+        if (contentLength != null && contentLength > LobbyHttpLimits.MAX_BROWSER_UPLOAD_BYTES) {
+            return textResponse(Response.Status.BAD_REQUEST, "Upload is too large")
+        }
         val segments = LobbyWebdav.decodeSegments(relativePath)
         if (segments.isEmpty()) return textResponse(Response.Status.BAD_REQUEST, "Missing filename")
 
@@ -491,6 +499,10 @@ internal class WebdavRequestHandler(
             val tempPath = parsed["content"] ?: return textResponse(Response.Status.BAD_REQUEST, "Missing upload body")
             val tempFile = File(tempPath)
             val size = tempFile.length()
+            if (size > LobbyHttpLimits.MAX_BROWSER_UPLOAD_BYTES) {
+                tempFile.delete()
+                return textResponse(Response.Status.BAD_REQUEST, "Upload is too large")
+            }
             return try {
                 streamWithProgress(uploadId, destination.name, mime, size) { onBytes ->
                     FileInputStream(tempFile).use { input ->
@@ -539,6 +551,11 @@ internal class WebdavRequestHandler(
         val tempPath = parsed["content"] ?: return textResponse(Response.Status.BAD_REQUEST, "Missing upload body")
         val tempFile = File(tempPath)
         val size = tempFile.length()
+        if (size > LobbyHttpLimits.MAX_BROWSER_UPLOAD_BYTES) {
+            tempFile.delete()
+            destination.delete()
+            return textResponse(Response.Status.BAD_REQUEST, "Upload is too large")
+        }
         return try {
             streamWithProgress(uploadId, name, mime, size) { onBytes ->
                 context.contentResolver.openOutputStream(destination.uri, "w")?.use { output ->

@@ -281,6 +281,59 @@ class WebdavHandlerTest {
 
     @Test
     @Timeout(120)
+    fun `rejects oversized and malformed request bodies`() {
+        val dataDir = Files.createTempDirectory("lobby-body-limits-data").toFile()
+        val shareDir = Files.createTempDirectory("lobby-body-limits-share").toFile()
+        val server = TransferServer(
+            identityStore = IdentityStore(dataDir),
+            downloadDir = Files.createTempDirectory("lobby-body-limits-downloads").toFile(),
+            deviceName = "LoBBY-Test",
+            historyStore = HistoryStore(dataDir),
+            port = 0,
+            webdavEnabled = true,
+            webdavDir = shareDir
+        )
+        val port = server.start(0)
+        try {
+            fun rawStatus(request: String): String = Socket("127.0.0.1", port).use { socket ->
+                socket.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
+                socket.getOutputStream().flush()
+                socket.getInputStream().bufferedReader().readLine().orEmpty()
+            }
+
+            val hugeJson = rawStatus(
+                "POST /api/lobby/v1/pair/request HTTP/1.1\r\n" +
+                    "Host: 127.0.0.1:$port\r\n" +
+                    "Content-Type: application/json\r\n" +
+                    "Content-Length: 524289\r\n" +
+                    "Connection: close\r\n\r\n"
+            )
+            assertTrue(hugeJson.contains(" 413 "), hugeJson)
+
+            val malformedJsonLength = rawStatus(
+                "POST /api/lobby/v1/pair/request HTTP/1.1\r\n" +
+                    "Host: 127.0.0.1:$port\r\n" +
+                    "Content-Type: application/json\r\n" +
+                    "Content-Length: nope\r\n" +
+                    "Connection: close\r\n\r\n"
+            )
+            assertTrue(malformedJsonLength.contains(" 400 "), malformedJsonLength)
+
+            val hugeUpload = rawStatus(
+                "PUT /files/too-big.bin HTTP/1.1\r\n" +
+                    "Host: 127.0.0.1:$port\r\n" +
+                    "Content-Length: 4294967297\r\n" +
+                    "Connection: close\r\n\r\n"
+            )
+            assertTrue(hugeUpload.contains(" 400 "), hugeUpload)
+            assertFalse(File(shareDir, "too-big.bin").exists())
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    @Timeout(120)
     fun `webdav handler falls back to built-in browser when assets are missing`() {
         val dataDir = Files.createTempDirectory("lobby-webdav-fallback-data").toFile()
         val shareDir = Files.createTempDirectory("lobby-webdav-fallback-share").toFile()

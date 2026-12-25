@@ -179,6 +179,7 @@ object LobbyTransferFlow {
             var attemptBytes = 0L
             val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
                 requestMethod = "PUT"
+                instanceFollowRedirects = false
                 setRequestProperty(
                     LobbyWire.SESSION_HEADER,
                     LobbyCrypto.createSessionAuthHeader(sessionKey, "PUT", path)
@@ -217,7 +218,10 @@ object LobbyTransferFlow {
                 val code = connection.responseCode
                 if (code !in 200..299) {
                     val detail = try {
-                        connection.errorStream?.bufferedReader()?.use { it.readText() }
+                        LobbyHttpLimits.readTruncatedUtf8(
+                            connection.errorStream,
+                            LobbyHttpLimits.MAX_ERROR_RESPONSE_BYTES
+                        )
                     } catch (_: Exception) {
                         null
                     }

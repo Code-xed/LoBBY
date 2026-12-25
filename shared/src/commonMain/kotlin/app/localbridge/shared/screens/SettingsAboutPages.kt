@@ -28,6 +28,8 @@ import app.localbridge.shared.components.SettingsRow
 import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.feedback.HapticEvent
 import app.localbridge.shared.feedback.LocalFeedback
+import app.localbridge.shared.updater.AppUpdaterController
+import app.localbridge.shared.updater.AppUpdaterSettingsSection
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.BookOpen
@@ -49,7 +51,8 @@ internal fun SettingsAboutPage(
     onToggleDeveloperOptions: (Boolean) -> Unit,
     onOpenUrl: (String) -> Unit,
     onSelectCategory: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    updaterController: AppUpdaterController? = null
 ) {
     val heroSubtitle = if (appVersion.isNotBlank()) {
         "Version ${appVersion.trim().removePrefix("v")} · Apache License 2.0"
@@ -71,6 +74,10 @@ internal fun SettingsAboutPage(
             appVersion = appVersion,
             onOpenUrl = onOpenUrl
         )
+
+        if (updaterController != null) {
+            AppUpdaterSettingsSection(controller = updaterController)
+        }
 
         LobbySection(title = "Help, legal & diagnostics", accent = Color(0xFF5B7CFA)) {
             LobbyGroupItem(index = 0, count = 4) {

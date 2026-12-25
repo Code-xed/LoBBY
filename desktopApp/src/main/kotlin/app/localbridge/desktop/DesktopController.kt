@@ -34,6 +34,7 @@ import app.localbridge.shared.core.OutgoingCheckpoint
 import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.screens.PairingRequestUi
+import app.localbridge.shared.updater.DesktopUpdaterRuntime
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -153,6 +154,7 @@ class DesktopController(
     private var lastSendFiles: List<File> = emptyList()
 
     init {
+        DesktopUpdaterRuntime.initialize(root)
         startServices()
         autoOffScheduler.scheduleWithFixedDelay({ checkAutoOff() }, 15L, 15L, TimeUnit.SECONDS)
     }
@@ -172,6 +174,10 @@ class DesktopController(
 
     fun dismissNotice() {
         notice = null
+    }
+
+    fun showNotice(message: String) {
+        notice = message
     }
 
     private fun startServices() {

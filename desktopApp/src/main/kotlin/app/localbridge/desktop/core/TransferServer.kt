@@ -11,6 +11,7 @@ import app.localbridge.shared.core.LobbyBenchmarkProtocol
 import app.localbridge.shared.core.LobbyBenchmarkStore
 import app.localbridge.shared.core.LobbyChunkProtocol
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyHttpLimits
 import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyPairingProtocol
 import app.localbridge.shared.core.LobbyPorts
@@ -19,6 +20,7 @@ import app.localbridge.shared.core.LobbyRequestAuth
 import app.localbridge.shared.core.LobbyRoutes
 import app.localbridge.shared.core.LobbySessionCheckpoint
 import app.localbridge.shared.core.LobbyTransferProtocol
+import app.localbridge.shared.core.LobbyWebdav
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.screens.PairingRequestUi
 import com.sun.net.httpserver.HttpExchange
@@ -323,6 +325,13 @@ class TransferServer(
 
     private fun handle(exchange: HttpExchange) {
         try {
+            exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
+            exchange.responseHeaders.set("Cross-Origin-Resource-Policy", "same-origin")
+            exchange.responseHeaders.set("Referrer-Policy", "no-referrer")
+            if (!LobbyWebdav.allowsLocalHostHeader(exchange.requestHeaders.getFirst("Host"))) {
+                respondError(exchange, 400, "Invalid Host header")
+                return
+            }
             onActivity?.invoke()
             val path = exchange.requestURI.path
             val method = exchange.requestMethod.uppercase()
@@ -366,6 +375,10 @@ class TransferServer(
                 else ->
                     respondError(exchange, 404, "Unknown LoBBY API route")
             }
+        } catch (error: RequestBodyTooLargeException) {
+            runCatching { respondError(exchange, 413, error.message ?: "Request body is too large") }
+        } catch (error: IllegalArgumentException) {
+            runCatching { respondError(exchange, 400, error.message ?: "Bad request") }
         } catch (error: Exception) {
             runCatching { respondError(exchange, 500, error.message ?: "Server error") }
         } finally {
@@ -482,7 +495,7 @@ class TransferServer(
         }
 
     private fun handleTransferRequest(exchange: HttpExchange) {
-        val rawBody = exchange.requestBody.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val rawBody = readBoundedText(exchange, LobbyHttpLimits.MAX_JSON_BODY_BYTES)
         val body = if (rawBody.isBlank()) JSONObject() else JSONObject(rawBody)
         val transferId = body.optString("transferId")
         val timestamp = body.optLong("timestamp", 0L)
@@ -1036,10 +1049,39 @@ class TransferServer(
     }
 
     private fun readJson(exchange: HttpExchange): JSONObject {
-        val text = exchange.requestBody.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val text = readBoundedText(exchange, LobbyHttpLimits.MAX_JSON_BODY_BYTES)
         if (text.isBlank()) return JSONObject()
         return JSONObject(text)
     }
+
+    private fun readBoundedText(exchange: HttpExchange, maxBytes: Long): String {
+        val declared = exchange.requestHeaders.getFirst("Content-Length")?.let { raw ->
+            val parsed = raw.trim().toLongOrNull()
+                ?: throw IllegalArgumentException("Invalid Content-Length")
+            if (parsed < 0L) throw IllegalArgumentException("Invalid Content-Length")
+            parsed
+        }
+        if (declared != null && declared > maxBytes) {
+            throw RequestBodyTooLargeException("Request body is too large")
+        }
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0L
+        exchange.requestBody.use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read.toLong()
+                if (total > maxBytes) {
+                    throw RequestBodyTooLargeException("Request body is too large")
+                }
+                output.write(buffer, 0, read)
+            }
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
+
+    private class RequestBodyTooLargeException(message: String) : Exception(message)
 
     private fun drain(input: InputStream, length: Long) {
         LobbyChunkProtocol.drainStream(input, length)

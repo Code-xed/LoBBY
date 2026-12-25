@@ -30,6 +30,7 @@ actual object AppUpdaterPlatform {
     actual suspend fun downloadUpdateAsset(
         assetUrl: String,
         assetName: String,
+        expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit
     ): Result<String> = Result.failure(
         IllegalStateException("In-app updates are not available on this build.")

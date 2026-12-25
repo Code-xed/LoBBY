@@ -183,9 +183,9 @@ class DesktopController(
     private fun startServices() {
         stopServices()
         val downloadDir = File(settings.downloadDir).apply { mkdirs() }
-        val webdavAuth = if (settings.webdavRequireAuth &&
-            settings.webdavUser.isNotBlank() && settings.webdavPassword.isNotBlank()
-        ) {
+        val webdavAuth = if (settings.webdavRequireAuth) {
+            // Keep the handler fail-closed if a stored config has blank
+            // credentials; it rejects every request until credentials are set.
             DesktopWebdavHandler.Auth(settings.webdavUser, settings.webdavPassword)
         } else null
         val receiver = TransferServer(

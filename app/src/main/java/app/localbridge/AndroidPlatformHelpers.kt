@@ -55,7 +55,11 @@ internal object AndroidPlatformHelpers {
     }
 
     fun openExternalUrl(context: Context, url: String): Boolean = try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        val uri = Uri.parse(url.trim())
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return false
+        if (uri.host.isNullOrBlank() || !uri.userInfo.isNullOrBlank()) return false
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
         true
     } catch (_: Exception) {
         false
@@ -117,13 +121,15 @@ internal object AndroidPlatformHelpers {
     fun openHistoryEntry(context: Context, entry: TransferHistoryEntry, share: Boolean, onStatus: (String) -> Unit) {
         try {
             val storedUri = Uri.parse(entry.uri)
-            val contentUri = if (storedUri.scheme == "file") {
-                androidx.core.content.FileProvider.getUriForFile(
+            val contentUri = when (storedUri.scheme?.lowercase()) {
+                "file" -> androidx.core.content.FileProvider.getUriForFile(
                     context,
                     "${context.packageName}.fileprovider",
                     File(storedUri.path ?: throw IOException("File path is unavailable"))
                 )
-            } else storedUri
+                "content" -> storedUri
+                else -> throw IOException("Unsupported history URI")
+            }
             val action = if (share) Intent.ACTION_SEND else Intent.ACTION_VIEW
             val intent = Intent(action).apply {
                 if (share) {
@@ -145,8 +151,20 @@ internal object AndroidPlatformHelpers {
         try {
             if (entry.uri.isNotBlank()) {
                 val parsed = Uri.parse(entry.uri)
-                when (parsed.scheme) {
-                    "file" -> parsed.path?.let { File(it).takeIf(File::exists)?.delete() }
+                when (parsed.scheme?.lowercase()) {
+                    "file" -> parsed.path?.let { path ->
+                        val file = File(path)
+                        if (!file.exists()) return@let
+                        try {
+                            androidx.core.content.FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                file
+                            )
+                            file.delete()
+                        } catch (_: IllegalArgumentException) {
+                        }
+                    }
                     "content" -> androidx.documentfile.provider.DocumentFile.fromSingleUri(context, parsed)?.delete()
                 }
             }

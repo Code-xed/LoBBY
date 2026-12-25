@@ -39,6 +39,7 @@ expect object AppUpdaterPlatform {
     suspend fun downloadUpdateAsset(
         assetUrl: String,
         assetName: String,
+        expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit
     ): Result<String>
 
@@ -66,6 +67,7 @@ internal interface AppUpdaterPlatformGateway {
     suspend fun downloadUpdateAsset(
         assetUrl: String,
         assetName: String,
+        expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit
     ): Result<String>
     fun canInstallDownloadedUpdate(): Boolean
@@ -94,8 +96,14 @@ internal object SystemAppUpdaterPlatform : AppUpdaterPlatformGateway {
     override suspend fun downloadUpdateAsset(
         assetUrl: String,
         assetName: String,
+        expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit
-    ): Result<String> = AppUpdaterPlatform.downloadUpdateAsset(assetUrl, assetName, onProgress)
+    ): Result<String> = AppUpdaterPlatform.downloadUpdateAsset(
+        assetUrl,
+        assetName,
+        expectedSizeBytes,
+        onProgress
+    )
 
     override fun canInstallDownloadedUpdate(): Boolean = AppUpdaterPlatform.canInstallDownloadedUpdate()
     override fun openInstallPermissionSettings() = AppUpdaterPlatform.openInstallPermissionSettings()

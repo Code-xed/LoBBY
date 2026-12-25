@@ -1,6 +1,7 @@
 package app.localbridge.desktop.core
 
 import app.localbridge.shared.TransferHistoryEntry
+import app.localbridge.shared.core.LobbyHttpLimits
 import app.localbridge.shared.core.LobbyWebdav
 import app.localbridge.shared.core.LobbyWebdavAuth
 import com.sun.net.httpserver.HttpExchange
@@ -87,8 +88,15 @@ class DesktopWebdavHandler(
     fun hasActiveUploads(): Boolean = uploads.isNotEmpty()
 
     fun handle(exchange: HttpExchange) {
-        onActivity()
+        exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
+        exchange.responseHeaders.set("Cross-Origin-Resource-Policy", "same-origin")
+        exchange.responseHeaders.set("Referrer-Policy", "no-referrer")
         try {
+            if (!LobbyWebdav.allowsLocalHostHeader(exchange.requestHeaders.getFirst("Host"))) {
+                respondText(exchange, 400, "Invalid Host header")
+                return
+            }
+            onActivity()
             if (!authorized(exchange)) {
                 exchange.responseHeaders.set("WWW-Authenticate", "Basic realm=\"LoBBY\"")
                 respondText(exchange, 401, "Authentication required")
@@ -129,7 +137,9 @@ class DesktopWebdavHandler(
 
     private fun authorized(exchange: HttpExchange): Boolean {
         val required = auth ?: return true
-        if (required.user.isBlank() || required.password.isBlank()) return true
+        // Fail closed: if sign-in was requested but credentials are incomplete,
+        // keep the endpoint locked instead of silently serving unauthenticated.
+        if (required.user.isBlank() || required.password.isBlank()) return false
         return LobbyWebdavAuth.allowsBasic(
             exchange.requestHeaders.getFirst("Authorization"),
             required.user,
@@ -171,6 +181,10 @@ class DesktopWebdavHandler(
         exchange.responseHeaders.set("ETag", LobbyWebdav.weakEtag(length, file.lastModified()))
         exchange.responseHeaders.set("Cache-Control", "no-cache")
         exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
+        exchange.responseHeaders.set("Content-Security-Policy", "sandbox")
+        if (LobbyWebdav.requiresAttachmentDownload(file.name)) {
+            exchange.responseHeaders.set("Content-Disposition", "attachment")
+        }
         if (range != null) {
             exchange.responseHeaders.set("Content-Range", "bytes ${range.start}-${range.end}/$length")
         }
@@ -188,6 +202,10 @@ class DesktopWebdavHandler(
         exchange.responseHeaders.set("Content-Length", file.length().toString())
         exchange.responseHeaders.set("Accept-Ranges", "bytes")
         exchange.responseHeaders.set("ETag", LobbyWebdav.weakEtag(file.length(), file.lastModified()))
+        exchange.responseHeaders.set("Content-Security-Policy", "sandbox")
+        if (LobbyWebdav.requiresAttachmentDownload(file.name)) {
+            exchange.responseHeaders.set("Content-Disposition", "attachment")
+        }
         exchange.sendResponseHeaders(200, -1)
     }
 
@@ -204,6 +222,7 @@ class DesktopWebdavHandler(
     }
 
     private fun upload(exchange: HttpExchange, relative: String) {
+        if (relative.isBlank()) return respondText(exchange, 400, "Missing filename")
         val destination = resolve(relative)
             ?: return respondText(exchange, 400, "Invalid destination")
         val parent = destination.parentFile
@@ -214,7 +233,15 @@ class DesktopWebdavHandler(
         if (destination.isDirectory) return respondText(exchange, 409, "A folder already exists at that path")
         val id = UUID.randomUUID().toString().replace("-", "")
         val temp = File(parent, ".lobby-webdav-$id.part")
-        val expected = exchange.requestHeaders.getFirst("Content-Length")?.toLongOrNull()
+        val expected = exchange.requestHeaders.getFirst("Content-Length")?.let { raw ->
+            val parsed = raw.trim().toLongOrNull()
+                ?: return respondText(exchange, 400, "Invalid Content-Length")
+            if (parsed < 0L) return respondText(exchange, 400, "Invalid Content-Length")
+            parsed
+        }
+        if (expected != null && expected > LobbyHttpLimits.MAX_BROWSER_UPLOAD_BYTES) {
+            return respondText(exchange, 400, "Upload is too large")
+        }
         var received = 0L
         uploads[id] = UploadState(destination.name, 0L, System.currentTimeMillis())
         try {
@@ -224,8 +251,11 @@ class DesktopWebdavHandler(
                 while (true) {
                     val read = input.read(buffer)
                     if (read < 0) break
+                    received += read.toLong()
+                    if (received > LobbyHttpLimits.MAX_BROWSER_UPLOAD_BYTES) {
+                        throw UploadTooLargeException()
+                    }
                     output.write(buffer, 0, read)
-                    received += read
                     uploads[id] = UploadState(destination.name, received, System.currentTimeMillis())
                     if (expected != null && received > expected) {
                         throw IOException("Upload exceeded Content-Length")
@@ -252,6 +282,9 @@ class DesktopWebdavHandler(
                 temp.delete()
                 return respondText(exchange, 500, it.message ?: "Upload failed")
             }
+        } catch (error: UploadTooLargeException) {
+            temp.delete()
+            return respondText(exchange, 400, "Upload is too large")
         } catch (error: Exception) {
             temp.delete()
             return respondText(exchange, 500, error.message ?: "Upload failed")
@@ -281,7 +314,10 @@ class DesktopWebdavHandler(
         if (relative.isBlank()) return respondText(exchange, 400, "Cannot delete the share root")
         val file = resolve(relative)?.takeIf { it.exists() }
             ?: return respondText(exchange, 404, "Not found")
-        if (file.deleteRecursively()) respondEmpty(exchange, 204)
+        if (file.canonicalFile == rootProvider().canonicalFile) {
+            return respondText(exchange, 400, "Cannot delete the share root")
+        }
+        if (LobbyWebdav.deleteTreeSafely(file)) respondEmpty(exchange, 204)
         else respondText(exchange, 500, "Could not delete")
     }
 
@@ -538,4 +574,6 @@ load();
 </body>
 </html>
 """.trimIndent()
+
+    private class UploadTooLargeException : Exception()
 }

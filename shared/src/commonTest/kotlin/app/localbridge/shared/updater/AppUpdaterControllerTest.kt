@@ -238,7 +238,7 @@ class AppUpdaterControllerTest {
     @Test
     fun successfulDownloadAutoInstallsWhenPermissionIsAvailable() {
         val platform = FakeUpdaterPlatform().apply {
-            downloadHandler = { _, _, onProgress ->
+            downloadHandler = { _, _, _, onProgress ->
                 onProgress(25L, 100L)
                 onProgress(100L, 100L)
                 Result.success("/cache/updates/LOBBY-2.0.0.apk")
@@ -257,6 +257,33 @@ class AppUpdaterControllerTest {
             assertEquals("/cache/updates/LOBBY-2.0.0.apk", state.downloadedUpdatePath)
             assertEquals(listOf("/cache/updates/LOBBY-2.0.0.apk"), platform.installedPaths)
             assertFalse(state.showInstallPermissionDialog)
+        }
+    }
+
+    @Test
+    fun downloadRejectsUntrustedSourceAndUnexpectedFileTypeBeforeDownloading() {
+        val platform = FakeUpdaterPlatform()
+        val cases = listOf(
+            sampleUpdate("2.0.0").copy(assetUrl = "https://evil.example/LOBBY.apk"),
+            sampleUpdate("2.0.0").copy(
+                assetUrl = "http://github.com/Code-xed/LoBBY/releases/download/v2.0.0/LOBBY.apk"
+            ),
+            sampleUpdate("2.0.0").copy(assetName = "LOBBY-2.0.0.exe")
+        )
+        cases.forEach { candidate ->
+            withController(
+                platform = platform,
+                fetch = { Result.success(candidate) }
+            ) { controller, _, _, _ ->
+                controller.checkForUpdates(force = true, showNoUpdateFeedback = false)
+                controller.downloadUpdate()
+
+                assertEquals(0, platform.downloadCalls)
+                assertEquals("Update download source was blocked", controller.uiState.value.errorMessage)
+                assertTrue(controller.uiState.value.showDialog)
+                assertFalse(controller.uiState.value.isDownloading)
+                assertNull(controller.uiState.value.downloadedUpdatePath)
+            }
         }
     }
 

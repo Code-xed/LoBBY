@@ -223,38 +223,6 @@ private fun encodeQueryToken(token: String): String =
     token.replace(":", "%3A")
 
 /**
- * Extracts a raw `lobby-pair-v1:` or `lobby-file-v1:` token from either a
- * direct token string, a shared message, a `lobby://` link, or a clickable
- * `https://code-xed.github.io/LoBBY/pair/#token=...` (or `?token=...`) URL.
- */
-fun extractRemoteP2pToken(raw: String, expectedPrefix: String): String {
-    val trimmed = raw.trim()
-    if (trimmed.startsWith(expectedPrefix)) return trimmed
-    if (trimmed.startsWith("lobby://") || trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
-        val paramBlocks = listOf(
-            trimmed.substringAfter('#', ""),
-            trimmed.substringAfter('?', "").substringBefore('#')
-        )
-        for (block in paramBlocks) {
-            for (part in block.split('&')) {
-                val key = part.substringBefore('=')
-                val value = part.substringAfter('=', "")
-                if (key == "token" && value.isNotBlank()) {
-                    val decoded = value.replace("%3A", ":", ignoreCase = true)
-                        .replace("%3a", ":")
-                    if (decoded.startsWith(expectedPrefix)) return decoded
-                }
-            }
-        }
-    }
-    val idx = trimmed.indexOf(expectedPrefix)
-    if (idx >= 0) {
-        return trimmed.substring(idx).trim().substringBefore(' ').substringBefore('\n')
-    }
-    return trimmed
-}
-
-/**
  * Platform-neutral controller powering the Home Direct P2P mode.
  * Android debug builds and opted-in desktop/release builds bind the native
  * controller; default release, desktop, and iOS builds bind the no-op stub.

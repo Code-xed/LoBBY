@@ -12,6 +12,7 @@ import app.localbridge.TransferFileInfo
 import app.localbridge.TransferHistoryEntry
 import app.localbridge.TransferHistoryStore
 import app.localbridge.WebdavInterfaces
+import app.localbridge.shared.core.LobbyHttpLimits
 import app.localbridge.shared.core.LobbyWebdav
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.formatFileSize
@@ -177,6 +178,7 @@ internal class WebdavRequestHandler(
 
     private fun rangeResponse(
         mime: String,
+        name: String,
         stream: InputStream,
         length: Long,
         lastModified: Long,
@@ -190,7 +192,16 @@ internal class WebdavRequestHandler(
             if (range != null) addHeader("Content-Range", "bytes ${range.start}-${range.end}/$length")
             addHeader("ETag", LobbyWebdav.weakEtag(length, lastModified))
             addHeader("Cache-Control", "no-cache")
+            addSafeFileHeaders(name)
         }
+    }
+
+    private fun Response.addSafeFileHeaders(name: String) {
+        // Shared files are untrusted content. If opened directly, a sandboxed
+        // document cannot run scripts or access the share origin; active
+        // document types are forced to download instead.
+        addHeader("Content-Security-Policy", "sandbox")
+        if (LobbyWebdav.requiresAttachmentDownload(name)) addHeader("Content-Disposition", "attachment")
     }
 
     private fun transfer(relativePath: String, rangeHeader: String?): Response {
@@ -206,17 +217,20 @@ internal class WebdavRequestHandler(
             }
             val input = FileInputStream(file)
             input.channel.position(range?.start ?: 0L)
-            return rangeResponse(mimeType(file.name), input, length, file.lastModified(), range)
+            return rangeResponse(mimeType(file.name), file.name, input, length, file.lastModified(), range)
         }
         val doc = resolveDocument(relativePath) ?: return textResponse(Response.Status.NOT_FOUND, "Not found")
         if (doc.isDirectory) return listing(relativePath)
         val length = documentLength(doc)
-        val mime = doc.type ?: mimeType(doc.name ?: "file")
+        val name = doc.name ?: "file"
+        val mime = doc.type ?: mimeType(name)
         if (length < 0) {
             if (!rangeHeader.isNullOrBlank()) return rangeNotSatisfiable(-1)
             val stream = context.contentResolver.openInputStream(doc.uri) ?: return textResponse(Response.Status.NOT_FOUND, "Not found")
-            return NanoHTTPD.newChunkedResponse(Response.Status.OK, mime, stream)
-                .apply { addHeader("Accept-Ranges", "none") }
+            return NanoHTTPD.newChunkedResponse(Response.Status.OK, mime, stream).apply {
+                addHeader("Accept-Ranges", "none")
+                addSafeFileHeaders(name)
+            }
         }
         val range = try {
             LobbyWebdav.parseRange(rangeHeader, length)
@@ -225,7 +239,7 @@ internal class WebdavRequestHandler(
         }
         val stream = openAt(doc.uri, range?.start ?: 0L)
             ?: return textResponse(Response.Status.INTERNAL_ERROR, "Storage provider cannot open this file")
-        return rangeResponse(mime, stream, length, doc.lastModified(), range)
+        return rangeResponse(mime, name, stream, length, doc.lastModified(), range)
     }
 
     /** Resolve size from the document metadata, OpenableColumns, or a seekable descriptor. */
@@ -328,15 +342,18 @@ internal class WebdavRequestHandler(
                 addHeader("Content-Length", file.length().toString())
                 addHeader("Accept-Ranges", "bytes")
                 addHeader("ETag", LobbyWebdav.weakEtag(file.length(), file.lastModified()))
+                addSafeFileHeaders(file.name)
             }
         }
         val doc = resolveDocument(relativePath) ?: return textResponse(Response.Status.NOT_FOUND, "Not found")
         if (doc.isDirectory) return textResponse(Response.Status.OK, "Directory")
         val length = documentLength(doc)
-        return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, doc.type ?: mimeType(doc.name ?: "file"), "").apply {
+        val name = doc.name ?: "file"
+        return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, doc.type ?: mimeType(name), "").apply {
             if (length >= 0) addHeader("Content-Length", length.toString())
             addHeader("Accept-Ranges", if (length >= 0) "bytes" else "none")
             addHeader("ETag", LobbyWebdav.weakEtag(length, doc.lastModified()))
+            addSafeFileHeaders(name)
         }
     }
 
@@ -446,12 +463,22 @@ internal class WebdavRequestHandler(
 
     private fun upload(session: IHTTPSession, relativePath: String): Response {
         val uploadId = UUID.randomUUID().toString().replace("-", "")
-        val contentLength = session.headers["content-length"]?.toLongOrNull()?.takeIf { it >= 0L }
+        val contentLength = try {
+            parseContentLength(session)
+        } catch (error: IllegalArgumentException) {
+            return textResponse(Response.Status.BAD_REQUEST, error.message ?: "Invalid Content-Length")
+        }
+        if (contentLength != null && contentLength > LobbyHttpLimits.MAX_BROWSER_UPLOAD_BYTES) {
+            return textResponse(Response.Status.BAD_REQUEST, "Upload is too large")
+        }
+        val segments = LobbyWebdav.decodeSegments(relativePath)
+        if (segments.isEmpty()) return textResponse(Response.Status.BAD_REQUEST, "Missing filename")
 
         if (webdavFileRoot != null) {
             val destination = resolveFile(relativePath) ?: return textResponse(Response.Status.BAD_REQUEST, "Invalid destination")
             val parent = destination.parentFile ?: return textResponse(Response.Status.BAD_REQUEST, "Invalid destination")
             if (!parent.exists() || !parent.isDirectory) return textResponse(Response.Status.NOT_FOUND, "Folder does not exist")
+            if (destination.isDirectory) return textResponse(Response.Status.CONFLICT, "A folder already exists at that path")
             val mime = mimeType(destination.name)
             if (contentLength != null) {
                 return try {
@@ -472,6 +499,10 @@ internal class WebdavRequestHandler(
             val tempPath = parsed["content"] ?: return textResponse(Response.Status.BAD_REQUEST, "Missing upload body")
             val tempFile = File(tempPath)
             val size = tempFile.length()
+            if (size > LobbyHttpLimits.MAX_BROWSER_UPLOAD_BYTES) {
+                tempFile.delete()
+                return textResponse(Response.Status.BAD_REQUEST, "Upload is too large")
+            }
             return try {
                 streamWithProgress(uploadId, destination.name, mime, size) { onBytes ->
                     FileInputStream(tempFile).use { input ->
@@ -489,8 +520,6 @@ internal class WebdavRequestHandler(
             }
         }
 
-        val segments = LobbyWebdav.decodeSegments(relativePath)
-        if (segments.isEmpty()) return textResponse(Response.Status.BAD_REQUEST, "Missing filename")
         var parent = webdavRoot?.takeIf { it.exists() && it.isDirectory }
             ?: return textResponse(Response.Status.INTERNAL_ERROR, "Choose a shared folder in LoBBY")
         segments.dropLast(1).forEach { segment ->
@@ -522,6 +551,11 @@ internal class WebdavRequestHandler(
         val tempPath = parsed["content"] ?: return textResponse(Response.Status.BAD_REQUEST, "Missing upload body")
         val tempFile = File(tempPath)
         val size = tempFile.length()
+        if (size > LobbyHttpLimits.MAX_BROWSER_UPLOAD_BYTES) {
+            tempFile.delete()
+            destination.delete()
+            return textResponse(Response.Status.BAD_REQUEST, "Upload is too large")
+        }
         return try {
             streamWithProgress(uploadId, name, mime, size) { onBytes ->
                 context.contentResolver.openOutputStream(destination.uri, "w")?.use { output ->
@@ -541,10 +575,16 @@ internal class WebdavRequestHandler(
     }
 
     private fun delete(relativePath: String): Response {
+        if (LobbyWebdav.decodeSegments(relativePath).isEmpty()) {
+            return textResponse(Response.Status.BAD_REQUEST, "Cannot delete the share root")
+        }
         if (webdavFileRoot != null) {
             val file = resolveFile(relativePath)?.takeIf { it.exists() }
                 ?: return textResponse(Response.Status.NOT_FOUND, "Not found")
-            return if (file.deleteRecursively()) {
+            if (file.canonicalFile == webdavFileRoot.canonicalFile) {
+                return textResponse(Response.Status.BAD_REQUEST, "Cannot delete the share root")
+            }
+            return if (LobbyWebdav.deleteTreeSafely(file)) {
                 NanoHTTPD.newFixedLengthResponse(Response.Status.NO_CONTENT, "text/plain", "")
             } else {
                 textResponse(Response.Status.INTERNAL_ERROR, "Could not delete")

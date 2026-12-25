@@ -19,6 +19,7 @@ import app.localbridge.shared.core.LobbyRequestAuth
 import app.localbridge.shared.core.LobbyRoutes
 import app.localbridge.shared.core.LobbySessionCheckpoint
 import app.localbridge.shared.core.LobbyTransferProtocol
+import app.localbridge.shared.core.LobbyWebdav
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.screens.PairingRequestUi
 import com.sun.net.httpserver.HttpExchange
@@ -323,6 +324,13 @@ class TransferServer(
 
     private fun handle(exchange: HttpExchange) {
         try {
+            exchange.responseHeaders.set("X-Content-Type-Options", "nosniff")
+            exchange.responseHeaders.set("Cross-Origin-Resource-Policy", "same-origin")
+            exchange.responseHeaders.set("Referrer-Policy", "no-referrer")
+            if (!LobbyWebdav.allowsLocalHostHeader(exchange.requestHeaders.getFirst("Host"))) {
+                respondError(exchange, 400, "Invalid Host header")
+                return
+            }
             onActivity?.invoke()
             val path = exchange.requestURI.path
             val method = exchange.requestMethod.uppercase()

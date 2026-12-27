@@ -20,13 +20,19 @@ from typing import Iterable
 ANDROID = "android"
 WINDOWS = "windows"
 LINUX = "linux"
+NATIVE_ANDROID = "native_android"
+NATIVE_DESKTOP = "native_desktop"
 
 PLATFORMS = (ANDROID, WINDOWS, LINUX)
+NATIVE_TARGETS = (NATIVE_ANDROID, NATIVE_DESKTOP)
 ANDROID_ONLY = frozenset({ANDROID})
 WINDOWS_ONLY = frozenset({WINDOWS})
 LINUX_ONLY = frozenset({LINUX})
 DESKTOP = frozenset({WINDOWS, LINUX})
 ALL = frozenset(PLATFORMS)
+NATIVE_ANDROID_ONLY = frozenset({NATIVE_ANDROID})
+NATIVE_DESKTOP_ONLY = frozenset({NATIVE_DESKTOP})
+NATIVE_BOTH = frozenset(NATIVE_TARGETS)
 NONE = frozenset()
 
 EXACT_FILES = {
@@ -94,6 +100,55 @@ CODE_SUFFIXES = (
 )
 
 
+NATIVE_EXACT_FILES = {
+    "Cargo.toml": NATIVE_BOTH,
+    "Cargo.lock": NATIVE_BOTH,
+    "build.gradle.kts": NATIVE_BOTH,
+    "settings.gradle.kts": NATIVE_BOTH,
+    "gradle.properties": NATIVE_BOTH,
+    "gradlew": NATIVE_BOTH,
+    "gradlew.bat": NATIVE_BOTH,
+    "app/build.gradle.kts": NATIVE_ANDROID_ONLY,
+    "desktopApp/build.gradle.kts": NATIVE_DESKTOP_ONLY,
+    "plugins/remote-connectivity/build.gradle.kts": NATIVE_BOTH,
+    ".github/workflows/branch-ci.yml": NATIVE_ANDROID_ONLY,
+    ".github/workflows/desktop.yml": NATIVE_DESKTOP_ONLY,
+    ".github/workflows/remote-p2p-integration.yml": NATIVE_DESKTOP_ONLY,
+}
+
+NATIVE_PREFIXES = (
+    ("gradle/", NATIVE_BOTH),
+)
+
+
+def classify_native_path(path: str) -> frozenset[str]:
+    """Return native P2P targets whose compiled library is affected by [path]."""
+    normalized = path.replace("\\", "/")
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    entry = NATIVE_EXACT_FILES.get(normalized)
+    if entry is not None:
+        return entry
+    if normalized.startswith("remote-p2p/"):
+        if normalized.startswith("remote-p2p/target/"):
+            return NONE
+        name = normalized.rsplit("/", 1)[-1]
+        if name in ("Cargo.toml", "Cargo.lock") or normalized.endswith((".rs", ".toml")):
+            return NATIVE_BOTH
+        return NONE
+    for prefix, targets in NATIVE_PREFIXES:
+        if normalized.startswith(prefix):
+            return targets
+    return NONE
+
+
+def classify_native_paths(paths: Iterable[str]) -> set[str]:
+    affected: set[str] = set()
+    for path in paths:
+        affected.update(classify_native_path(path))
+    return affected
+
+
 def classify_path(path: str) -> frozenset[str]:
     """Return the platforms affected by a repository-relative path."""
     normalized = path.replace("\\", "/")
@@ -153,6 +208,7 @@ def main() -> int:
     if args.base:
         paths = changed_paths(args.base, args.head)
         affected = classify_paths(paths)
+        native_affected = classify_native_paths(paths)
         print(
             f"Comparing {args.base}..{args.head}: {len(paths)} changed file(s); "
             f"affected: {', '.join(p for p in PLATFORMS if p in affected) or 'none'}",
@@ -160,15 +216,20 @@ def main() -> int:
         )
     else:
         affected = set(PLATFORMS)
+        native_affected = set(NATIVE_TARGETS)
         print("No base revision supplied; every platform is considered changed.", file=sys.stderr)
 
     if args.json:
         import json
 
-        print(json.dumps({platform: platform in affected for platform in PLATFORMS}))
+        payload = {platform: platform in affected for platform in PLATFORMS}
+        payload.update({target: target in native_affected for target in NATIVE_TARGETS})
+        print(json.dumps(payload))
     else:
         for platform in PLATFORMS:
             print(f"{platform}={str(platform in affected).lower()}")
+        for target in NATIVE_TARGETS:
+            print(f"{target}={str(target in native_affected).lower()}")
 
     return 0
 

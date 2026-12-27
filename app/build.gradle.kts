@@ -12,6 +12,11 @@ val remoteP2pRootDir = rootProject.layout.projectDirectory.dir("remote-p2p")
 val remoteP2pGeneratedDir = layout.buildDirectory.dir("generated/remoteP2p/kotlin")
 val remoteP2pJniLibsDir = layout.buildDirectory.dir("generated/remoteP2p/jniLibs")
 val remoteP2pNativeSourceDir = layout.projectDirectory.dir("src/remoteP2pNative/java").asFile
+val skipNativeBuild = providers.gradleProperty("lobbySkipNativeBuild").orElse("false").get().equals("true", ignoreCase = true)
+val remoteP2pNativeInputs = fileTree(remoteP2pRootDir.asFile) {
+    include("Cargo.toml", "Cargo.lock", "**/Cargo.toml", "**/Cargo.lock", "**/*.rs", "**/*.toml")
+    exclude("target/**")
+}
 
 val releaseKeystorePath = System.getenv("LOBBY_KEYSTORE_PATH")?.let { file(it) }
 val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")
@@ -111,6 +116,9 @@ val remoteP2pCargoNdk = tasks.register<Exec>("remoteP2pCargoNdk") {
     description = "Cross-compiles lobby-p2p-ffi for Android ABIs using cargo-ndk"
     workingDir(remoteP2pRootDir.asFile)
     val outputDir = remoteP2pJniLibsDir.get().asFile
+    inputs.files(remoteP2pNativeInputs)
+    outputs.dir(outputDir)
+    onlyIf { !skipNativeBuild }
     doFirst {
         outputDir.mkdirs()
     }
@@ -125,7 +133,6 @@ val remoteP2pCargoNdk = tasks.register<Exec>("remoteP2pCargoNdk") {
         "--release",
         "-p", "lobby-p2p-ffi"
     )
-    outputs.upToDateWhen { false }
 }
 
 val remoteP2pGenerateBindings = tasks.register<Exec>("remoteP2pGenerateBindings") {
@@ -138,10 +145,12 @@ val remoteP2pGenerateBindings = tasks.register<Exec>("remoteP2pGenerateBindings"
         .get()
         .file("arm64-v8a/liblobby_p2p_ffi.so")
         .asFile
+    inputs.files(remoteP2pNativeInputs)
     inputs.file(libraryFile)
     inputs.file(rootProject.file("remote-p2p/lobby-p2p-ffi/uniffi.toml"))
     inputs.file(rootProject.file("remote-p2p/uniffi/android.toml"))
     outputs.dir(outDir)
+    onlyIf { !skipNativeBuild }
     doFirst {
         outDir.deleteRecursively()
         outDir.mkdirs()

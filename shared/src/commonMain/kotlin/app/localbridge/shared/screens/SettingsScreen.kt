@@ -301,6 +301,17 @@ fun SettingsScreen(
             onClearCustomLogo = onClearCustomLogo,
             onSelectLauncherIcon = onSelectLauncherIcon,
             onOpenBrandStudio = { onSelectCategory("brand_studio") },
+            onOpenCircuitFlash = { onSelectCategory("circuit_flash") },
+            onBack = { onSelectCategory(null) }
+        )
+
+        "circuit_flash" -> SettingsCircuitFlashPage(
+            radarStyle = radarStyle,
+            matchRadarAccent = matchRadarAccent,
+            circuitFlashSettings = circuitFlashSettings,
+            onSelectRadarStyle = onSelectRadarStyle,
+            onToggleMatchRadarAccent = onToggleMatchRadarAccent,
+            onUpdateCircuitFlashSettings = onUpdateCircuitFlashSettings,
             onBack = { onSelectCategory(null) }
         )
 

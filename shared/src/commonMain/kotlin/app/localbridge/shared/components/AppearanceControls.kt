@@ -5,15 +5,20 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,8 +45,8 @@ import com.adamglin.phosphoricons.bold.CaretRight
 import com.adamglin.phosphoricons.bold.Check
 
 /**
- * Compact appearance summary row. Shows the current selection as a labeled value
- * and opens the dedicated picker instead of rendering every option inline.
+ * Compact settings summary row. Shows the current selection as a labeled value
+ * and opens the dedicated modal picker instead of rendering every option inline.
  */
 @Composable
 fun AppearanceSummaryRow(
@@ -47,13 +54,16 @@ fun AppearanceSummaryRow(
     value: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    trailing: (@Composable RowScope.() -> Unit)? = null
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+    subtitle: String? = null,
+    enabled: Boolean = true
 ) {
     val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .lobbyPressable(shape = shape, onClick = onClick)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
+            .lobbyPressable(shape = shape, enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -72,6 +82,15 @@ fun AppearanceSummaryRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         trailing?.invoke(this)
         Icon(
@@ -80,6 +99,44 @@ fun AppearanceSummaryRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(16.dp)
         )
+    }
+}
+
+/**
+ * Reusable Settings picker modal sheet. Keeps the sheet open when selecting options so live
+ * changes are reflected immediately, and closes when pressing Back or the header Back button.
+ */
+@Composable
+fun SettingsPickerSheet(
+    title: String,
+    icon: ImageVector,
+    subtitle: String? = null,
+    accent: Color = MaterialTheme.colorScheme.primary,
+    maxListHeight: Dp = 440.dp,
+    onDismissRequest: () -> Unit,
+    preview: (@Composable ColumnScope.() -> Unit)? = null,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+    optionsContent: @Composable ColumnScope.() -> Unit
+) {
+    LobbySheet(onDismissRequest = onDismissRequest) {
+        SheetHeader(
+            title = title,
+            icon = icon,
+            accent = accent,
+            subtitle = subtitle,
+            trailing = { SheetBackButton() }
+        )
+        preview?.invoke(this)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxListHeight)
+                .verticalScroll(rememberScrollState())
+                .selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = optionsContent
+        )
+        footer?.invoke(this)
     }
 }
 
@@ -221,19 +278,21 @@ fun ThemeModePickerRow(
 }
 
 @Composable
-private fun AppearanceOptionRow(
+fun AppearanceOptionRow(
     title: String,
     subtitle: String?,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
-    badge: String? = null
+    badge: String? = null,
+    enabled: Boolean = true
 ) {
     val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
             .clip(shape)
             .background(
                 color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else Color.Transparent,
@@ -241,6 +300,7 @@ private fun AppearanceOptionRow(
             )
             .selectable(
                 selected = selected,
+                enabled = enabled,
                 role = Role.RadioButton,
                 onClick = onClick
             )

@@ -51,7 +51,9 @@ import app.localbridge.shared.ProfileAvatarPreset
 import app.localbridge.shared.RemoteP2pDiagnosticsPanel
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.TransferProfile
+import app.localbridge.shared.TransferTuning
 import app.localbridge.shared.TrustedPeerInfo
+import app.localbridge.shared.components.AppearanceOptionRow
 import app.localbridge.shared.components.AppearanceSummaryRow
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyDialog
@@ -123,6 +125,10 @@ internal fun SettingsScreen(
     var showThemePicker by remember { mutableStateOf(false) }
     var showPalettePicker by remember { mutableStateOf(false) }
     var showThemeModePicker by remember { mutableStateOf(false) }
+    var showAutoOffPicker by remember { mutableStateOf(false) }
+    var showProfilePicker by remember { mutableStateOf(false) }
+    var showBenchmarkTargetPicker by remember { mutableStateOf(false) }
+    var showPayloadSizePicker by remember { mutableStateOf(false) }
     var renamingPeer by remember { mutableStateOf<TrustedPeerInfo?>(null) }
     var renameValue by remember { mutableStateOf("") }
 
@@ -271,24 +277,11 @@ internal fun SettingsScreen(
                 modifier = Modifier.padding(top = 8.dp)
             )
             Spacer(Modifier.height(14.dp))
-            Text("Turn off after inactivity", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(0, 5, 15, 30, 60).forEach { minutes ->
-                    LobbyFilterChip(
-                        selected = autoOff == minutes,
-                        onClick = { autoOff = minutes },
-                        label = if (minutes == 0) "Off" else "${minutes}m",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-            Text(
-                text = "Any native, browser or WebDAV request resets the timer. Active transfers postpone shutdown.",
-                fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 14.sp,
-                modifier = Modifier.padding(top = 6.dp)
+            AppearanceSummaryRow(
+                label = "Turn off after inactivity",
+                value = if (autoOff == 0) "Never" else "After $autoOff min",
+                subtitle = "Any native, browser or WebDAV request resets the timer. Active transfers postpone shutdown.",
+                onClick = { showAutoOffPicker = true }
             )
             if (controller.autoOffDeferred) {
                 Text(
@@ -492,61 +485,18 @@ internal fun SettingsScreen(
             }
         }
         SettingsCard("Transfer performance") {
-            Text(
-                text = "Choose a profile or tune workers and chunks manually. Higher values can saturate Wi-Fi and disk queues.",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 16.sp
-            )
-            Spacer(Modifier.height(10.dp))
-            TransferProfile.values().forEach { profile ->
-                val selected = transferProfile == profile
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { transferProfile = profile }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .border(
-                                width = 2.dp,
-                                color = if (selected) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.outlineVariant,
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (selected) {
-                            Box(
-                                Modifier
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .then(Modifier)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.fillMaxSize()
-                                ) {}
-                            }
-                        }
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(profile.title, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        val tuning = app.localbridge.shared.TransferTuning.preset(profile)
-                        Text(
-                            text = if (profile == TransferProfile.CUSTOM) "Manual ceilings"
-                            else "${tuning.maxParallelFiles} files · ${tuning.connectionsPerFile} connections each · ${tuning.chunkSizeMiB} MiB chunks",
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+            val activeProfileSummary = if (transferProfile == TransferProfile.CUSTOM) {
+                "Manual worker & chunk ceilings"
+            } else {
+                val tuning = TransferTuning.preset(transferProfile)
+                "${tuning.maxParallelFiles} files · ${tuning.connectionsPerFile} connections/file · ${tuning.chunkSizeMiB} MiB chunks"
             }
+            AppearanceSummaryRow(
+                label = "Speed profile",
+                value = transferProfile.title,
+                subtitle = activeProfileSummary,
+                onClick = { showProfilePicker = true }
+            )
             if (transferProfile == TransferProfile.CUSTOM) {
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -580,56 +530,39 @@ internal fun SettingsScreen(
                 checked = automaticBenchmark,
                 onCheckedChange = { automaticBenchmark = it }
             )
-            Spacer(Modifier.height(12.dp))
-            Text("Benchmark target", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(4.dp))
-            SelectableRow(
-                title = "This device (Loopback throughput)",
-                subtitle = "127.0.0.1 · Local speed benchmark",
-                selected = controller.benchmarkLoopback,
-                enabled = !controller.benchmarkRunning,
-                onClick = controller::selectBenchmarkLoopback
-            )
             val selectedBenchmarkDevice = controller.benchmarkDevice
-            if (!controller.benchmarkLoopback && selectedBenchmarkDevice != null &&
-                controller.discovered.none { it.baseUrl == selectedBenchmarkDevice.baseUrl }
-            ) {
-                SelectableRow(
-                    title = selectedBenchmarkDevice.name.removePrefix("LOBBY-"),
-                    subtitle = "${selectedBenchmarkDevice.host}:${selectedBenchmarkDevice.port} · " +
-                        if (controller.isTrusted(selectedBenchmarkDevice)) "Paired" else "Pair in Send first",
-                    selected = true,
-                    enabled = !controller.benchmarkRunning,
-                    onClick = { controller.selectBenchmarkDevice(selectedBenchmarkDevice) }
-                )
-            }
-            controller.discovered.forEach { peer ->
-                val trustedPeer = controller.isTrusted(peer)
-                SelectableRow(
-                    title = peer.name.removePrefix("LOBBY-"),
-                    subtitle = "${peer.host}:${peer.port} · " +
-                        if (trustedPeer) "Paired" else "Pair in Send first",
-                    selected = !controller.benchmarkLoopback &&
-                        selectedBenchmarkDevice?.baseUrl == peer.baseUrl,
-                    enabled = !controller.benchmarkRunning,
-                    onClick = { controller.selectBenchmarkDevice(peer) }
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Text("Benchmark payload", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            AppearanceSummaryRow(
+                label = "Benchmark target",
+                value = when {
+                    controller.benchmarkLoopback -> "This device (Loopback)"
+                    selectedBenchmarkDevice != null -> selectedBenchmarkDevice.name.removePrefix("LOBBY-")
+                    else -> "Select target device"
+                },
+                subtitle = when {
+                    controller.benchmarkLoopback -> "127.0.0.1 · Local speed benchmark"
+                    selectedBenchmarkDevice != null -> "${selectedBenchmarkDevice.host}:${selectedBenchmarkDevice.port} · " +
+                        if (controller.isTrusted(selectedBenchmarkDevice)) "Paired" else "Pair in Send first"
+                    else -> "Choose loopback or a discovered device"
+                },
+                enabled = !controller.benchmarkRunning,
+                onClick = { showBenchmarkTargetPicker = true }
+            )
             Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(1, 4, 8, 16).forEach { sizeMiB ->
-                    LobbyFilterChip(
-                        selected = controller.benchmarkFile == null &&
-                            controller.benchmarkPayloadMiB == sizeMiB,
-                        onClick = { controller.selectBenchmarkSizeMiB(sizeMiB) },
-                        label = "$sizeMiB MiB",
-                        modifier = Modifier.weight(1f),
-                        enabled = !controller.benchmarkRunning
-                    )
-                }
-            }
+            AppearanceSummaryRow(
+                label = "Generated test size",
+                value = if (controller.benchmarkFile != null) {
+                    "Custom file active"
+                } else {
+                    "${controller.benchmarkPayloadMiB} MiB"
+                },
+                subtitle = if (controller.benchmarkFile != null) {
+                    "Tap to switch back to generated MiB sample"
+                } else {
+                    "Synthetic benchmark sample size"
+                },
+                enabled = !controller.benchmarkRunning,
+                onClick = { showPayloadSizePicker = true }
+            )
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -982,10 +915,7 @@ internal fun SettingsScreen(
             if (showUpdateChannel) {
                 UpdateChannelPickerDialog(
                     current = updaterState.updateChannel,
-                    onSelect = { selected ->
-                        updaterController.setUpdateChannel(selected)
-                        showUpdateChannel = false
-                    },
+                    onSelect = { selected -> updaterController.setUpdateChannel(selected) },
                     onDismiss = { showUpdateChannel = false }
                 )
             }
@@ -1002,105 +932,150 @@ internal fun SettingsScreen(
         Spacer(Modifier.height(8.dp))
     }
     if (showThemePicker) {
-        LobbyDialog(
-            onDismissRequest = { showThemePicker = false },
-            title = { Text("Theme") },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .widthIn(min = 280.dp, max = 420.dp)
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                        .selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    LobbyThemeRegistry.builtInThemes.forEach { def ->
-                        ThemePickerRow(
-                            theme = def,
-                            paletteId = paletteId,
-                            selected = themeId == def.id,
-                            onClick = {
-                                themeId = def.id
-                                showThemePicker = false
-                            }
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showThemePicker = false }) { Text("Done") }
+        DesktopPickerDialog(
+            title = "Theme",
+            onDismiss = { showThemePicker = false }
+        ) {
+            LobbyThemeRegistry.builtInThemes.forEach { def ->
+                ThemePickerRow(
+                    theme = def,
+                    paletteId = paletteId,
+                    selected = themeId == def.id,
+                    onClick = { themeId = def.id }
+                )
             }
-        )
+        }
     }
     if (showPalettePicker) {
         val selectedTheme = LobbyThemeRegistry.resolveDefinition(themeId)
         val normalizedPaletteId = LobbyPaletteCollections.normalizeId(paletteId)
-        LobbyDialog(
-            onDismissRequest = { showPalettePicker = false },
-            title = { Text("Color palette") },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .widthIn(min = 280.dp, max = 420.dp)
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                        .selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    PalettePickerRow(
-                        palette = null,
-                        theme = selectedTheme,
-                        selected = normalizedPaletteId == LobbyPaletteCollections.ID_THEME_DEFAULT,
-                        onClick = {
-                            paletteId = LobbyPaletteCollections.ID_THEME_DEFAULT
-                            showPalettePicker = false
-                        }
-                    )
-                    LobbyPaletteCollections.all.forEach { palette ->
-                        PalettePickerRow(
-                            palette = palette,
-                            theme = selectedTheme,
-                            selected = normalizedPaletteId == palette.id,
-                            onClick = {
-                                paletteId = palette.id
-                                showPalettePicker = false
-                            }
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showPalettePicker = false }) { Text("Done") }
+        DesktopPickerDialog(
+            title = "Color palette",
+            onDismiss = { showPalettePicker = false }
+        ) {
+            PalettePickerRow(
+                palette = null,
+                theme = selectedTheme,
+                selected = normalizedPaletteId == LobbyPaletteCollections.ID_THEME_DEFAULT,
+                onClick = { paletteId = LobbyPaletteCollections.ID_THEME_DEFAULT }
+            )
+            LobbyPaletteCollections.all.forEach { palette ->
+                PalettePickerRow(
+                    palette = palette,
+                    theme = selectedTheme,
+                    selected = normalizedPaletteId == palette.id,
+                    onClick = { paletteId = palette.id }
+                )
             }
-        )
+        }
     }
     if (showThemeModePicker) {
-        LobbyDialog(
-            onDismissRequest = { showThemeModePicker = false },
-            title = { Text("Theme mode") },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .widthIn(min = 280.dp, max = 420.dp)
-                        .selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    ThemeMode.values().forEach { mode ->
-                        ThemeModePickerRow(
-                            mode = mode,
-                            selected = themeMode == mode,
-                            onClick = {
-                                themeMode = mode
-                                showThemeModePicker = false
-                            }
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showThemeModePicker = false }) { Text("Done") }
+        DesktopPickerDialog(
+            title = "Theme mode",
+            onDismiss = { showThemeModePicker = false }
+        ) {
+            ThemeMode.values().forEach { mode ->
+                ThemeModePickerRow(
+                    mode = mode,
+                    selected = themeMode == mode,
+                    onClick = { themeMode = mode }
+                )
             }
-        )
+        }
+    }
+    if (showAutoOffPicker) {
+        DesktopPickerDialog(
+            title = "Turn off after inactivity",
+            onDismiss = { showAutoOffPicker = false }
+        ) {
+            listOf(0, 5, 15, 30, 60).forEach { minutes ->
+                AppearanceOptionRow(
+                    title = if (minutes == 0) "Never" else "After $minutes min",
+                    subtitle = if (minutes == 0) {
+                        "Keep desktop receiver active until manually stopped"
+                    } else {
+                        "Counts native transfers, WebDAV, and browser requests"
+                    },
+                    selected = autoOff == minutes,
+                    badge = if (minutes == 15) "Recommended" else null,
+                    onClick = { autoOff = minutes }
+                )
+            }
+        }
+    }
+    if (showProfilePicker) {
+        DesktopPickerDialog(
+            title = "Speed profile",
+            onDismiss = { showProfilePicker = false }
+        ) {
+            TransferProfile.values().forEach { profile ->
+                val tuning = TransferTuning.preset(profile)
+                val subtitle = if (profile == TransferProfile.CUSTOM) {
+                    "Manual worker & chunk ceilings"
+                } else {
+                    "${tuning.maxParallelFiles} files · ${tuning.connectionsPerFile} connections/file · ${tuning.chunkSizeMiB} MiB chunks"
+                }
+                AppearanceOptionRow(
+                    title = profile.title,
+                    subtitle = subtitle,
+                    selected = transferProfile == profile,
+                    onClick = { transferProfile = profile }
+                )
+            }
+        }
+    }
+    if (showBenchmarkTargetPicker) {
+        val selectedBenchmarkDevice = controller.benchmarkDevice
+        DesktopPickerDialog(
+            title = "Benchmark target",
+            onDismiss = { showBenchmarkTargetPicker = false }
+        ) {
+            AppearanceOptionRow(
+                title = "This device (Loopback throughput)",
+                subtitle = "127.0.0.1 · Local speed benchmark",
+                selected = controller.benchmarkLoopback,
+                onClick = controller::selectBenchmarkLoopback
+            )
+            if (!controller.benchmarkLoopback && selectedBenchmarkDevice != null &&
+                controller.discovered.none { it.baseUrl == selectedBenchmarkDevice.baseUrl }
+            ) {
+                AppearanceOptionRow(
+                    title = selectedBenchmarkDevice.name.removePrefix("LOBBY-"),
+                    subtitle = "${selectedBenchmarkDevice.host}:${selectedBenchmarkDevice.port}",
+                    selected = true,
+                    badge = if (controller.isTrusted(selectedBenchmarkDevice)) "Paired" else "Pair first",
+                    onClick = { controller.selectBenchmarkDevice(selectedBenchmarkDevice) }
+                )
+            }
+            controller.discovered.forEach { peer ->
+                val trustedPeer = controller.isTrusted(peer)
+                AppearanceOptionRow(
+                    title = peer.name.removePrefix("LOBBY-"),
+                    subtitle = "${peer.host}:${peer.port}",
+                    selected = !controller.benchmarkLoopback &&
+                        selectedBenchmarkDevice?.baseUrl == peer.baseUrl,
+                    badge = if (trustedPeer) "Paired" else "Pair first",
+                    onClick = { controller.selectBenchmarkDevice(peer) }
+                )
+            }
+        }
+    }
+    if (showPayloadSizePicker) {
+        DesktopPickerDialog(
+            title = "Generated test size",
+            onDismiss = { showPayloadSizePicker = false }
+        ) {
+            listOf(1, 4, 8, 16).forEach { sizeMiB ->
+                AppearanceOptionRow(
+                    title = "$sizeMiB MiB",
+                    subtitle = "Synthetic benchmark sample",
+                    selected = controller.benchmarkFile == null &&
+                        controller.benchmarkPayloadMiB == sizeMiB,
+                    badge = if (sizeMiB == 8) "Default" else null,
+                    onClick = { controller.selectBenchmarkSizeMiB(sizeMiB) }
+                )
+            }
+        }
     }
     val editing = renamingPeer
     if (editing != null) {
@@ -1152,52 +1127,27 @@ private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> U
 }
 
 @Composable
-private fun SelectableRow(
+private fun DesktopPickerDialog(
     title: String,
-    subtitle: String,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .border(
-                    width = 2.dp,
-                    color = if (selected) colors.primary else colors.outlineVariant,
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            if (selected) {
-                Surface(
-                    shape = CircleShape,
-                    color = colors.primary,
-                    modifier = Modifier.size(9.dp)
-                ) {}
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.55f)
+    LobbyDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .widthIn(min = 280.dp, max = 420.dp)
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                content = content
             )
-            Text(
-                text = subtitle,
-                fontSize = 10.sp,
-                color = colors.onSurfaceVariant
-            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Back") }
         }
-    }
+    )
 }

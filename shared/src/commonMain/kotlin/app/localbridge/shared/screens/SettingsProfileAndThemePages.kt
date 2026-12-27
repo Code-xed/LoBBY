@@ -2,21 +2,16 @@ package app.localbridge.shared.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +41,7 @@ import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.brand.LobbyBrandStudioContent
 import app.localbridge.shared.brand.LobbyLauncherIcon
 import app.localbridge.shared.brand.LobbyLogoAndIconSwitcherSection
+import app.localbridge.shared.components.AppearanceOptionRow
 import app.localbridge.shared.components.AppearanceSummaryRow
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyExpressiveShape
@@ -59,6 +55,7 @@ import app.localbridge.shared.components.LobbyTextField
 import app.localbridge.shared.components.PalettePickerRow
 import app.localbridge.shared.components.PaletteSwatchTile
 import app.localbridge.shared.components.SettingsCategoryPage
+import app.localbridge.shared.components.SettingsPickerSheet
 import app.localbridge.shared.components.SettingsRow
 import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.components.SheetHeader
@@ -83,6 +80,7 @@ import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Aperture
 import com.adamglin.phosphoricons.bold.PaintBrush
 import com.adamglin.phosphoricons.bold.Palette
+import com.adamglin.phosphoricons.bold.Sparkle
 import com.adamglin.phosphoricons.bold.Swatches
 import com.adamglin.phosphoricons.bold.User
 
@@ -120,13 +118,15 @@ internal fun SettingsAppearancePage(
     onClearCustomLogo: () -> Unit,
     onSelectLauncherIcon: (LobbyLauncherIcon) -> Unit,
     onOpenBrandStudio: () -> Unit,
+    onOpenCircuitFlash: () -> Unit = {},
     onBack: () -> Unit
 ) {
-    var showCircuitCustomizer by remember { mutableStateOf(false) }
     var showThemeImportSheet by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
     var showPalettePicker by remember { mutableStateOf(false) }
     var showThemeModePicker by remember { mutableStateOf(false) }
+    var showRadarStylePicker by remember { mutableStateOf(false) }
+    var showProgressStylePicker by remember { mutableStateOf(false) }
     var importThemeName by remember { mutableStateOf("") }
     var importThemeRaw by remember { mutableStateOf("") }
     var importBaseFamily by remember { mutableStateOf(LobbyDesignFamily.MATERIAL_3) }
@@ -197,26 +197,15 @@ internal fun SettingsAppearancePage(
         }
 
         LobbySection(title = "Home radar", accent = MaterialTheme.colorScheme.primary) {
-            val radarGroupCount = if (radarStyle == RadarStyle.CIRCUIT_FLASH) 3 else 2
-            LobbyGroupItem(index = 0, count = radarGroupCount) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Radar style", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        RadarStyle.values().forEach { style ->
-                            LobbyFilterChip(
-                                selected = radarStyle == style,
-                                onClick = { onSelectRadarStyle(style) },
-                                label = style.title,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
+            LobbyGroupItem(index = 0, count = 3) {
+                AppearanceSummaryRow(
+                    label = "Radar style",
+                    value = radarStyle.title,
+                    subtitle = radarStyle.subtitle,
+                    onClick = { showRadarStylePicker = true }
+                )
             }
-            LobbyGroupItem(index = 1, count = radarGroupCount) {
+            LobbyGroupItem(index = 1, count = 3) {
                 SettingsToggle(
                     title = "Match UI accents to radar",
                     subtitle = "Tint controls and cards using the active radar palette",
@@ -224,64 +213,41 @@ internal fun SettingsAppearancePage(
                     onCheckedChange = onToggleMatchRadarAccent
                 )
             }
-            if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
-                LobbyGroupItem(index = 2, count = radarGroupCount) {
-                    val sigColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex) ?: Color(0xFF96E4CB)
-                    val accColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.accentHex) ?: Color(0xFF88E7EA)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showCircuitCustomizer = true }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+            LobbyGroupItem(index = 2, count = 3) {
+                val sigColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex) ?: Color(0xFF96E4CB)
+                val accColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.accentHex) ?: Color(0xFF88E7EA)
+                AppearanceSummaryRow(
+                    label = "Circuit Flash preview & config",
+                    value = "${circuitFlashSettings.preset.name} · ${circuitFlashSettings.shape.name} · ${circuitFlashSettings.cellSizeDp.toInt()} dp",
+                    subtitle = if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+                        "Active on Home · tap to preview & customize"
+                    } else {
+                        "Switch Radar style to Circuit Flash or preview here"
+                    },
+                    onClick = onOpenCircuitFlash,
+                    trailing = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Box(Modifier.size(12.dp).clip(CircleShape).background(sigColor))
                             Box(Modifier.size(12.dp).clip(CircleShape).background(accColor))
-                            Column {
-                                Text("Customize Circuit Flash", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-                                Text(
-                                    "${circuitFlashSettings.preset.name} · ${circuitFlashSettings.shape.name} · ${circuitFlashSettings.cellSizeDp.toInt()} dp",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
-                        Text(
-                            "Customize",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
                     }
-                }
+                )
             }
         }
 
         LobbySection(title = "Progress bar", accent = Color(0xFF5B7CFA)) {
-            LobbyGroupItem(index = 0, count = 1) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LobbyGroupItem(index = 0, count = 2) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ExpressiveProgressBar(progress = 0.68f, style = progressBarStyle)
-                    ProgressBarStyle.values().toList().chunked(2).forEach { rowStyles ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowStyles.forEach { st ->
-                                LobbyFilterChip(
-                                    selected = progressBarStyle == st,
-                                    onClick = { onSelectProgressStyle(st) },
-                                    label = st.title,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
                 }
+            }
+            LobbyGroupItem(index = 1, count = 2) {
+                AppearanceSummaryRow(
+                    label = "Progress style",
+                    value = progressBarStyle.title,
+                    subtitle = progressBarStyle.subtitle,
+                    onClick = { showProgressStylePicker = true }
+                )
             }
         }
 
@@ -351,158 +317,212 @@ internal fun SettingsAppearancePage(
     }
 
     if (showThemePicker) {
-        LobbySheet(onDismissRequest = { showThemePicker = false }) {
-            SheetHeader(
-                title = "Theme",
-                icon = PhosphorIcons.Bold.Palette,
-                subtitle = "${activeTheme.family.title} · shapes, motion and components follow this preset."
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState())
-                    .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                availableThemes.forEach { def ->
-                    ThemePickerRow(
-                        theme = def,
-                        paletteId = paletteId,
-                        selected = activeTheme.id == def.id,
+        SettingsPickerSheet(
+            title = "Theme",
+            icon = PhosphorIcons.Bold.Palette,
+            subtitle = "${activeTheme.family.title} · shapes, motion and components follow this preset.",
+            maxListHeight = 420.dp,
+            onDismissRequest = { showThemePicker = false },
+            footer = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LobbyOutlinedButton(
                         onClick = {
-                            copiedThemeJson = false
-                            onSelectTheme(def)
                             showThemePicker = false
-                        }
-                    )
+                            importError = null
+                            showThemeImportSheet = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Import W3C / CSS", fontSize = 12.sp, maxLines = 1)
+                    }
+                    LobbyOutlinedButton(
+                        onClick = {
+                            onCopyThemeJson(ThemeTokenImporter.exportToW3cJson(exportTheme))
+                            copiedThemeJson = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (copiedThemeJson) "Copied JSON ✓" else "Export JSON", fontSize = 12.sp, maxLines = 1)
+                    }
+                }
+                if (activeTheme.sourceFormat != "builtin") {
+                    TextButton(onClick = { onDeleteCustomTheme(activeTheme.id) }) {
+                        Text("Remove \"${activeTheme.name}\"", color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LobbyOutlinedButton(
+        ) {
+            availableThemes.forEach { def ->
+                ThemePickerRow(
+                    theme = def,
+                    paletteId = paletteId,
+                    selected = activeTheme.id == def.id,
                     onClick = {
-                        showThemePicker = false
-                        importError = null
-                        showThemeImportSheet = true
-                    },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Import W3C / CSS", fontSize = 12.sp, maxLines = 1)
-                }
-                LobbyOutlinedButton(
-                    onClick = {
-                        onCopyThemeJson(ThemeTokenImporter.exportToW3cJson(exportTheme))
-                        copiedThemeJson = true
-                    },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(if (copiedThemeJson) "Copied JSON ✓" else "Export JSON", fontSize = 12.sp, maxLines = 1)
-                }
-            }
-            if (activeTheme.sourceFormat != "builtin") {
-                TextButton(onClick = { onDeleteCustomTheme(activeTheme.id) }) {
-                    Text("Remove \"${activeTheme.name}\"", color = MaterialTheme.colorScheme.error)
-                }
+                        copiedThemeJson = false
+                        onSelectTheme(def)
+                    }
+                )
             }
         }
     }
 
     if (showPalettePicker) {
-        LobbySheet(onDismissRequest = { showPalettePicker = false }) {
-            SheetHeader(
-                title = "Color palette",
-                icon = PhosphorIcons.Bold.Swatches,
-                subtitle = "Recolors ${activeTheme.name} for light and dark; shapes and motion stay."
+        SettingsPickerSheet(
+            title = "Color palette",
+            icon = PhosphorIcons.Bold.Swatches,
+            subtitle = "Recolors ${activeTheme.name} for light and dark; shapes and motion stay.",
+            maxListHeight = 440.dp,
+            onDismissRequest = { showPalettePicker = false }
+        ) {
+            PalettePickerRow(
+                palette = null,
+                theme = activeTheme,
+                selected = paletteId == LobbyPaletteCollections.ID_THEME_DEFAULT,
+                onClick = {
+                    copiedThemeJson = false
+                    onSelectPalette(LobbyPaletteCollections.ID_THEME_DEFAULT)
+                }
             )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState())
-                    .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+            LobbyPaletteCollections.all.forEach { palette ->
                 PalettePickerRow(
-                    palette = null,
+                    palette = palette,
                     theme = activeTheme,
-                    selected = paletteId == LobbyPaletteCollections.ID_THEME_DEFAULT,
+                    selected = paletteId == palette.id,
                     onClick = {
                         copiedThemeJson = false
-                        onSelectPalette(LobbyPaletteCollections.ID_THEME_DEFAULT)
-                        showPalettePicker = false
+                        onSelectPalette(palette.id)
                     }
                 )
-                LobbyPaletteCollections.all.forEach { palette ->
-                    PalettePickerRow(
-                        palette = palette,
-                        theme = activeTheme,
-                        selected = paletteId == palette.id,
-                        onClick = {
-                            copiedThemeJson = false
-                            onSelectPalette(palette.id)
-                            showPalettePicker = false
-                        }
-                    )
-                }
             }
         }
     }
 
     if (showThemeModePicker) {
-        LobbySheet(onDismissRequest = { showThemeModePicker = false }) {
-            SheetHeader(
-                title = "Theme mode",
-                icon = PhosphorIcons.Bold.Palette,
-                subtitle = "Choose how LoBBY adapts to light and dark."
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .selectableGroup(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                ThemeMode.values().forEach { mode ->
-                    ThemeModePickerRow(
-                        mode = mode,
-                        selected = themeMode == mode,
-                        onClick = {
-                            onSelectThemeMode(mode)
-                            showThemeModePicker = false
-                        }
-                    )
-                }
+        SettingsPickerSheet(
+            title = "Theme mode",
+            icon = PhosphorIcons.Bold.Palette,
+            subtitle = "Choose how LoBBY adapts to light and dark.",
+            onDismissRequest = { showThemeModePicker = false }
+        ) {
+            ThemeMode.values().forEach { mode ->
+                ThemeModePickerRow(
+                    mode = mode,
+                    selected = themeMode == mode,
+                    onClick = { onSelectThemeMode(mode) }
+                )
             }
         }
     }
 
-    if (showCircuitCustomizer) {
-        LobbySheet(onDismissRequest = { showCircuitCustomizer = false }) {
-            SheetHeader(
-                title = "Circuit Flash",
-                subtitle = "Palette, grid shape, density, and shimmer timing",
-                icon = PhosphorIcons.Bold.Aperture
-            )
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                CircuitFlashCustomizer(
-                    settings = circuitFlashSettings,
-                    onUpdateSettings = onUpdateCircuitFlashSettings
+    if (showRadarStylePicker) {
+        SettingsPickerSheet(
+            title = "Radar style",
+            icon = PhosphorIcons.Bold.Aperture,
+            subtitle = "Choose the Home radar canvas and device layout.",
+            onDismissRequest = { showRadarStylePicker = false },
+            footer = {
+                LobbyOutlinedButton(
+                    onClick = {
+                        showRadarStylePicker = false
+                        onOpenCircuitFlash()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open Circuit Flash preview & config")
+                }
+            }
+        ) {
+            RadarStyle.values().forEach { style ->
+                AppearanceOptionRow(
+                    title = style.title,
+                    subtitle = style.subtitle,
+                    selected = radarStyle == style,
+                    onClick = { onSelectRadarStyle(style) }
                 )
             }
-            LobbyPrimaryButton(
-                text = "Done",
-                onClick = { showCircuitCustomizer = false },
-                modifier = Modifier.fillMaxWidth()
-            )
+        }
+    }
+
+    if (showProgressStylePicker) {
+        SettingsPickerSheet(
+            title = "Progress style",
+            icon = PhosphorIcons.Bold.Sparkle,
+            subtitle = "Shown on active transfer progress cards.",
+            onDismissRequest = { showProgressStylePicker = false },
+            preview = {
+                ExpressiveProgressBar(progress = 0.68f, style = progressBarStyle)
+            }
+        ) {
+            ProgressBarStyle.values().forEach { st ->
+                AppearanceOptionRow(
+                    title = st.title,
+                    subtitle = st.subtitle,
+                    selected = progressBarStyle == st,
+                    onClick = { onSelectProgressStyle(st) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SettingsCircuitFlashPage(
+    radarStyle: RadarStyle,
+    matchRadarAccent: Boolean,
+    circuitFlashSettings: CircuitFlashSettings,
+    onSelectRadarStyle: (RadarStyle) -> Unit,
+    onToggleMatchRadarAccent: (Boolean) -> Unit,
+    onUpdateCircuitFlashSettings: (CircuitFlashSettings) -> Unit,
+    onBack: () -> Unit
+) {
+    SettingsCategoryPage(
+        title = "Circuit Flash",
+        subtitle = "Live radar preview, presets, colors & parameters",
+        eyebrow = "RADAR STUDIO",
+        icon = PhosphorIcons.Bold.Aperture,
+        accent = Color(0xFF25C7B2),
+        tileShape = LobbyExpressiveShape.COOKIE_12,
+        onBack = onBack
+    ) {
+        LobbySection(title = "Home integration", accent = MaterialTheme.colorScheme.primary) {
+            LobbyGroupItem(index = 0, count = 2) {
+                SettingsToggle(
+                    title = "Use Circuit Flash on Home",
+                    subtitle = if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+                        "Active dot-matrix radar on Home"
+                    } else {
+                        "Pond Radar is currently active on Home"
+                    },
+                    checked = radarStyle == RadarStyle.CIRCUIT_FLASH,
+                    onCheckedChange = { enabled ->
+                        onSelectRadarStyle(if (enabled) RadarStyle.CIRCUIT_FLASH else RadarStyle.POND_RADAR)
+                    }
+                )
+            }
+            LobbyGroupItem(index = 1, count = 2) {
+                SettingsToggle(
+                    title = "Match UI accents to radar",
+                    subtitle = "Tint controls and cards using the active radar palette",
+                    checked = matchRadarAccent,
+                    onCheckedChange = onToggleMatchRadarAccent
+                )
+            }
+        }
+
+        LobbySection(title = "Preview & configuration", accent = Color(0xFF25C7B2)) {
+            LobbyGroupItem(index = 0, count = 1) {
+                Column(Modifier.padding(14.dp)) {
+                    CircuitFlashCustomizer(
+                        settings = circuitFlashSettings,
+                        onUpdateSettings = onUpdateCircuitFlashSettings
+                    )
+                }
+            }
         }
     }
 }

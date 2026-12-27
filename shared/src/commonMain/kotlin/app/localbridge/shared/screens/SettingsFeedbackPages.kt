@@ -1,19 +1,21 @@
 package app.localbridge.shared.screens
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
+import app.localbridge.shared.components.AppearanceOptionRow
+import app.localbridge.shared.components.AppearanceSummaryRow
 import app.localbridge.shared.components.LobbyExpressiveShape
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.SettingsCategoryPage
 import app.localbridge.shared.components.SettingsInfoCard
-import app.localbridge.shared.components.SettingsSelectable
+import app.localbridge.shared.components.SettingsPickerSheet
 import app.localbridge.shared.components.SettingsSlider
 import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.design.AnimationMode
@@ -38,6 +40,7 @@ internal fun SettingsFeedbackPage(
 ) {
     val feedback = LocalFeedback.current
     val capability = feedback.hapticCapability
+    var showPulsePicker by remember { mutableStateOf(false) }
     SettingsCategoryPage(
         title = "Sounds & haptics",
         subtitle = "",
@@ -124,8 +127,9 @@ internal fun SettingsFeedbackPage(
                 accent = Color(0xFFFFB74D)
             )
         } else {
+            val hapticsCount = if (capability == HapticCapability.AMPLITUDE_CONTROL) 2 else 1
             LobbySection(title = "Haptics", accent = Color(0xFFFFB74D)) {
-                LobbyGroupItem(index = 0, count = 1) {
+                LobbyGroupItem(index = 0, count = hapticsCount) {
                     SettingsToggle(
                         title = "Haptic feedback",
                         subtitle = "Vibrate on selections and completed transfers",
@@ -136,23 +140,15 @@ internal fun SettingsFeedbackPage(
                         }
                     )
                 }
-            }
-            if (capability == HapticCapability.AMPLITUDE_CONTROL) {
-                LobbySection(title = "Pulse strength", accent = Color(0xFFFFB74D)) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HapticIntensity.values().forEach { intensity ->
-                            SettingsSelectable(
-                                title = intensity.title,
-                                subtitle = "${(intensity.scale * 100).toInt()}% waveform amplitude",
-                                selected = feedbackSettings.hapticIntensity == intensity,
-                                onClick = {
-                                    val updated = feedbackSettings.copy(hapticIntensity = intensity)
-                                    onUpdateFeedbackSettings(updated)
-                                    feedback.updateSettings(updated)
-                                    feedback.playHaptic(HapticEvent.MEDIUM, preview = true)
-                                }
-                            )
-                        }
+                if (capability == HapticCapability.AMPLITUDE_CONTROL) {
+                    LobbyGroupItem(index = 1, count = hapticsCount) {
+                        AppearanceSummaryRow(
+                            label = "Pulse strength",
+                            value = feedbackSettings.hapticIntensity.title,
+                            subtitle = "${(feedbackSettings.hapticIntensity.scale * 100).toInt()}% waveform amplitude",
+                            enabled = feedbackSettings.hapticEnabled,
+                            onClick = { showPulsePicker = true }
+                        )
                     }
                 }
             }
@@ -183,6 +179,30 @@ internal fun SettingsFeedbackPage(
             }
         }
     }
+
+    if (showPulsePicker) {
+        SettingsPickerSheet(
+            title = "Pulse strength",
+            icon = PhosphorIcons.Bold.Waveform,
+            subtitle = "Adjust waveform amplitude and feel each pulse live.",
+            accent = Color(0xFFFFB74D),
+            onDismissRequest = { showPulsePicker = false }
+        ) {
+            HapticIntensity.values().forEach { intensity ->
+                AppearanceOptionRow(
+                    title = intensity.title,
+                    subtitle = "${(intensity.scale * 100).toInt()}% waveform amplitude",
+                    selected = feedbackSettings.hapticIntensity == intensity,
+                    onClick = {
+                        val updated = feedbackSettings.copy(hapticIntensity = intensity)
+                        onUpdateFeedbackSettings(updated)
+                        feedback.updateSettings(updated)
+                        feedback.playHaptic(HapticEvent.MEDIUM, preview = true)
+                    }
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -194,6 +214,8 @@ internal fun SettingsMotionPage(
     onBack: () -> Unit
 ) {
     val fullEnabled = animationMode == AnimationMode.FULL
+    var showAnimationPicker by remember { mutableStateOf(false) }
+
     SettingsCategoryPage(
         title = "Motion",
         subtitle = "",
@@ -204,15 +226,13 @@ internal fun SettingsMotionPage(
         onBack = onBack
     ) {
         LobbySection(title = "Animations", accent = Color(0xFF9C7CF4)) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AnimationMode.values().forEach { mode ->
-                    SettingsSelectable(
-                        title = mode.title,
-                        subtitle = mode.subtitle,
-                        selected = animationMode == mode,
-                        onClick = { onSelectAnimationMode(mode) }
-                    )
-                }
+            LobbyGroupItem(index = 0, count = 1) {
+                AppearanceSummaryRow(
+                    label = "Animation level",
+                    value = animationMode.title,
+                    subtitle = animationMode.subtitle,
+                    onClick = { showAnimationPicker = true }
+                )
             }
         }
         val optMod = Modifier.graphicsLayer { alpha = if (fullEnabled) 1f else 0.5f }
@@ -239,6 +259,25 @@ internal fun SettingsMotionPage(
                     subtitle = "Circular reveal when switching Light/Dark",
                     checked = motionOptions.fxThemeReveal,
                     onCheckedChange = { if (fullEnabled) onUpdateMotionOptions(motionOptions.copy(fxThemeReveal = it)) }
+                )
+            }
+        }
+    }
+
+    if (showAnimationPicker) {
+        SettingsPickerSheet(
+            title = "Animation level",
+            icon = PhosphorIcons.Bold.Sparkle,
+            subtitle = "Controls spring transitions and ambient visual motion.",
+            accent = Color(0xFF06B6D4),
+            onDismissRequest = { showAnimationPicker = false }
+        ) {
+            AnimationMode.values().forEach { mode ->
+                AppearanceOptionRow(
+                    title = mode.title,
+                    subtitle = mode.subtitle,
+                    selected = animationMode == mode,
+                    onClick = { onSelectAnimationMode(mode) }
                 )
             }
         }

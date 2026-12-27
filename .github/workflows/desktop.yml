@@ -83,7 +83,6 @@ jobs:
     outputs:
       windows: ${{ steps.detect.outputs.windows }}
       linux: ${{ steps.detect.outputs.linux }}
-      native: ${{ steps.detect.outputs.native }}
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -111,8 +110,7 @@ jobs:
           if [[ "$FORCE_INPUT" == 'true' || "$BUILD_ALL_INPUT" == 'true' ]]; then
             WINDOWS='true'
             LINUX='true'
-            NATIVE='true'
-            echo 'Building both desktop platforms for this run.'
+            echo 'Building both desktop platforms for this run; reusing cached native P2P libraries when available.'
           else
             BASE=''
             HEAD_REF='HEAD'
@@ -145,7 +143,6 @@ jobs:
             if [[ -z "$BASE" ]]; then
               WINDOWS='true'
               LINUX='true'
-              NATIVE='true'
               echo 'No comparison base; building both desktop platforms.'
             else
               echo "Comparing ${BASE}..${HEAD_REF}"
@@ -153,19 +150,16 @@ jobs:
               printf '%s\n' "$RESULT"
               WINDOWS="$(printf '%s\n' "$RESULT" | sed -n 's/^windows=//p')"
               LINUX="$(printf '%s\n' "$RESULT" | sed -n 's/^linux=//p')"
-              NATIVE="$(printf '%s\n' "$RESULT" | sed -n 's/^native_desktop=//p')"
-              NATIVE="${NATIVE:-true}"
             fi
           fi
 
           echo "windows=${WINDOWS}" >> "$GITHUB_OUTPUT"
           echo "linux=${LINUX}" >> "$GITHUB_OUTPUT"
-          echo "native=${NATIVE}" >> "$GITHUB_OUTPUT"
           {
             echo '### Desktop change detection'
             echo "- Windows: \`${WINDOWS}\`"
             echo "- Linux: \`${LINUX}\`"
-            echo "- Rebuild native P2P libraries: \`${NATIVE}\`"
+            echo '- Native P2P libraries are rebuilt only on a native cache miss.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   test-desktop:
@@ -187,7 +181,7 @@ jobs:
           path: |
             remote-p2p/target/release/liblobby_p2p_ffi.so
             desktopApp/build/generated/remoteP2p/kotlin
-          key: ${{ runner.os }}-lobby-native-desktop-v1-${{ hashFiles('remote-p2p/Cargo.toml', 'remote-p2p/**/*.toml', 'remote-p2p/**/Cargo.lock', 'remote-p2p/**/*.rs', 'desktopApp/build.gradle.kts', 'plugins/remote-connectivity/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'gradle/**', 'gradlew', 'gradlew.bat', '.github/workflows/desktop.yml') }}
+          key: ${{ runner.os }}-lobby-native-desktop-v1-${{ hashFiles('remote-p2p/Cargo.toml', 'remote-p2p/Cargo.lock', 'remote-p2p/**/*.toml', 'remote-p2p/**/*.lock', 'remote-p2p/**/*.rs', 'remote-p2p/.cargo/**', 'desktopApp/build.gradle.kts', 'plugins/remote-connectivity/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'gradle/**', 'gradlew', 'gradlew.bat', '.github/workflows/desktop.yml', '.github/workflows/remote-p2p-integration.yml') }}
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
@@ -213,11 +207,11 @@ jobs:
           gradle-version: '8.9'
 
       - name: Set up Rust 1.91
-        if: needs.changes.outputs.native == 'true' || steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@1.91.0
 
       - name: Cache Cargo build artifacts
-        if: needs.changes.outputs.native == 'true' || steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: remote-p2p -> target
@@ -225,12 +219,11 @@ jobs:
       - name: Compile and test desktop app
         shell: bash
         env:
-          NATIVE_CHANGED: ${{ needs.changes.outputs.native }}
           NATIVE_CACHE_HIT: ${{ steps.native-cache.outputs.cache-hit }}
         run: |
           set -o pipefail
           GRADLE_ARGS=(--no-daemon :plugins:remote-connectivity:test :desktopApp:test)
-          if [[ "$NATIVE_CACHE_HIT" == 'true' && "$NATIVE_CHANGED" != 'true' ]]; then
+          if [[ "$NATIVE_CACHE_HIT" == 'true' ]]; then
             GRADLE_ARGS+=("-PlobbySkipNativeBuild=true")
             echo 'Using cached native P2P libraries; skipping Cargo build.'
           else
@@ -343,7 +336,7 @@ jobs:
           path: |
             remote-p2p/target/release/lobby_p2p_ffi.dll
             desktopApp/build/generated/remoteP2p/kotlin
-          key: ${{ runner.os }}-lobby-native-desktop-v1-${{ hashFiles('remote-p2p/Cargo.toml', 'remote-p2p/**/*.toml', 'remote-p2p/**/Cargo.lock', 'remote-p2p/**/*.rs', 'desktopApp/build.gradle.kts', 'plugins/remote-connectivity/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'gradle/**', 'gradlew', 'gradlew.bat', '.github/workflows/desktop.yml') }}
+          key: ${{ runner.os }}-lobby-native-desktop-v1-${{ hashFiles('remote-p2p/Cargo.toml', 'remote-p2p/Cargo.lock', 'remote-p2p/**/*.toml', 'remote-p2p/**/*.lock', 'remote-p2p/**/*.rs', 'remote-p2p/.cargo/**', 'desktopApp/build.gradle.kts', 'plugins/remote-connectivity/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'gradle/**', 'gradlew', 'gradlew.bat', '.github/workflows/desktop.yml', '.github/workflows/remote-p2p-integration.yml') }}
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
@@ -369,11 +362,11 @@ jobs:
           gradle-version: '8.9'
 
       - name: Set up Rust 1.91
-        if: needs.changes.outputs.native == 'true' || steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@1.91.0
 
       - name: Cache Cargo build artifacts
-        if: needs.changes.outputs.native == 'true' || steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: remote-p2p -> target
@@ -382,11 +375,10 @@ jobs:
         shell: pwsh
         env:
           LOBBY_VERSION: ${{ inputs.version || '0.9.0-alpha' }}
-          NATIVE_CHANGED: ${{ needs.changes.outputs.native }}
           NATIVE_CACHE_HIT: ${{ steps.native-cache.outputs.cache-hit }}
         run: |
           $gradleArgs = @('--no-daemon', ':desktopApp:packageMsi', "-PversionName=$env:LOBBY_VERSION")
-          if ($env:NATIVE_CACHE_HIT -eq 'true' -and $env:NATIVE_CHANGED -ne 'true') {
+          if ($env:NATIVE_CACHE_HIT -eq 'true') {
             $gradleArgs += '-PlobbySkipNativeBuild=true'
             Write-Host 'Using cached native P2P libraries; skipping Cargo build.'
           } else {
@@ -561,7 +553,7 @@ jobs:
           path: |
             remote-p2p/target/release/liblobby_p2p_ffi.so
             desktopApp/build/generated/remoteP2p/kotlin
-          key: ${{ runner.os }}-lobby-native-desktop-v1-${{ hashFiles('remote-p2p/Cargo.toml', 'remote-p2p/**/*.toml', 'remote-p2p/**/Cargo.lock', 'remote-p2p/**/*.rs', 'desktopApp/build.gradle.kts', 'plugins/remote-connectivity/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'gradle/**', 'gradlew', 'gradlew.bat', '.github/workflows/desktop.yml') }}
+          key: ${{ runner.os }}-lobby-native-desktop-v1-${{ hashFiles('remote-p2p/Cargo.toml', 'remote-p2p/Cargo.lock', 'remote-p2p/**/*.toml', 'remote-p2p/**/*.lock', 'remote-p2p/**/*.rs', 'remote-p2p/.cargo/**', 'desktopApp/build.gradle.kts', 'plugins/remote-connectivity/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'gradle/**', 'gradlew', 'gradlew.bat', '.github/workflows/desktop.yml', '.github/workflows/remote-p2p-integration.yml') }}
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
@@ -587,11 +579,11 @@ jobs:
           gradle-version: '8.9'
 
       - name: Set up Rust 1.91
-        if: needs.changes.outputs.native == 'true' || steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@1.91.0
 
       - name: Cache Cargo build artifacts
-        if: needs.changes.outputs.native == 'true' || steps.native-cache.outputs.cache-hit != 'true'
+        if: steps.native-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: remote-p2p -> target
@@ -605,12 +597,11 @@ jobs:
         shell: bash
         env:
           LOBBY_VERSION: ${{ inputs.version || '0.9.0-alpha' }}
-          NATIVE_CHANGED: ${{ needs.changes.outputs.native }}
           NATIVE_CACHE_HIT: ${{ steps.native-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           GRADLE_ARGS=(--no-daemon :desktopApp:packageDeb :desktopApp:packageRpm "-PversionName=$LOBBY_VERSION")
-          if [[ "$NATIVE_CACHE_HIT" == 'true' && "$NATIVE_CHANGED" != 'true' ]]; then
+          if [[ "$NATIVE_CACHE_HIT" == 'true' ]]; then
             GRADLE_ARGS+=("-PlobbySkipNativeBuild=true")
             echo 'Using cached native P2P libraries; skipping Cargo build.'
           else

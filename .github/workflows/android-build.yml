@@ -35,6 +35,15 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Restore prebuilt native P2P cache
+        id: native-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/build/generated/remoteP2p/jniLibs
+            app/build/generated/remoteP2p/kotlin
+          key: ${{ runner.os }}-lobby-native-android-v1-${{ hashFiles('remote-p2p/Cargo.toml', 'remote-p2p/Cargo.lock', 'remote-p2p/**/*.toml', 'remote-p2p/**/*.lock', 'remote-p2p/**/*.rs', 'remote-p2p/.cargo/**', 'app/build.gradle.kts', 'plugins/remote-connectivity/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'gradle/**', 'gradlew', 'gradlew.bat', '.github/workflows/branch-ci.yml', '.github/workflows/android-build.yml') }}
+
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
@@ -58,15 +67,19 @@ jobs:
           gradle-version: '8.9'
 
       - name: Set up Rust 1.91
+        if: steps.native-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@1.91.0
 
       - name: Add Android Rust targets
+        if: steps.native-cache.outputs.cache-hit != 'true'
         run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 
       - name: Install cargo-ndk
+        if: steps.native-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-ndk --locked
 
       - name: Expose Android NDK to cargo-ndk
+        if: steps.native-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}}"
@@ -83,6 +96,7 @@ jobs:
           echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
 
       - name: Cache Cargo build artifacts
+        if: steps.native-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: remote-p2p -> target
@@ -110,16 +124,30 @@ jobs:
           echo "LOBBY_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
 
       - name: Build signed release APK
+        shell: bash
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           VERSION_NAME: ${{ inputs.version }}
           VERSION_CODE: ${{ inputs.version_code }}
-        run: >-
-          gradle --no-daemon clean :shared:testDebugUnitTest :app:assembleRelease
-          -PversionCode="$VERSION_CODE"
-          -PversionName="$VERSION_NAME"
+          NATIVE_CACHE_HIT: ${{ steps.native-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          GRADLE_ARGS=(
+            --no-daemon
+            :shared:testDebugUnitTest
+            :app:assembleRelease
+            "-PversionCode=$VERSION_CODE"
+            "-PversionName=$VERSION_NAME"
+          )
+          if [[ "$NATIVE_CACHE_HIT" == 'true' ]]; then
+            GRADLE_ARGS+=("-PlobbySkipNativeBuild=true")
+            echo 'Using cached native P2P libraries; skipping Cargo build.'
+          else
+            echo 'Building native P2P libraries.'
+          fi
+          gradle "${GRADLE_ARGS[@]}"
 
       - name: Verify native P2P libraries are packaged
         shell: bash

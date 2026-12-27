@@ -13,6 +13,7 @@ import app.localbridge.shared.core.LobbyChunkProtocol
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyHttpLimits
 import app.localbridge.shared.core.LobbyIdentityCrypto
+import app.localbridge.shared.core.LobbyJsonIntegrity
 import app.localbridge.shared.core.LobbyPairingProtocol
 import app.localbridge.shared.core.LobbyPorts
 import app.localbridge.shared.core.LobbyProtocolJson
@@ -496,6 +497,9 @@ class TransferServer(
 
     private fun handleTransferRequest(exchange: HttpExchange) {
         val rawBody = readBoundedText(exchange, LobbyHttpLimits.MAX_JSON_BODY_BYTES)
+        if (rawBody.isNotBlank()) {
+            LobbyJsonIntegrity.validateUniqueObjectKeys(rawBody)
+        }
         val body = if (rawBody.isBlank()) JSONObject() else JSONObject(rawBody)
         val transferId = body.optString("transferId")
         val timestamp = body.optLong("timestamp", 0L)
@@ -525,7 +529,7 @@ class TransferServer(
             trustedPeer = trusted,
             usedTransferIds = usedTransferIds,
             sanitizeName = ::sanitizeFileName,
-            normalizePreview = { it.takeIf(String::isNotBlank) }
+            normalizePreview = LobbyTransferProtocol::normalizedPreview
         )) {
             is LobbyTransferProtocol.RequestCheck.Valid -> check
             is LobbyTransferProtocol.RequestCheck.Rejected -> return respondError(

@@ -116,8 +116,11 @@ Android app screenshots — the Windows and Linux desktop clients share the same
 ## Performance, Security & Compatibility
 
 - **Target throughput:** `60 MB/s` median sustained native payload rate on capable `5 GHz` / `6 GHz` Wi-Fi devices. There is no artificial bandwidth cap; actual speeds depend on link band, storage, and hardware.
-- **Native transfer security:** Signed device identities, authenticated sessions, and AES-GCM-encrypted payload chunks. Native HTTP control metadata does not have a TLS wrapper yet, so use trusted local networks.
-- **WebDAV & browser security:** Browser/WebDAV endpoints are unencrypted by default for compatibility. Enable the optional Basic authentication and HTTPS/TLS options when needed, use only on trusted private networks, and turn sharing off when finished.
+- **Native transfer security:** Signed device identities, authenticated sessions, and AES-GCM-encrypted payload chunks. Native LAN HTTP control metadata does not have a TLS wrapper yet, so use trusted local networks.
+- **Relay-free Direct P2P:** Direct P2P uses authenticated direct QUIC with signed, single-use invitations and explicit trust lists. It never falls back to TURN or relays, so restrictive or symmetric NATs may fail closed. Internet discovery (DHT & UPnP) is opt-in.
+- **WebDAV & browser security:** Browser/WebDAV endpoints are unencrypted by default for compatibility. Enable the optional Basic authentication and HTTPS/TLS options when needed. Local HTTP endpoints accept only loopback/LAN/local hostnames (blocking DNS rebinding), cap JSON control bodies at 512 KiB and browser/WebDAV uploads at 4 GiB, fail closed if WebDAV authentication is enabled with incomplete credentials, serve active file types with a sandboxed CSP and forced downloads, and use symlink-safe root checks for deletes. LAN clients reject redirects and cap JSON responses at 4 MiB. Use only on trusted private networks and turn sharing off when finished.
+- **Update checks:** The in-app updater contacts only HTTPS GitHub release endpoints, validates redirects, caps API responses at 4 MiB and installers at 512 MiB, requires exact release-size matches, and checks the downloaded Android package name before installation.
+- **Privacy & backups:** No accounts, analytics, or ads. Android cloud backup and device-transfer rules exclude LoBBY security keys, Direct P2P trust state, transfer history, transfer performance state, local indexes, and shared files. Local transfers need no internet; only optional update checks and opt-in Direct P2P internet discovery use the network.
 - **Platform interoperability:** Android, Windows, and Linux native clients interoperate directly. iOS native backends and macOS packaging are not yet available.
 - **Compatibility:** Current releases are prereleases in the `v0.9.x-alpha` series; keep all devices on compatible versions for the newest Direct P2P, avatar, preview, and auto-off features.
 
@@ -155,14 +158,21 @@ No. LoBBY has native clients for **Android, Windows 10/11, and 64-bit Linux**, p
 <details>
 <summary><strong>Does LoBBY need an internet connection or account?</strong></summary>
 
-No. Everything runs on your local Wi-Fi or LAN. There are no sign-ups, cloud relays, or internet dependencies.
+No account or sign-up is required. Local LAN, Wi-Fi Direct, and paired Direct P2P transfers run directly between devices without cloud relays. The only optional internet features are update checks against GitHub over HTTPS and opt-in Direct P2P internet discovery (DHT and UPnP) for peers that are not on the same local network.
 
 </details>
 
 <details>
 <summary><strong>Are LoBBY transfers encrypted?</strong></summary>
 
-Native LoBBY-to-LoBBY transfers use persistent P-256 device identities, 6-digit pairing verification, authenticated sessions, and AES-GCM-encrypted file payloads. The separate WebDAV/browser interface is unencrypted by default; optional Basic authentication and HTTPS/TLS are available, and it should only be used on trusted private networks.
+Native LAN transfers use persistent P-256 device identities, 6-digit pairing verification, authenticated sessions, and AES-GCM-encrypted file payloads. Direct P2P uses authenticated, encrypted direct QUIC with signed, single-use invitations and explicit trust lists. The separate WebDAV/browser interface is unencrypted by default; optional Basic authentication and HTTPS/TLS are available, and it should only be used on trusted private networks.
+
+</details>
+
+<details>
+<summary><strong>Can I send between different networks?</strong></summary>
+
+Yes, with Direct P2P. Start Direct P2P on both devices and pair using a single-use invite link, code, or QR code. Direct P2P is relay-free: both devices need a direct network path, so restrictive or symmetric NATs may still block a connection because LoBBY never falls back to TURN or another relay. Enable opt-in Direct P2P internet discovery (DHT and UPnP) if a peer changes networks.
 
 </details>
 
@@ -176,16 +186,48 @@ Not yet. The shared Compose Multiplatform codebase includes iOS targets, but nat
 <details>
 <summary><strong>Does LoBBY work with devices that do not have the app installed?</strong></summary>
 
-Yes, over a browser. Enable **WebDAV & Browser access** on an Android or desktop device and open its local URL or QR code from any browser on the same network.
+Yes, over a browser. Enable **WebDAV & Browser access** on an Android or desktop device and open its exact local URL or QR code from a browser on the same network. Local endpoints answer only loopback, LAN, and local hostnames. Browser uploads are capped at 4 GiB per request and JSON control requests at 512 KiB; enable optional Basic authentication or HTTPS/TLS when needed and stop sharing when finished.
+
+</details>
+
+<details>
+<summary><strong>How do I update LoBBY?</strong></summary>
+
+Open **Settings → About** and use **Check for updates**. Update checks contact GitHub over HTTPS only, reject unexpected redirects, cap downloads, verify the expected file size, and check the downloaded Android package name before installing. If an update is blocked or you prefer a manual install, download the APK, MSI, DEB, or RPM from the official GitHub releases page.
+
+</details>
+
+<details>
+<summary><strong>What does Android backup include?</strong></summary>
+
+Android cloud backup and device transfer exclude LoBBY security keys, Direct P2P trust state, transfer history, transfer performance state, local indexes, and the shared folder. Back up files you want to keep separately, and pair devices again after moving to a new phone.
+
+</details>
+
+<details>
+<summary><strong>Where can I report a bug or view licences?</strong></summary>
+
+Report bugs with your platform, LoBBY version, and reproduction steps at [GitHub Issues](https://github.com/Code-xed/LoBBY/issues). On Android, the in-app **Settings → About → Loopback test & reset** page runs a self-test and copies diagnostics. Licence and attribution details live in [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 </details>
 
 <details>
 <summary><strong>Is LoBBY free and open source?</strong></summary>
 
-Yes. LoBBY is open source under the Apache-2.0 license.
+Yes. LoBBY's original source code and documentation are open source under the Apache-2.0 license. Third-party dependencies remain under their own licenses as listed in `NOTICE` and `THIRD_PARTY_NOTICES.md`.
 
 </details>
+
+## Troubleshooting
+
+- **Devices do not see each other:** Put both devices on the same Wi-Fi or phone hotspot, turn on discovery and receiving on both, and allow **Nearby Devices** permission on Android. On Windows or Linux, start the receiver on the Devices screen and allow LoBBY through the firewall on private networks; the desktop receiver listens on port `8765` by default. Guest or public Wi-Fi with client isolation (AP isolation) blocks device-to-device discovery.
+- **Browser or WebDAV connection fails:** Open the exact local URL shown in LoBBY or scan its QR code from a browser on the same network. LoBBY only answers loopback, LAN, and local hostnames and rejects arbitrary DNS names. If authentication is enabled, enter both the username and password; the server fails closed when credentials are incomplete. Enable HTTPS/TLS only with a valid keystore configuration, and stop sharing when finished.
+- **Browser upload is rejected:** Browser/WebDAV uploads are limited to 4 GiB per request, and JSON control requests to 512 KiB; declared and streamed sizes are both checked. Split larger files or copy them into the shared folder directly. Unsupported methods and oversized requests return an error by design.
+- **Direct P2P will not connect:** Start Direct P2P on both devices, pair with a fresh single-use invite, and make sure the connection is not blocked by a restrictive or symmetric NAT. LoBBY is relay-free and does not fall back to TURN, so a direct path is required. Enable opt-in internet discovery (DHT and UPnP) if a peer moves between networks, and check the Direct P2P diagnostics panel for status and logs.
+- **An update is blocked:** The in-app updater accepts only HTTPS GitHub release endpoints and exact expected file sizes, and Android verifies the downloaded package name. If your network blocks GitHub or a package fails verification, download the official release manually from [GitHub Releases](https://github.com/Code-xed/LoBBY/releases) and keep devices on compatible versions.
+- **Moved to a new phone or lost files:** Android backup and device transfer exclude LoBBY security keys, Direct P2P trust state, transfer history, local indexes, and the shared folder. Copy shared files separately, re-pair your devices, and choose your shared folder again.
+- **Transfers are slower than expected:** Prefer 5 GHz/6 GHz Wi-Fi or Wi-Fi Direct, keep both devices close to the access point, avoid busy 2.4 GHz links, and run the throughput benchmark in Settings to check the link and storage.
+- **Still stuck:** On Android, open **Settings → About → Loopback test & reset** to run the self-test and copy diagnostics. On desktop, copy logs from the Direct P2P diagnostics panel, then open an issue at [GitHub Issues](https://github.com/Code-xed/LoBBY/issues) with your platform, LoBBY version, and reproduction steps.
 
 ## Tech Stack
 
@@ -222,9 +264,13 @@ Yes. LoBBY is open source under the Apache-2.0 license.
 
 ## License & Links
 
-LoBBY's original source code and documentation are licensed under the [**Apache License 2.0**](https://www.apache.org/licenses/LICENSE-2.0) — see [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+LoBBY's original source code and documentation are licensed under the [**Apache License 2.0**](https://www.apache.org/licenses/LICENSE-2.0). The software is provided on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See [`LICENSE`](LICENSE), [`NOTICE`](NOTICE), and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the full license, attribution, and bundled-runtime notice details. Third-party dependencies and bundled runtimes remain under their own licenses; the LoBBY name and project identity identify this project and do not grant rights to third-party trademarks or logos.
 
 - **Source code:** https://github.com/Code-xed/LoBBY
 - **Website:** https://code-xed.github.io/LoBBY/
 - **Releases:** https://github.com/Code-xed/LoBBY/releases
+- **Issues & bug reports:** https://github.com/Code-xed/LoBBY/issues
+- **License text:** https://github.com/Code-xed/LoBBY/blob/main/LICENSE
+- **Third-party notices:** https://github.com/Code-xed/LoBBY/blob/main/THIRD_PARTY_NOTICES.md
+- **Changelog:** https://github.com/Code-xed/LoBBY/blob/main/CHANGELOG.md
 - **Support:** https://buymeacoffee.com/codexed

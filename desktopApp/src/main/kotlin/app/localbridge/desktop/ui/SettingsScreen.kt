@@ -13,10 +13,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,17 +52,25 @@ import app.localbridge.shared.RemoteP2pDiagnosticsPanel
 import app.localbridge.shared.formatFileSize
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TrustedPeerInfo
+import app.localbridge.shared.components.AppearanceSummaryRow
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyDialog
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbyTextField
+import app.localbridge.shared.components.PalettePickerRow
+import app.localbridge.shared.components.PaletteSwatchTile
 import app.localbridge.shared.components.SettingsToggle
+import app.localbridge.shared.components.ThemeModePickerRow
+import app.localbridge.shared.components.ThemePickerRow
+import app.localbridge.shared.components.ThemePreviewTile
+import app.localbridge.shared.components.paletteSwatchColors
 import app.localbridge.shared.design.LobbyPaletteCollections
 import app.localbridge.shared.design.LobbyThemePack
 import app.localbridge.shared.design.LobbyThemeRegistry
 import app.localbridge.shared.design.ThemeMode
+import app.localbridge.shared.design.withPalette
 import app.localbridge.shared.updater.AppUpdaterController
 import app.localbridge.shared.updater.AppUpdaterPlatform
 import app.localbridge.shared.updater.UpdateChannelPickerDialog
@@ -109,6 +120,9 @@ internal fun SettingsScreen(
     var themeMode by remember(controller.settings.themeMode) { mutableStateOf(controller.settings.themeMode) }
     var themeId by remember(controller.settings.themeId) { mutableStateOf(controller.settings.themeId) }
     var paletteId by remember(controller.settings.paletteId) { mutableStateOf(controller.settings.paletteId) }
+    var showThemePicker by remember { mutableStateOf(false) }
+    var showPalettePicker by remember { mutableStateOf(false) }
+    var showThemeModePicker by remember { mutableStateOf(false) }
     var renamingPeer by remember { mutableStateOf<TrustedPeerInfo?>(null) }
     var renameValue by remember { mutableStateOf("") }
 
@@ -718,56 +732,36 @@ internal fun SettingsScreen(
             }
         }
         SettingsCard("Appearance") {
-            Text("Theme mode", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemeMode.values().forEach { mode ->
-                    LobbyFilterChip(
-                        selected = themeMode == mode,
-                        onClick = { themeMode = mode },
-                        label = mode.title
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("Theme preset", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LobbyThemeRegistry.builtInThemes.chunked(2).forEach { rowThemes ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowThemes.forEach { def ->
-                            LobbyFilterChip(
-                                selected = themeId == def.id,
-                                onClick = { themeId = def.id },
-                                label = def.name
-                            )
-                        }
+            val selectedTheme = LobbyThemeRegistry.resolveDefinition(themeId)
+            val selectedPalette = LobbyPaletteCollections.byId(paletteId)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AppearanceSummaryRow(
+                    label = "Theme",
+                    value = selectedTheme.name,
+                    onClick = { showThemePicker = true },
+                    trailing = {
+                        ThemePreviewTile(
+                            theme = selectedTheme.withPalette(paletteId),
+                            size = 36.dp
+                        )
                     }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text("Color palette", fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Text(
-                "Recolors any preset for light & dark; shapes and motion stay.",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(6.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val paletteEntries = listOf(
-                    LobbyPaletteCollections.ID_THEME_DEFAULT to "Theme default"
-                ) + LobbyPaletteCollections.all.map { it.id to it.name }
-                paletteEntries.chunked(2).forEach { rowEntries ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        rowEntries.forEach { (id, label) ->
-                            LobbyFilterChip(
-                                selected = LobbyPaletteCollections.normalizeId(paletteId) == id,
-                                onClick = { paletteId = id },
-                                label = label
-                            )
-                        }
+                )
+                AppearanceSummaryRow(
+                    label = "Color palette",
+                    value = selectedPalette?.name ?: "Theme default",
+                    onClick = { showPalettePicker = true },
+                    trailing = {
+                        PaletteSwatchTile(
+                            colors = paletteSwatchColors(selectedPalette, selectedTheme),
+                            size = 36.dp
+                        )
                     }
-                }
+                )
+                AppearanceSummaryRow(
+                    label = "Theme mode",
+                    value = themeMode.title,
+                    onClick = { showThemeModePicker = true }
+                )
             }
         }
         SettingsCard("Approval") {
@@ -1006,6 +1000,107 @@ internal fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+    if (showThemePicker) {
+        LobbyDialog(
+            onDismissRequest = { showThemePicker = false },
+            title = { Text("Theme") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = 280.dp, max = 420.dp)
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                        .selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    LobbyThemeRegistry.builtInThemes.forEach { def ->
+                        ThemePickerRow(
+                            theme = def,
+                            paletteId = paletteId,
+                            selected = themeId == def.id,
+                            onClick = {
+                                themeId = def.id
+                                showThemePicker = false
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showThemePicker = false }) { Text("Done") }
+            }
+        )
+    }
+    if (showPalettePicker) {
+        val selectedTheme = LobbyThemeRegistry.resolveDefinition(themeId)
+        val normalizedPaletteId = LobbyPaletteCollections.normalizeId(paletteId)
+        LobbyDialog(
+            onDismissRequest = { showPalettePicker = false },
+            title = { Text("Color palette") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = 280.dp, max = 420.dp)
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                        .selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    PalettePickerRow(
+                        palette = null,
+                        theme = selectedTheme,
+                        selected = normalizedPaletteId == LobbyPaletteCollections.ID_THEME_DEFAULT,
+                        onClick = {
+                            paletteId = LobbyPaletteCollections.ID_THEME_DEFAULT
+                            showPalettePicker = false
+                        }
+                    )
+                    LobbyPaletteCollections.all.forEach { palette ->
+                        PalettePickerRow(
+                            palette = palette,
+                            theme = selectedTheme,
+                            selected = normalizedPaletteId == palette.id,
+                            onClick = {
+                                paletteId = palette.id
+                                showPalettePicker = false
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPalettePicker = false }) { Text("Done") }
+            }
+        )
+    }
+    if (showThemeModePicker) {
+        LobbyDialog(
+            onDismissRequest = { showThemeModePicker = false },
+            title = { Text("Theme mode") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = 280.dp, max = 420.dp)
+                        .selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ThemeMode.values().forEach { mode ->
+                        ThemeModePickerRow(
+                            mode = mode,
+                            selected = themeMode == mode,
+                            onClick = {
+                                themeMode = mode
+                                showThemeModePicker = false
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showThemeModePicker = false }) { Text("Done") }
+            }
+        )
     }
     val editing = renamingPeer
     if (editing != null) {

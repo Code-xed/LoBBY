@@ -71,7 +71,7 @@ class TransferProtocolTest {
         val transferId = "0123456789abcdef0123456789abcdef"
         val timestamp = 1_700_000_000_000L
         val files = listOf(
-            TransferFileInfo("photo.jpg", 2048, "image/jpeg", "preview-data"),
+            TransferFileInfo("photo.jpg", 2048, "image/jpeg", "preview-data-preview-data-preview-data"),
             TransferFileInfo("notes.txt", 12, "text/plain")
         )
         val identity = store.identity()
@@ -90,6 +90,25 @@ class TransferProtocolTest {
         assertEquals(files, valid.files)
         assertEquals(2060L, valid.totalBytes)
         assertEquals(true, transferId in used)
+    }
+
+    @Test
+    fun `short previews are dropped and invalid transfer ids do not consume replay slots`() {
+        val store = peer()
+        val timestamp = 1_700_000_000_000L
+        val files = listOf(TransferFileInfo("photo.jpg", 10, "image/jpeg", "preview-data"))
+        val valid = verify(store, "0123456789abcdef0123456789abcdef", timestamp, files)
+            as LobbyTransferProtocol.RequestCheck.Valid
+        assertEquals(
+            listOf(TransferFileInfo("photo.jpg", 10, "image/jpeg", null)),
+            valid.files
+        )
+
+        val used = ConcurrentHashMap.newKeySet<String>()
+        val rejected = verify(store, "../not-a-transfer-id", timestamp, files, used = used)
+            as LobbyTransferProtocol.RequestCheck.Rejected
+        assertEquals(400, rejected.statusCode)
+        assertEquals(0, used.size)
     }
 
     @Test

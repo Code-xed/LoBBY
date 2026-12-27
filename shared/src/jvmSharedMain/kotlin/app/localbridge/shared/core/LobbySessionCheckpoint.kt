@@ -112,6 +112,10 @@ object LobbySessionCheckpoint {
         val children = rootDir.listFiles() ?: return 0
         var removed = 0
         for (entry in children) {
+            if (LobbyFileSafety.isSymbolicLink(entry)) {
+                if (entry.delete()) removed++
+                continue
+            }
             if (!entry.isDirectory) {
                 if (entry.name.endsWith(".tmp") && nowMs - entry.lastModified() > STALE_TEMP_AGE_MS) {
                     if (entry.delete()) removed++
@@ -121,7 +125,8 @@ object LobbySessionCheckpoint {
             val id = entry.name
             if (id in activeIds) continue
             val manifestFile = File(entry, manifestFileName)
-            val shouldDelete = if (!LobbyRoutes.TRANSFER_ID.matches(id) || !manifestFile.isFile) {
+            val manifestIsSafe = manifestFile.isFile && !LobbyFileSafety.isSymbolicLink(manifestFile)
+            val shouldDelete = if (!LobbyRoutes.TRANSFER_ID.matches(id) || !manifestIsSafe) {
                 true
             } else {
                 try {
@@ -136,7 +141,7 @@ object LobbySessionCheckpoint {
                     true
                 }
             }
-            if (shouldDelete && entry.deleteRecursively()) {
+            if (shouldDelete && LobbyFileSafety.deleteRecursivelyNoFollow(entry)) {
                 removed++
             }
         }

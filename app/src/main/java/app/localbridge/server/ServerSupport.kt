@@ -3,6 +3,7 @@ package app.localbridge.server
 import android.content.Context
 import app.localbridge.LobbyNotifications
 import app.localbridge.shared.core.LobbyHttpLimits
+import app.localbridge.shared.core.LobbyJsonIntegrity
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Response
@@ -42,24 +43,24 @@ internal fun readJsonBody(session: IHTTPSession): JSONObject {
     // "postData". The "content" entry is used for PUT bodies saved to a
     // temporary file. Treating every POST as "content" caused valid JSON
     // transfer and pairing requests to fail with "Missing request body".
-    val postData = parsed["postData"]
-    if (!postData.isNullOrBlank()) {
+    val raw = parsed["postData"]?.takeIf { it.isNotBlank() }?.also { postData ->
         if (postData.toByteArray(Charsets.UTF_8).size.toLong() > LobbyHttpLimits.MAX_JSON_BODY_BYTES) {
             throw IllegalArgumentException("Request body is too large")
         }
-        return JSONObject(postData)
-    }
-
-    val bodyPath = parsed["content"] ?: throw IllegalArgumentException("Missing request body")
-    val bodyFile = File(bodyPath)
-    return try {
-        if (bodyFile.length() > LobbyHttpLimits.MAX_JSON_BODY_BYTES) {
-            throw IllegalArgumentException("Request body is too large")
+    } ?: run {
+        val bodyPath = parsed["content"] ?: throw IllegalArgumentException("Missing request body")
+        val bodyFile = File(bodyPath)
+        try {
+            if (bodyFile.length() > LobbyHttpLimits.MAX_JSON_BODY_BYTES) {
+                throw IllegalArgumentException("Request body is too large")
+            }
+            bodyFile.readText(Charsets.UTF_8)
+        } finally {
+            bodyFile.delete()
         }
-        JSONObject(bodyFile.readText(Charsets.UTF_8))
-    } finally {
-        bodyFile.delete()
     }
+    LobbyJsonIntegrity.validateUniqueObjectKeys(raw)
+    return JSONObject(raw)
 }
 
 internal fun showServerNotification(

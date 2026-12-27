@@ -3,6 +3,7 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="lobby_security.xml" />
     <exclude domain="sharedpref" path="lobby_transfer_history.xml" />
+    <exclude domain="sharedpref" path="lobby_performance.xml" />
     <exclude domain="file" path="remote_p2p" />
     <exclude domain="file" path="lobby-outgoing" />
     <exclude domain="file" path="lobby-incoming" />

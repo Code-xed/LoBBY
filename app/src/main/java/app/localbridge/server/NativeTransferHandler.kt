@@ -283,7 +283,7 @@ internal class NativeTransferHandler(
             trustedPeer = trusted,
             usedTransferIds = usedTransferIds,
             sanitizeName = { app.localbridge.shared.sanitizeIncomingFileName(it) },
-            normalizePreview = { it.takeIf { value -> value.length in 32..400_000 } }
+            normalizePreview = LobbyTransferProtocol::normalizedPreview
         )) {
             is LobbyTransferProtocol.RequestCheck.Valid -> check
             is LobbyTransferProtocol.RequestCheck.Rejected -> return errorResponse(

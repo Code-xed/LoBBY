@@ -116,27 +116,52 @@ fun HelpFaqSections() {
         Triple(
             "How do I connect two devices?",
             "Same Wi-Fi, hotspot, or Wi-Fi Direct",
-            "Connect both devices to the same Wi-Fi or a phone hotspot, then turn on LoBBY on Home. No internet required."
+            "Connect both devices to the same Wi-Fi or phone hotspot, turn on LoBBY on Home, and make sure discovery and receiving are running on both devices. Local transfers do not need an internet connection."
         ),
         Triple(
-            "Why isn't the other phone showing up?",
-            "Nearby discovery & router isolation",
-            "Check that LoBBY is turned on on both devices, Nearby Devices permission is allowed, and your Wi-Fi isn't isolating client devices (common on public hotspots)."
+            "Why isn't the other device showing up?",
+            "Discovery, permissions & router isolation",
+            "Check that sharing is on for both devices, Nearby Devices permission is allowed on Android, and the desktop receiver is running on port 8765. Allow LoBBY through the firewall on private networks, and avoid guest or public Wi-Fi that blocks device-to-device traffic (AP isolation)."
         ),
         Triple(
             "How do I send to a device without LoBBY?",
             "Browser & WebDAV mode",
-            "Enable WebDAV & Browser access on Home, then open the address or scan the QR code in any browser."
+            "Enable WebDAV & Browser access on Android or desktop, then open the exact local URL or scan the QR code in a browser on the same network. LoBBY only answers loopback/LAN hostnames, and optional Basic authentication and HTTPS/TLS are available in settings. Browser traffic is unencrypted unless TLS is enabled, so use it only on a trusted network and stop sharing when finished."
+        ),
+        Triple(
+            "Why did a browser upload or request fail?",
+            "Upload & API limits",
+            "Browser/WebDAV uploads are capped at 4 GiB per request and JSON control requests at 512 KiB, with declared and streamed sizes both checked. Split larger uploads or copy files into the shared folder directly. Non-local hostnames and redirects are rejected by design."
+        ),
+        Triple(
+            "Can I send between different networks?",
+            "Direct P2P & relay-free QUIC",
+            "Start Direct P2P on both devices and pair with a single-use invite link, code, or QR code. Direct P2P is relay-free, so both devices need a direct network path. Enable Internet discovery (DHT & UPnP) if a peer changes networks; restrictive or symmetric NATs may still block a connection because LoBBY never falls back to a relay."
         ),
         Triple(
             "How can I get faster transfer speeds?",
             "5 GHz links & direct transfers",
-            "Use 5 GHz Wi-Fi or a 5 GHz hotspot instead of 2.4 GHz, or switch the radar pill to Wi-Fi Direct 5G."
+            "Use 5 GHz Wi-Fi or a 5 GHz hotspot instead of 2.4 GHz, or switch to Wi-Fi Direct 5G or Direct P2P when available. Actual speed depends on both devices, the link, and storage."
         ),
         Triple(
             "Where are received files saved?",
             "Shared folder & Transfer history",
-            "Completed files are saved to your chosen shared folder (default: Downloads/LoBBY) and listed in Transfer history."
+            "On Android, completed files go to your chosen folder (default: Downloads/LobbyShare). On Windows and Linux desktop the default is Downloads/LoBBY, or ~/LoBBY Downloads when no Downloads folder exists. You can change the folder in Settings; recent transfers appear in Transfer history."
+        ),
+        Triple(
+            "How do I update LoBBY?",
+            "GitHub releases & package checks",
+            "Use Settings → About → Check for updates. Update checks contact GitHub over HTTPS only, reject unexpected redirect endpoints, cap the download, and verify the expected file size and Android package before installation. If an update is blocked or you prefer a manual install, download the APK, MSI, DEB, or RPM from the official GitHub releases page."
+        ),
+        Triple(
+            "What does Android backup include?",
+            "Privacy & local backups",
+            "Android cloud backup and device transfer exclude LoBBY security keys, Direct P2P trust state, transfer history, transfer performance state, local indexes, and the shared folder. Back up files you want to keep separately, and pair devices again after moving to a new phone."
+        ),
+        Triple(
+            "Where can I report a bug?",
+            "Diagnostics & issue tracker",
+            "Open Settings → About → Loopback test & reset to run the loopback self-test and copy diagnostics, then report the issue at github.com/Code-xed/LoBBY/issues with your platform, LoBBY version, and steps to reproduce."
         )
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -407,12 +432,12 @@ fun AboutLicensesSections(onOpenUrl: (String) -> Unit) {
             onToggle = { expandedMap[0] = !(expandedMap[0] ?: false) }
         ) {
             Text(
-                "LoBBY does not require an account or cloud service for local transfers. Browser uploads use local HTTP without encryption — only enable WebDAV mode on a trusted network and stop sharing when finished.",
+                "LoBBY does not require an account, cloud service, or analytics for local transfers. Native LAN and Direct P2P transfers are authenticated and encrypted; the optional WebDAV/browser interface is unencrypted unless you enable HTTPS/TLS. Local servers accept only loopback/LAN hostnames, reject redirects, and cap request and upload sizes. Update checks contact GitHub over HTTPS only.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                "This codebase contains no analytics or advertising integration. Android and included open-source libraries remain subject to their own platform and license terms.",
+                "Android cloud backup and device transfer exclude LoBBY security keys, Direct P2P trust state, transfer history, transfer performance state, local indexes, and the shared folder. This codebase contains no analytics or advertising integration; included third-party libraries and platform runtimes remain subject to their own licenses.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp
             )
@@ -429,6 +454,18 @@ fun AboutLicensesSections(onOpenUrl: (String) -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            Text(
+                "Third-party dependencies remain under their own licenses as listed in NOTICE and THIRD_PARTY_NOTICES.md. The LoBBY name and project identity identify this project and do not grant rights to third-party trademarks or logos.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp
+            )
+            OutlinedButton(
+                onClick = { onOpenUrl("https://github.com/Code-xed/LoBBY/blob/main/THIRD_PARTY_NOTICES.md") },
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("View third-party notices")
+            }
         }
 
         SettingsAccordion(
@@ -452,9 +489,14 @@ fun AboutLicensesSections(onOpenUrl: (String) -> Unit) {
             }
         ) {
             Text(
-                "Licensed under the Apache License, Version 2.0. You may use, modify, and distribute this software in compliance with the License.",
+                "Licensed under the Apache License, Version 2.0. You may use, modify, and distribute this software in compliance with the License. The software is provided on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                "See LICENSE and NOTICE in the repository for the full license and attribution terms.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp
             )
             OutlinedButton(
                 onClick = { onOpenUrl("https://www.apache.org/licenses/LICENSE-2.0") },
@@ -471,13 +513,22 @@ fun AboutLicensesSections(onOpenUrl: (String) -> Unit) {
 fun AboutAcknowledgementsSection(onOpenUrl: (String) -> Unit) {
     data class CreditItem(val name: String, val license: String, val role: String, val url: String)
     val credits = listOf(
-        CreditItem("NanoHTTPD 2.3.1", "BSD 3-Clause", "Embedded HTTP server for local browser and native transfers.", "https://github.com/NanoHttpd/nanohttpd"),
+        CreditItem("Kotlin standard library 2.0.21", "Apache-2.0", "Kotlin runtime and standard library for Android, desktop, and shared modules.", "https://kotlinlang.org"),
+        CreditItem("kotlinx.coroutines (core and Swing) 1.9.0", "Apache-2.0", "Coroutines and structured concurrency for shared and desktop code.", "https://github.com/Kotlin/kotlinx.coroutines"),
+        CreditItem("Compose Multiplatform 1.7.3", "Apache-2.0", "Shared Compose runtime, Foundation, Material 3, Resources, and Desktop UI.", "https://github.com/JetBrains/compose-multiplatform"),
+        CreditItem("Compose Phosphor Icons 1.0.0", "MIT", "Crisp multiplatform vector icon set used across LoBBY.", "https://github.com/adamglin0/compose-phosphor-icon"),
         CreditItem("AndroidX Core KTX 1.15.0", "Apache-2.0", "Core Android Kotlin extensions and compatibility helpers.", "https://developer.android.com/jetpack/androidx/releases/core"),
         CreditItem("AndroidX DocumentFile 1.0.1", "Apache-2.0", "Scoped Storage Access Framework (SAF) file and folder handling.", "https://developer.android.com/jetpack/androidx/releases/documentfile"),
         CreditItem("AndroidX Activity Compose 1.10.0", "Apache-2.0", "Activity Compose integration and edge-to-edge system bars.", "https://developer.android.com/jetpack/androidx/releases/activity"),
-        CreditItem("Jetpack Compose UI & Material 3", "Apache-2.0", "Cross-platform declarative UI, animations, and adaptive components.", "https://developer.android.com/jetpack/compose"),
+        CreditItem("Jetpack Compose UI & Material 3", "Apache-2.0", "Compose BOM 2025.01.00 declarative UI, animations, and Material 3 components.", "https://developer.android.com/jetpack/compose"),
+        CreditItem("jmDNS 3.5.9", "Apache-2.0", "Local network mDNS service discovery.", "https://github.com/jmdns/jmdns"),
+        CreditItem("NanoHTTPD 2.3.1", "BSD-3-Clause", "Embedded HTTP server for local browser and native transfers.", "https://github.com/NanoHttpd/nanohttpd"),
+        CreditItem("org.json 20240303", "Public Domain", "JSON parsing and serialization helpers.", "https://github.com/stleary/JSON-java"),
         CreditItem("ZXing Core 3.5.3", "Apache-2.0", "QR code matrix generation for browser connection links.", "https://github.com/zxing/zxing"),
-        CreditItem("Compose Phosphor Icons 1.0.0", "MIT", "Crisp multiplatform vector icon set used across LoBBY.", "https://github.com/adamglin0/compose-phosphor-icon")
+        CreditItem("JNA 5.15.0", "Apache-2.0 / LGPL-2.1+", "Native library loading for the Direct P2P bindings.", "https://github.com/java-native-access/jna"),
+        CreditItem("Direct P2P native crates", "Multiple licenses", "BLAKE3, RustCrypto, iroh, n0, thiserror, Tokio, and UniFFI compiled into the bundled native P2P libraries.", "https://github.com/Code-xed/LoBBY/blob/main/THIRD_PARTY_NOTICES.md"),
+        CreditItem("Bundled WebDAV/browser UI", "MIT / ISC", "Offline React, React DOM, and Lucide React interface served by Android and desktop apps.", "https://github.com/Code-xed/LoBBY/blob/main/THIRD_PARTY_NOTICES.md"),
+        CreditItem("Full third-party notices", "Multiple licenses", "Bundled OpenJDK/Skiko runtime notes, complete direct-dependency attribution, and license text links.", "https://github.com/Code-xed/LoBBY/blob/main/THIRD_PARTY_NOTICES.md")
     )
     val expandedMap = remember { mutableStateMapOf<Int, Boolean>() }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

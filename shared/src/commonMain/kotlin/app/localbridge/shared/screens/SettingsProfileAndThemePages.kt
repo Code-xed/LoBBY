@@ -6,13 +6,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +46,7 @@ import app.localbridge.shared.brand.LobbyBrandConfig
 import app.localbridge.shared.brand.LobbyBrandStudioContent
 import app.localbridge.shared.brand.LobbyLauncherIcon
 import app.localbridge.shared.brand.LobbyLogoAndIconSwitcherSection
+import app.localbridge.shared.components.AppearanceSummaryRow
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyExpressiveShape
 import app.localbridge.shared.components.LobbyFilterChip
@@ -54,10 +56,16 @@ import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbySheet
 import app.localbridge.shared.components.LobbyTextField
+import app.localbridge.shared.components.PalettePickerRow
+import app.localbridge.shared.components.PaletteSwatchTile
 import app.localbridge.shared.components.SettingsCategoryPage
 import app.localbridge.shared.components.SettingsRow
 import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.components.SheetHeader
+import app.localbridge.shared.components.ThemeModePickerRow
+import app.localbridge.shared.components.ThemePickerRow
+import app.localbridge.shared.components.ThemePreviewTile
+import app.localbridge.shared.components.paletteSwatchColors
 import app.localbridge.shared.components.profileAvatarSwatchColor
 import app.localbridge.shared.design.LobbyDesignFamily
 import app.localbridge.shared.design.LobbyPaletteCollections
@@ -116,6 +124,9 @@ internal fun SettingsAppearancePage(
 ) {
     var showCircuitCustomizer by remember { mutableStateOf(false) }
     var showThemeImportSheet by remember { mutableStateOf(false) }
+    var showThemePicker by remember { mutableStateOf(false) }
+    var showPalettePicker by remember { mutableStateOf(false) }
+    var showThemeModePicker by remember { mutableStateOf(false) }
     var importThemeName by remember { mutableStateOf("") }
     var importThemeRaw by remember { mutableStateOf("") }
     var importBaseFamily by remember { mutableStateOf(LobbyDesignFamily.MATERIAL_3) }
@@ -148,138 +159,32 @@ internal fun SettingsAppearancePage(
     ) {
         LobbySection(title = "Theme & design system", accent = Color(0xFF5B7CFA)) {
             LobbyGroupItem(index = 0, count = 4) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Theme preset", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-                    availableThemes.chunked(2).forEach { rowThemes ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowThemes.forEach { def ->
-                                LobbyFilterChip(
-                                    selected = activeTheme.id == def.id,
-                                    onClick = {
-                                        copiedThemeJson = false
-                                        onSelectTheme(def)
-                                    },
-                                    label = def.name,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (rowThemes.size == 1) {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                    Text(
-                        "${activeTheme.subtitle} · ${activeTheme.family.title}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        LobbyOutlinedButton(
-                            onClick = {
-                                importError = null
-                                showThemeImportSheet = true
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Import W3C / CSS", maxLines = 1)
-                        }
-                        LobbyOutlinedButton(
-                            onClick = {
-                                onCopyThemeJson(ThemeTokenImporter.exportToW3cJson(exportTheme))
-                                copiedThemeJson = true
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (copiedThemeJson) "Copied JSON ✓" else "Export W3C JSON", maxLines = 1)
-                        }
-                    }
-                    if (activeTheme.sourceFormat != "builtin") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(onClick = { onDeleteCustomTheme(activeTheme.id) }) {
-                                Text("Remove \"${activeTheme.name}\"", color = MaterialTheme.colorScheme.error)
-                            }
-                        }
-                    }
-                }
+                AppearanceSummaryRow(
+                    label = "Theme",
+                    value = activeTheme.name,
+                    onClick = { showThemePicker = true },
+                    trailing = { ThemePreviewTile(theme = exportTheme, size = 36.dp) }
+                )
             }
             LobbyGroupItem(index = 1, count = 4) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("Color palette", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(
-                                activePalette?.lightSeed ?: activeTheme.lightColors.primary,
-                                activePalette?.jewelSeed ?: activeTheme.lightColors.secondary,
-                                activePalette?.darkSeed ?: activeTheme.lightColors.tertiary
-                            ).forEach { swatch ->
-                                Box(Modifier.size(9.dp).clip(CircleShape).background(swatch))
-                            }
-                        }
+                AppearanceSummaryRow(
+                    label = "Color palette",
+                    value = activePalette?.name ?: "Theme default",
+                    onClick = { showPalettePicker = true },
+                    trailing = {
+                        PaletteSwatchTile(
+                            colors = paletteSwatchColors(activePalette, activeTheme),
+                            size = 36.dp
+                        )
                     }
-                    val paletteEntries = listOf(
-                        LobbyPaletteCollections.ID_THEME_DEFAULT to "Theme default"
-                    ) + LobbyPaletteCollections.all.map { it.id to it.name }
-                    paletteEntries.chunked(2).forEach { rowEntries ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            rowEntries.forEach { (id, label) ->
-                                LobbyFilterChip(
-                                    selected = paletteId == id,
-                                    onClick = {
-                                        copiedThemeJson = false
-                                        onSelectPalette(id)
-                                    },
-                                    label = label,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (rowEntries.size == 1) {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
-                    Text(
-                        text = if (activePalette == null) {
-                            "Uses ${activeTheme.name}'s own colors. Pick a collection to recolor any theme while keeping its shapes and motion."
-                        } else {
-                            "${activePalette.name} · ${activePalette.subtitle}. Adapts to light and dark while keeping ${activeTheme.name}'s shapes and motion."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                )
             }
             LobbyGroupItem(index = 2, count = 4) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Theme mode", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ThemeMode.values().forEach { mode ->
-                            LobbyFilterChip(
-                                selected = themeMode == mode,
-                                onClick = { onSelectThemeMode(mode) },
-                                label = mode.title,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
+                AppearanceSummaryRow(
+                    label = "Theme mode",
+                    value = themeMode.title,
+                    onClick = { showThemeModePicker = true }
+                )
             }
             LobbyGroupItem(index = 3, count = 4) {
                 SettingsToggle(
@@ -443,6 +348,136 @@ internal fun SettingsAppearancePage(
                 }
             }
         )
+    }
+
+    if (showThemePicker) {
+        LobbySheet(onDismissRequest = { showThemePicker = false }) {
+            SheetHeader(
+                title = "Theme",
+                icon = PhosphorIcons.Bold.Palette,
+                subtitle = "${activeTheme.family.title} · shapes, motion and components follow this preset."
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                availableThemes.forEach { def ->
+                    ThemePickerRow(
+                        theme = def,
+                        paletteId = paletteId,
+                        selected = activeTheme.id == def.id,
+                        onClick = {
+                            copiedThemeJson = false
+                            onSelectTheme(def)
+                            showThemePicker = false
+                        }
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LobbyOutlinedButton(
+                    onClick = {
+                        showThemePicker = false
+                        importError = null
+                        showThemeImportSheet = true
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Import W3C / CSS", fontSize = 12.sp, maxLines = 1)
+                }
+                LobbyOutlinedButton(
+                    onClick = {
+                        onCopyThemeJson(ThemeTokenImporter.exportToW3cJson(exportTheme))
+                        copiedThemeJson = true
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(if (copiedThemeJson) "Copied JSON ✓" else "Export JSON", fontSize = 12.sp, maxLines = 1)
+                }
+            }
+            if (activeTheme.sourceFormat != "builtin") {
+                TextButton(onClick = { onDeleteCustomTheme(activeTheme.id) }) {
+                    Text("Remove \"${activeTheme.name}\"", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+
+    if (showPalettePicker) {
+        LobbySheet(onDismissRequest = { showPalettePicker = false }) {
+            SheetHeader(
+                title = "Color palette",
+                icon = PhosphorIcons.Bold.Swatches,
+                subtitle = "Recolors ${activeTheme.name} for light and dark; shapes and motion stay."
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState())
+                    .selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                PalettePickerRow(
+                    palette = null,
+                    theme = activeTheme,
+                    selected = paletteId == LobbyPaletteCollections.ID_THEME_DEFAULT,
+                    onClick = {
+                        copiedThemeJson = false
+                        onSelectPalette(LobbyPaletteCollections.ID_THEME_DEFAULT)
+                        showPalettePicker = false
+                    }
+                )
+                LobbyPaletteCollections.all.forEach { palette ->
+                    PalettePickerRow(
+                        palette = palette,
+                        theme = activeTheme,
+                        selected = paletteId == palette.id,
+                        onClick = {
+                            copiedThemeJson = false
+                            onSelectPalette(palette.id)
+                            showPalettePicker = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showThemeModePicker) {
+        LobbySheet(onDismissRequest = { showThemeModePicker = false }) {
+            SheetHeader(
+                title = "Theme mode",
+                icon = PhosphorIcons.Bold.Palette,
+                subtitle = "Choose how LoBBY adapts to light and dark."
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                ThemeMode.values().forEach { mode ->
+                    ThemeModePickerRow(
+                        mode = mode,
+                        selected = themeMode == mode,
+                        onClick = {
+                            onSelectThemeMode(mode)
+                            showThemeModePicker = false
+                        }
+                    )
+                }
+            }
+        }
     }
 
     if (showCircuitCustomizer) {

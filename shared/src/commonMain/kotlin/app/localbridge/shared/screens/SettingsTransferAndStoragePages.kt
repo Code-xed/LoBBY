@@ -26,7 +26,6 @@ import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.ExpressiveProgressBar
 import app.localbridge.shared.JetBrainsMonoFamily
-import app.localbridge.shared.PerformanceProfileSelector
 import app.localbridge.shared.ProgressBarStyle
 import app.localbridge.shared.RemoteP2pDiagnosticsProvider
 import app.localbridge.shared.RemoteP2pDiagnosticsSection
@@ -41,9 +40,10 @@ import app.localbridge.shared.WebdavInterfaceInfo
 import app.localbridge.shared.WifiCapabilityInfo
 import app.localbridge.shared.buildRemoteP2pPairUrl
 import app.localbridge.shared.home.WebdavSecuritySettings
+import app.localbridge.shared.components.AppearanceOptionRow
+import app.localbridge.shared.components.AppearanceSummaryRow
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.components.LobbyExpressiveShape
-import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
@@ -51,8 +51,8 @@ import app.localbridge.shared.components.LobbySection
 import app.localbridge.shared.components.LobbyTextField
 import app.localbridge.shared.components.SettingsCategoryPage
 import app.localbridge.shared.components.SettingsInfoCard
+import app.localbridge.shared.components.SettingsPickerSheet
 import app.localbridge.shared.components.SettingsRow
-import app.localbridge.shared.components.SettingsSelectable
 import app.localbridge.shared.components.SettingsSlider
 import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.formatFileSize
@@ -61,6 +61,7 @@ import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Broadcast
 import com.adamglin.phosphoricons.bold.Browsers
 import com.adamglin.phosphoricons.bold.Code
+import com.adamglin.phosphoricons.bold.Devices
 import com.adamglin.phosphoricons.bold.File
 import com.adamglin.phosphoricons.bold.FolderOpen
 import com.adamglin.phosphoricons.bold.Gauge
@@ -68,6 +69,7 @@ import com.adamglin.phosphoricons.bold.Globe
 import com.adamglin.phosphoricons.bold.HardDrives
 import com.adamglin.phosphoricons.bold.Lightning
 import com.adamglin.phosphoricons.bold.Lock
+import com.adamglin.phosphoricons.bold.Power
 import com.adamglin.phosphoricons.bold.ShieldCheck
 import com.adamglin.phosphoricons.bold.Sliders
 import com.adamglin.phosphoricons.bold.WifiHigh
@@ -104,6 +106,28 @@ internal fun SettingsPerformancePage(
     onOpenDiagnostics: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
+    var showProfilePicker by remember { mutableStateOf(false) }
+    var showBenchmarkTargetPicker by remember { mutableStateOf(false) }
+    var showPayloadSizePicker by remember { mutableStateOf(false) }
+
+    val activeProfileSummary = if (performanceProfile == TransferProfile.CUSTOM) {
+        "${performanceTuning.maxConnections} conn · ${performanceTuning.maxParallelFiles} files · ${performanceTuning.chunkSizeMiB} MiB"
+    } else {
+        val preset = TransferTuning.preset(performanceProfile)
+        "${preset.maxConnections} conn · ${preset.maxParallelFiles} files · ${preset.chunkSizeMiB} MiB"
+    }
+    val benchmarkTargetLabel = when {
+        benchmarkLoopback -> "This device (Loopback)"
+        benchmarkDevice != null -> benchmarkDevice.name.removePrefix("LoBBY-")
+        else -> "Select target device"
+    }
+    val benchmarkTargetSubtitle = when {
+        benchmarkLoopback -> "127.0.0.1 · Local speed benchmark"
+        benchmarkDevice != null -> "${benchmarkDevice.host}:${benchmarkDevice.port} · " +
+            if (isTrustedDevice(benchmarkDevice)) "Paired" else "Pair in Transfers first"
+        else -> "Choose a nearby or paired peer"
+    }
+
     SettingsCategoryPage(
         title = "Transfer performance",
         subtitle = "",
@@ -114,8 +138,13 @@ internal fun SettingsPerformancePage(
         onBack = onBack
     ) {
         LobbySection(title = "Speed profile", accent = Color(0xFF78909C)) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PerformanceProfileSelector(selectedProfile = performanceProfile, onSelectProfile = onSelectProfile)
+            LobbyGroupItem(index = 0, count = 1) {
+                AppearanceSummaryRow(
+                    label = "Speed profile",
+                    value = performanceProfile.title,
+                    subtitle = activeProfileSummary,
+                    onClick = { showProfilePicker = true }
+                )
             }
         }
 
@@ -195,40 +224,30 @@ internal fun SettingsPerformancePage(
 
         val benchmarkPeerTrusted = benchmarkLoopback || (benchmarkDevice?.let(isTrustedDevice) == true)
         LobbySection(title = "Benchmark target", accent = Color(0xFF78909C)) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsSelectable(
-                    title = "This device (Loopback throughput)",
-                    subtitle = "127.0.0.1 · Local speed benchmark",
-                    selected = benchmarkLoopback,
-                    onClick = onSelectBenchmarkLoopback
+            LobbyGroupItem(index = 0, count = 1) {
+                AppearanceSummaryRow(
+                    label = "Target device",
+                    value = benchmarkTargetLabel,
+                    subtitle = benchmarkTargetSubtitle,
+                    enabled = !benchmarkRunning,
+                    onClick = { showBenchmarkTargetPicker = true }
                 )
-                nearbyDevices.forEach { peer ->
-                    val trusted = isTrustedDevice(peer)
-                    SettingsSelectable(
-                        title = peer.name.removePrefix("LoBBY-"),
-                        subtitle = if (trusted) "${peer.host}:${peer.port} · Paired" else "${peer.host}:${peer.port} · Pair in Send first",
-                        selected = !benchmarkLoopback && benchmarkDevice?.baseUrl == peer.baseUrl,
-                        onClick = { onSelectBenchmarkDevice(peer) }
-                    )
-                }
             }
         }
 
         LobbySection(title = "Benchmark payload", accent = Color(0xFF78909C)) {
             LobbyGroupItem(index = 0, count = 2) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Generated test size", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1, 4, 8, 16).forEach { sizeMiB ->
-                            LobbyFilterChip(
-                                selected = benchmarkFileName == null && benchmarkPayloadMiB == sizeMiB,
-                                onClick = { onSelectBenchmarkSizeMiB(sizeMiB) },
-                                label = "${sizeMiB} MiB",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
+                AppearanceSummaryRow(
+                    label = "Generated test size",
+                    value = if (benchmarkFileName != null) "Custom file active" else "$benchmarkPayloadMiB MiB",
+                    subtitle = if (benchmarkFileName != null) {
+                        "Tap to switch back to synthetic MiB payload"
+                    } else {
+                        "In-memory throughput sample size"
+                    },
+                    enabled = !benchmarkRunning,
+                    onClick = { showPayloadSizePicker = true }
+                )
             }
             LobbyGroupItem(index = 1, count = 2) {
                 SettingsRow(
@@ -301,6 +320,93 @@ internal fun SettingsPerformancePage(
                         onClick = onOpenDiagnostics
                     )
                 }
+            }
+        }
+    }
+
+    if (showProfilePicker) {
+        SettingsPickerSheet(
+            title = "Speed profile",
+            icon = PhosphorIcons.Bold.Gauge,
+            subtitle = "Limits act as ceilings; the scheduler may use fewer workers.",
+            accent = Color(0xFF14B8A6),
+            onDismissRequest = { showProfilePicker = false }
+        ) {
+            TransferProfile.values().forEach { preset ->
+                val subtitle = if (preset == TransferProfile.CUSTOM) {
+                    "Your saved custom sliders"
+                } else {
+                    val p = TransferTuning.preset(preset)
+                    "${p.maxConnections} conn · ${p.maxParallelFiles} files · ${p.chunkSizeMiB} MiB chunks · ${p.bufferKiB} KiB"
+                }
+                AppearanceOptionRow(
+                    title = preset.title,
+                    subtitle = subtitle,
+                    selected = performanceProfile == preset,
+                    onClick = { onSelectProfile(preset) }
+                )
+            }
+        }
+    }
+
+    if (showBenchmarkTargetPicker) {
+        SettingsPickerSheet(
+            title = "Benchmark target",
+            icon = PhosphorIcons.Bold.Devices,
+            subtitle = "Choose loopback or a paired peer for throughput testing.",
+            accent = Color(0xFF14B8A6),
+            onDismissRequest = { showBenchmarkTargetPicker = false }
+        ) {
+            AppearanceOptionRow(
+                title = "This device (Loopback throughput)",
+                subtitle = "127.0.0.1 · Local speed benchmark",
+                selected = benchmarkLoopback,
+                onClick = onSelectBenchmarkLoopback
+            )
+            nearbyDevices.forEach { peer ->
+                val trusted = isTrustedDevice(peer)
+                AppearanceOptionRow(
+                    title = peer.name.removePrefix("LoBBY-"),
+                    subtitle = "${peer.host}:${peer.port}",
+                    selected = !benchmarkLoopback && benchmarkDevice?.baseUrl == peer.baseUrl,
+                    onClick = { onSelectBenchmarkDevice(peer) },
+                    badge = if (trusted) "Paired" else "Pair first",
+                    leading = {
+                        DeviceAvatarV2(
+                            name = peer.name,
+                            trusted = trusted,
+                            platform = peer.platform,
+                            size = 38.dp,
+                            avatarId = peer.avatarId,
+                            avatarColorId = peer.avatarColorId
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    if (showPayloadSizePicker) {
+        SettingsPickerSheet(
+            title = "Generated test size",
+            icon = PhosphorIcons.Bold.Lightning,
+            subtitle = "Selecting a size replaces any custom benchmark file.",
+            accent = Color(0xFF14B8A6),
+            onDismissRequest = { showPayloadSizePicker = false }
+        ) {
+            listOf(1, 4, 8, 16).forEach { sizeMiB ->
+                AppearanceOptionRow(
+                    title = "$sizeMiB MiB",
+                    subtitle = when (sizeMiB) {
+                        1 -> "Quick latency check"
+                        8 -> "Balanced multi-chunk sample"
+                        16 -> "Sustained throughput test"
+                        else -> "Standard benchmark payload"
+                    },
+                    selected = benchmarkFileName == null && benchmarkPayloadMiB == sizeMiB,
+                    badge = if (sizeMiB == 8) "Default" else null,
+                    onClick = { onSelectBenchmarkSizeMiB(sizeMiB) }
+                )
             }
         }
     }
@@ -626,6 +732,9 @@ internal fun SettingsStoragePage(
     onChooseWebsiteFolder: () -> Unit,
     onBack: () -> Unit
 ) {
+    var showWebdavThemePicker by remember { mutableStateOf(false) }
+    val activeWebdavTheme = webdavInterfaces.firstOrNull { it.id == selectedWebdavInterface }
+
     SettingsCategoryPage(
         title = "Storage & WebDAV UI",
         subtitle = "",
@@ -712,25 +821,13 @@ internal fun SettingsStoragePage(
                 )
             }
             LobbyGroupItem(index = 1, count = 3) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "Browser theme",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (webdavInterfaces.isNotEmpty()) {
-                        webdavInterfaces.forEach { option ->
-                            SettingsSelectable(
-                                title = option.name,
-                                subtitle = option.id,
-                                selected = selectedWebdavInterface == option.id,
-                                onClick = { onSelectWebdavInterface(option.id) }
-                            )
-                        }
-                    } else {
-                        Text("No themes found; using default", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                    }
-                }
+                AppearanceSummaryRow(
+                    label = "Browser theme",
+                    value = activeWebdavTheme?.name ?: if (webdavInterfaces.isEmpty()) "Default" else selectedWebdavInterface,
+                    subtitle = activeWebdavTheme?.id ?: if (webdavInterfaces.isEmpty()) "No custom themes found; using default" else null,
+                    enabled = webdavInterfaces.isNotEmpty(),
+                    onClick = { showWebdavThemePicker = true }
+                )
             }
             LobbyGroupItem(index = 2, count = 3) {
                 SettingsRow(
@@ -891,6 +988,25 @@ internal fun SettingsStoragePage(
             }
         }
     }
+
+    if (showWebdavThemePicker && webdavInterfaces.isNotEmpty()) {
+        SettingsPickerSheet(
+            title = "Browser theme",
+            icon = PhosphorIcons.Bold.Browsers,
+            subtitle = "Choose the web UI served to browsers and WebDAV clients.",
+            accent = Color(0xFF7C8CFF),
+            onDismissRequest = { showWebdavThemePicker = false }
+        ) {
+            webdavInterfaces.forEach { option ->
+                AppearanceOptionRow(
+                    title = option.name,
+                    subtitle = option.id,
+                    selected = selectedWebdavInterface == option.id,
+                    onClick = { onSelectWebdavInterface(option.id) }
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -910,6 +1026,9 @@ internal fun SettingsDiscoveryPage(
     onOpenHotspotSettings: () -> Unit,
     onBack: () -> Unit
 ) {
+    var showTransportPicker by remember { mutableStateOf(false) }
+    var showAutoOffPicker by remember { mutableStateOf(false) }
+
     SettingsCategoryPage(
         title = "Discovery",
         subtitle = "",
@@ -920,15 +1039,13 @@ internal fun SettingsDiscoveryPage(
         onBack = onBack
     ) {
         LobbySection(title = "Transport mode", accent = Color(0xFF26A69A)) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                DiscoveryTransportMode.values().forEach { mode ->
-                    SettingsSelectable(
-                        title = mode.title,
-                        subtitle = mode.subtitle,
-                        selected = transportMode == mode,
-                        onClick = { onSelectTransportMode(mode) }
-                    )
-                }
+            LobbyGroupItem(index = 0, count = 1) {
+                AppearanceSummaryRow(
+                    label = "Transport mode",
+                    value = transportMode.title,
+                    subtitle = transportMode.subtitle,
+                    onClick = { showTransportPicker = true }
+                )
             }
         }
         LobbySection(title = "Visibility", accent = Color(0xFF26A69A)) {
@@ -953,24 +1070,13 @@ internal fun SettingsDiscoveryPage(
             }
         }
         LobbySection(title = "Auto-off", accent = Color(0xFF26A69A)) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Stop sharing after a period without native transfers or WebDAV/browser traffic. Active uploads and downloads postpone shutdown.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
+            LobbyGroupItem(index = 0, count = 1) {
+                AppearanceSummaryRow(
+                    label = "Inactivity timer",
+                    value = if (autoStopMinutes == 0) "Never" else "After $autoStopMinutes min",
+                    subtitle = "Counts native transfers, WebDAV, and browser requests. Active transfers postpone shutdown.",
+                    onClick = { showAutoOffPicker = true }
                 )
-                listOf(0, 5, 15, 30, 60).forEach { minutes ->
-                    SettingsSelectable(
-                        title = if (minutes == 0) "Never" else "After $minutes min",
-                        subtitle = when {
-                            minutes == 0 -> "Keep LoBBY visible until you stop it"
-                            minutes == 15 -> "Recommended"
-                            else -> "Counts native transfers, WebDAV, and browser requests"
-                        },
-                        selected = autoStopMinutes == minutes,
-                        onClick = { onSelectAutoStopMinutes(minutes) }
-                    )
-                }
             }
         }
         LobbySection(title = "Wi-Fi speed tips", accent = Color(0xFF26A69A)) {
@@ -997,6 +1103,48 @@ internal fun SettingsDiscoveryPage(
                     icon = PhosphorIcons.Bold.Sliders,
                     accent = Color(0xFF26A69A),
                     onClick = onOpenHotspotSettings
+                )
+            }
+        }
+    }
+
+    if (showTransportPicker) {
+        SettingsPickerSheet(
+            title = "Transport mode",
+            icon = PhosphorIcons.Bold.Broadcast,
+            subtitle = "Choose how LoBBY discovers and connects to devices.",
+            accent = Color(0xFF38BDF8),
+            onDismissRequest = { showTransportPicker = false }
+        ) {
+            DiscoveryTransportMode.values().forEach { mode ->
+                AppearanceOptionRow(
+                    title = mode.title,
+                    subtitle = mode.subtitle,
+                    selected = transportMode == mode,
+                    onClick = { onSelectTransportMode(mode) }
+                )
+            }
+        }
+    }
+
+    if (showAutoOffPicker) {
+        SettingsPickerSheet(
+            title = "Auto-off timer",
+            icon = PhosphorIcons.Bold.Power,
+            subtitle = "Stop sharing after a period without native transfers or WebDAV/browser traffic.",
+            accent = Color(0xFF26A69A),
+            onDismissRequest = { showAutoOffPicker = false }
+        ) {
+            listOf(0, 5, 15, 30, 60).forEach { minutes ->
+                AppearanceOptionRow(
+                    title = if (minutes == 0) "Never" else "After $minutes min",
+                    subtitle = when (minutes) {
+                        0 -> "Keep LoBBY visible until you stop it"
+                        else -> "Counts native transfers, WebDAV, and browser requests"
+                    },
+                    selected = autoStopMinutes == minutes,
+                    badge = if (minutes == 15) "Recommended" else null,
+                    onClick = { onSelectAutoStopMinutes(minutes) }
                 )
             }
         }

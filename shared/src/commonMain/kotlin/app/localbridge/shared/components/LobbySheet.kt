@@ -23,12 +23,14 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -52,11 +54,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import app.localbridge.shared.design.LocalLobbyThemeSpec
+import app.localbridge.shared.design.lobbyGlassSurface
+import app.localbridge.shared.design.lobbyPressable
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.ArrowLeft
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -121,7 +130,8 @@ fun SheetHeader(
     icon: ImageVector,
     accent: Color = MaterialTheme.colorScheme.primary,
     subtitle: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -134,6 +144,54 @@ fun SheetHeader(
             if (!subtitle.isNullOrBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+        trailing?.invoke()
+    }
+}
+
+/**
+ * Compact header pill button that closes the enclosing [LobbySheet] or [LobbyFluidSheet].
+ */
+@Composable
+fun SheetBackButton(
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    label: String = "Back"
+) {
+    val spec = LocalLobbyThemeSpec.current
+    val closeAction = onClick ?: LocalSheetClose.current
+    val bg = MaterialTheme.colorScheme.surfaceContainerHigh
+    Surface(
+        modifier = modifier
+            .lobbyPressable(shape = CircleShape, onClick = closeAction)
+            .let {
+                if (spec.isGlass || spec.hasBorderStroke) {
+                    it.lobbyGlassSurface(CircleShape, spec, bg, fillAlpha = spec.elevatedFillAlpha)
+                } else {
+                    it
+                }
+            },
+        shape = CircleShape,
+        color = if (spec.isGlass || spec.hasBorderStroke) Color.Transparent else bg,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = PhosphorIcons.Bold.ArrowLeft,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }

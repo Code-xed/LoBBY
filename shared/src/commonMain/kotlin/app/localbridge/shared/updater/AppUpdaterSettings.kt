@@ -2,15 +2,9 @@ package app.localbridge.shared.updater
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,11 +13,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.localbridge.shared.components.AppearanceOptionRow
+import app.localbridge.shared.components.AppearanceSummaryRow
 import app.localbridge.shared.components.LobbyDialog
 import app.localbridge.shared.components.LobbyGroupItem
 import app.localbridge.shared.components.LobbySection
@@ -31,7 +25,6 @@ import app.localbridge.shared.components.SettingsRow
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Flask
-import com.adamglin.phosphoricons.bold.Sparkle
 import com.adamglin.phosphoricons.bold.Tray
 
 fun updateChannelLabel(channel: UpdateChannel): String = when (channel) {
@@ -59,43 +52,24 @@ fun UpdateChannelPickerDialog(
             Column(
                 modifier = Modifier
                     .selectableGroup()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 UpdateChannel.entries
                     .filter { it != UpdateChannel.ALL_RELEASES }
                     .forEach { option ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .selectable(
-                                    selected = option == current,
-                                    role = Role.RadioButton,
-                                    onClick = { onSelect(option) }
-                                )
-                                .padding(vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            RadioButton(selected = option == current, onClick = null)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = updateChannelLabel(option),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = updateChannelDescription(option),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        AppearanceOptionRow(
+                            title = updateChannelLabel(option),
+                            subtitle = updateChannelDescription(option),
+                            selected = option == current,
+                            onClick = { onSelect(option) }
+                        )
                     }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text("Back")
             }
         }
     )
@@ -115,12 +89,10 @@ internal fun AppUpdaterSettingsSection(controller: AppUpdaterController) {
     LobbySection(title = "Updates", accent = Color(0xFF5B7CFA)) {
         if (showChannel) {
             LobbyGroupItem(index = index++, count = itemCount) {
-                SettingsRow(
-                    title = "Update channel",
+                AppearanceSummaryRow(
+                    label = "Update channel",
+                    value = updateChannelLabel(state.updateChannel),
                     subtitle = updateChannelDescription(state.updateChannel),
-                    icon = PhosphorIcons.Bold.Sparkle,
-                    accent = Color(0xFF5B7CFA),
-                    trailingMeta = updateChannelLabel(state.updateChannel),
                     onClick = { showChannelDialog = true }
                 )
             }
@@ -158,7 +130,6 @@ internal fun AppUpdaterSettingsSection(controller: AppUpdaterController) {
             current = state.updateChannel,
             onSelect = { selected ->
                 controller.setUpdateChannel(selected)
-                showChannelDialog = false
             },
             onDismiss = { showChannelDialog = false }
         )

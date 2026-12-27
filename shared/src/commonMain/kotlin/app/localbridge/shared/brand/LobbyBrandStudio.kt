@@ -49,10 +49,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.localbridge.shared.JetBrainsMonoFamily
+import app.localbridge.shared.components.AppearanceOptionRow
+import app.localbridge.shared.components.AppearanceSummaryRow
 import app.localbridge.shared.components.LobbyFilterChip
 import app.localbridge.shared.components.LobbyGroupItem
+import app.localbridge.shared.components.LobbyOutlinedButton
 import app.localbridge.shared.components.LobbyPrimaryButton
 import app.localbridge.shared.components.LobbySection
+import app.localbridge.shared.components.SettingsPickerSheet
 import app.localbridge.shared.components.SettingsSlider
 import app.localbridge.shared.components.SettingsToggle
 import app.localbridge.shared.design.LocalLobbyThemeSpec
@@ -61,6 +65,7 @@ import app.localbridge.shared.design.lobbyPressable
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.bold.Play
+import com.adamglin.phosphoricons.bold.Sparkle
 import kotlin.math.roundToInt
 
 private enum class BrandAssetPreview(val label: String) {
@@ -688,34 +693,50 @@ fun LobbyLogoAndIconSwitcherSection(
     onClearCustomLogo: () -> Unit,
     onSelectLauncherIcon: (LobbyLauncherIcon) -> Unit
 ) {
+    var showLogoStylePicker by remember { mutableStateOf(false) }
+    var showLauncherIconPicker by remember { mutableStateOf(false) }
+
     LobbySection(title = "Logo & app icon switcher", accent = Color(0xFF25C7B2)) {
         LobbyGroupItem(index = 0, count = 2) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "In-app & splash logo",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                LobbyLogoStyle.values().toList().chunked(2).forEach { rowStyles ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowStyles.forEach { style ->
-                            LobbyFilterChip(
-                                selected = config.logoStyle == style,
-                                onClick = {
-                                    onUpdateConfig(config.withLogoStyle(style))
-                                    if (style == LobbyLogoStyle.CUSTOM_IMAGE && customLogoBitmap == null) {
-                                        onPickCustomLogo()
-                                    }
-                                },
-                                label = style.title,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+            AppearanceSummaryRow(
+                label = "In-app & splash logo",
+                value = config.logoStyle.title,
+                subtitle = config.logoStyle.subtitle,
+                onClick = { showLogoStylePicker = true },
+                trailing = if (customLogoBitmap != null && config.logoStyle == LobbyLogoStyle.CUSTOM_IMAGE) {
+                    {
+                        Image(
+                            bitmap = customLogoBitmap,
+                            contentDescription = "Custom logo preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        )
                     }
-                }
+                } else null
+            )
+        }
+
+        LobbyGroupItem(index = 1, count = 2) {
+            AppearanceSummaryRow(
+                label = "Home screen app icon",
+                value = config.launcherIcon.title,
+                subtitle = "Switches the launcher icon on your home screen.",
+                onClick = { showLauncherIconPicker = true },
+                trailing = { LauncherIconPreviewTile(iconVariant = config.launcherIcon, sizeDp = 36) }
+            )
+        }
+    }
+
+    if (showLogoStylePicker) {
+        SettingsPickerSheet(
+            title = "In-app & splash logo",
+            icon = PhosphorIcons.Bold.Sparkle,
+            subtitle = "Used across the Home header, About card, and splash screen.",
+            onDismissRequest = { showLogoStylePicker = false },
+            footer = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -729,13 +750,12 @@ fun LobbyLogoAndIconSwitcherSection(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                         )
                     }
-                    OutlinedButton(
+                    LobbyOutlinedButton(
                         onClick = onPickCustomLogo,
-                        modifier = Modifier.weight(1f),
-                        shape = CircleShape
+                        modifier = Modifier.weight(1f)
                     ) {
                         Text(if (customLogoBitmap != null) "Replace custom image" else "Choose custom image")
                     }
@@ -745,78 +765,70 @@ fun LobbyLogoAndIconSwitcherSection(
                         }
                     }
                 }
-                Text(
-                    text = config.logoStyle.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
-        }
-
-        LobbyGroupItem(index = 1, count = 2) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Home screen app icon",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LobbyLauncherIcon.values().forEach { iconVariant ->
-                        val selected = config.launcherIcon == iconVariant
-                        val tileShape = RoundedCornerShape(16.dp)
-                        val bg = parseBrandColor(iconVariant.bgHex, Color(0xFF0B1119))
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(tileShape)
-                                .border(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.14f),
-                                    shape = tileShape
-                                )
-                                .clickable {
-                                    onUpdateConfig(config.copy(launcherIcon = iconVariant))
-                                    onSelectLauncherIcon(iconVariant)
-                                }
-                                .padding(vertical = 10.dp, horizontal = 6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(bg),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                LobbyStaticLogoMark(
-                                    config = LobbyBrandConfig(
-                                        gradientStartHex = iconVariant.fgStartHex,
-                                        gradientMidHex = iconVariant.fgEndHex,
-                                        gradientEndHex = iconVariant.fgEndHex
-                                    ),
-                                    modifier = Modifier.height(22.dp)
-                                )
-                            }
-                            Text(
-                                text = iconVariant.title,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
+        ) {
+            LobbyLogoStyle.values().forEach { style ->
+                AppearanceOptionRow(
+                    title = style.title,
+                    subtitle = style.subtitle,
+                    selected = config.logoStyle == style,
+                    onClick = {
+                        onUpdateConfig(config.withLogoStyle(style))
+                        if (style == LobbyLogoStyle.CUSTOM_IMAGE && customLogoBitmap == null) {
+                            onPickCustomLogo()
                         }
                     }
-                }
-                Text(
-                    text = "Switches the launcher icon on your home screen. Some Android launchers take a few seconds to refresh.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
+    }
+
+    if (showLauncherIconPicker) {
+        SettingsPickerSheet(
+            title = "Home screen app icon",
+            icon = PhosphorIcons.Bold.Sparkle,
+            subtitle = "Some Android launchers take a few seconds to refresh.",
+            onDismissRequest = { showLauncherIconPicker = false }
+        ) {
+            LobbyLauncherIcon.values().forEach { iconVariant ->
+                AppearanceOptionRow(
+                    title = iconVariant.title,
+                    subtitle = "Launcher badge preset",
+                    selected = config.launcherIcon == iconVariant,
+                    onClick = {
+                        onUpdateConfig(config.copy(launcherIcon = iconVariant))
+                        onSelectLauncherIcon(iconVariant)
+                    },
+                    leading = { LauncherIconPreviewTile(iconVariant = iconVariant, sizeDp = 40) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LauncherIconPreviewTile(
+    iconVariant: LobbyLauncherIcon,
+    sizeDp: Int
+) {
+    val bg = parseBrandColor(iconVariant.bgHex, Color(0xFF0B1119))
+    val shape = RoundedCornerShape((sizeDp * 0.28f).dp)
+    Box(
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape),
+        contentAlignment = Alignment.Center
+    ) {
+        LobbyStaticLogoMark(
+            config = LobbyBrandConfig(
+                gradientStartHex = iconVariant.fgStartHex,
+                gradientMidHex = iconVariant.fgEndHex,
+                gradientEndHex = iconVariant.fgEndHex
+            ),
+            modifier = Modifier.height((sizeDp * 0.54f).dp)
+        )
     }
 }
 

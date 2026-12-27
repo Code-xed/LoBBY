@@ -171,7 +171,7 @@ compose.desktop {
         nativeDistributions {
             appResourcesRootDir.set(remoteP2pAppResourcesDir)
             targetFormats(TargetFormat.Msi, TargetFormat.Deb, TargetFormat.Rpm)
-            modules("jdk.httpserver", "jdk.crypto.ec")
+            modules("jdk.httpserver", "jdk.crypto.ec", "java.net.http")
             packageName = "LoBBY"
             packageVersion = desktopPackageVersion
             description = "Local-first file sharing for Android, Windows, and Linux"

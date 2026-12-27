@@ -38,7 +38,9 @@ object WebdavPreviewPolicy {
         val requested = requestedUrl.trim()
         if (requested.isEmpty() || hasUnsafeCharacters(requested)) return false
         if (previewUrl.startsWith(OFFLINE_ASSET_BASE_URL)) {
-            return isAllowedAssetNavigation(previewUrl) && isAllowedAssetNavigation(requested)
+            val previewPath = allowedAssetPath(previewUrl) ?: return false
+            val requestedPath = allowedAssetPath(requested) ?: return false
+            return isAllowedAssetTransition(previewPath, requestedPath)
         }
         val expected = parseServerOrigin(previewUrl) ?: return false
         val candidate = if (requested.startsWith("blob:", ignoreCase = true)) {
@@ -53,14 +55,24 @@ object WebdavPreviewPolicy {
     private fun sameOrigin(a: WebdavPreviewOrigin, b: WebdavPreviewOrigin): Boolean =
         a.scheme == b.scheme && a.host == b.host && a.port == b.port
 
-    private fun isAllowedAssetNavigation(url: String): Boolean {
-        if (!url.startsWith(OFFLINE_ASSET_BASE_URL)) return false
+    private fun allowedAssetPath(url: String): String? {
+        if (!url.startsWith(OFFLINE_ASSET_BASE_URL)) return null
         val path = url.substring(OFFLINE_ASSET_BASE_URL.length)
             .substringBefore('#')
             .substringBefore('?')
             .removeSuffix("/")
-        if (path.isEmpty() || path.startsWith("/") || '%' in path) return false
-        return path.split('/').none { it.isEmpty() || it == "." || it == ".." }
+        if (path.isEmpty() || path.startsWith("/") || '%' in path) return null
+        if (path.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
+        return path
+    }
+
+    private fun isAllowedAssetTransition(previewPath: String, requestedPath: String): Boolean {
+        val previewInterface = previewPath.substringBefore('/')
+        val requestedSegments = requestedPath.split('/')
+        if (requestedSegments.first() == previewInterface) return true
+        // Cross-interface navigation is limited to nested static assets; sibling
+        // interface roots and their HTML entry points stay unreachable.
+        return requestedSegments.size >= 3
     }
 
     private fun parseOrigin(url: String): WebdavPreviewOrigin? {

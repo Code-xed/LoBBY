@@ -54,15 +54,17 @@ internal object AndroidPlatformHelpers {
         }
     }
 
-    fun openExternalUrl(context: Context, url: String): Boolean = try {
-        val uri = Uri.parse(url.trim())
-        val scheme = uri.scheme?.lowercase()
-        if (scheme != "http" && scheme != "https") return false
-        if (uri.host.isNullOrBlank() || !uri.userInfo.isNullOrBlank()) return false
-        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-        true
-    } catch (_: Exception) {
-        false
+    fun openExternalUrl(context: Context, url: String): Boolean {
+        return try {
+            val uri = Uri.parse(url.trim())
+            val scheme = uri.scheme?.lowercase()
+            if (scheme != "http" && scheme != "https") return false
+            if (uri.host.isNullOrBlank() || !uri.userInfo.isNullOrBlank()) return false
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun copyToClipboard(context: Context, label: String, text: String) {

@@ -2,21 +2,16 @@ package app.localbridge.shared.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -63,7 +58,6 @@ import app.localbridge.shared.components.SettingsCategoryPage
 import app.localbridge.shared.components.SettingsPickerSheet
 import app.localbridge.shared.components.SettingsRow
 import app.localbridge.shared.components.SettingsToggle
-import app.localbridge.shared.components.SheetBackButton
 import app.localbridge.shared.components.SheetHeader
 import app.localbridge.shared.components.ThemeModePickerRow
 import app.localbridge.shared.components.ThemePickerRow
@@ -124,9 +118,9 @@ internal fun SettingsAppearancePage(
     onClearCustomLogo: () -> Unit,
     onSelectLauncherIcon: (LobbyLauncherIcon) -> Unit,
     onOpenBrandStudio: () -> Unit,
+    onOpenCircuitFlash: () -> Unit = {},
     onBack: () -> Unit
 ) {
-    var showCircuitCustomizer by remember { mutableStateOf(false) }
     var showThemeImportSheet by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
     var showPalettePicker by remember { mutableStateOf(false) }
@@ -203,8 +197,7 @@ internal fun SettingsAppearancePage(
         }
 
         LobbySection(title = "Home radar", accent = MaterialTheme.colorScheme.primary) {
-            val radarGroupCount = if (radarStyle == RadarStyle.CIRCUIT_FLASH) 3 else 2
-            LobbyGroupItem(index = 0, count = radarGroupCount) {
+            LobbyGroupItem(index = 0, count = 3) {
                 AppearanceSummaryRow(
                     label = "Radar style",
                     value = radarStyle.title,
@@ -212,7 +205,7 @@ internal fun SettingsAppearancePage(
                     onClick = { showRadarStylePicker = true }
                 )
             }
-            LobbyGroupItem(index = 1, count = radarGroupCount) {
+            LobbyGroupItem(index = 1, count = 3) {
                 SettingsToggle(
                     title = "Match UI accents to radar",
                     subtitle = "Tint controls and cards using the active radar palette",
@@ -220,41 +213,25 @@ internal fun SettingsAppearancePage(
                     onCheckedChange = onToggleMatchRadarAccent
                 )
             }
-            if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
-                LobbyGroupItem(index = 2, count = radarGroupCount) {
-                    val sigColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex) ?: Color(0xFF96E4CB)
-                    val accColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.accentHex) ?: Color(0xFF88E7EA)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showCircuitCustomizer = true }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+            LobbyGroupItem(index = 2, count = 3) {
+                val sigColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.signalHex) ?: Color(0xFF96E4CB)
+                val accColor = CircuitFlashSettings.parseHexColorOrNull(circuitFlashSettings.accentHex) ?: Color(0xFF88E7EA)
+                AppearanceSummaryRow(
+                    label = "Circuit Flash preview & config",
+                    value = "${circuitFlashSettings.preset.name} · ${circuitFlashSettings.shape.name} · ${circuitFlashSettings.cellSizeDp.toInt()} dp",
+                    subtitle = if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+                        "Active on Home · tap to preview & customize"
+                    } else {
+                        "Switch Radar style to Circuit Flash or preview here"
+                    },
+                    onClick = onOpenCircuitFlash,
+                    trailing = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Box(Modifier.size(12.dp).clip(CircleShape).background(sigColor))
                             Box(Modifier.size(12.dp).clip(CircleShape).background(accColor))
-                            Column {
-                                Text("Customize Circuit Flash", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-                                Text(
-                                    "${circuitFlashSettings.preset.name} · ${circuitFlashSettings.shape.name} · ${circuitFlashSettings.cellSizeDp.toInt()} dp",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
-                        Text(
-                            "Customize",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
-                        )
                     }
-                }
+                )
             }
         }
 
@@ -447,7 +424,18 @@ internal fun SettingsAppearancePage(
             title = "Radar style",
             icon = PhosphorIcons.Bold.Aperture,
             subtitle = "Choose the Home radar canvas and device layout.",
-            onDismissRequest = { showRadarStylePicker = false }
+            onDismissRequest = { showRadarStylePicker = false },
+            footer = {
+                LobbyOutlinedButton(
+                    onClick = {
+                        showRadarStylePicker = false
+                        onOpenCircuitFlash()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Open Circuit Flash preview & config")
+                }
+            }
         ) {
             RadarStyle.values().forEach { style ->
                 AppearanceOptionRow(
@@ -480,31 +468,61 @@ internal fun SettingsAppearancePage(
             }
         }
     }
+}
 
-    if (showCircuitCustomizer) {
-        LobbySheet(onDismissRequest = { showCircuitCustomizer = false }) {
-            SheetHeader(
-                title = "Circuit Flash",
-                subtitle = "Palette, grid shape, density, and shimmer timing",
-                icon = PhosphorIcons.Bold.Aperture,
-                trailing = { SheetBackButton() }
-            )
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                CircuitFlashCustomizer(
-                    settings = circuitFlashSettings,
-                    onUpdateSettings = onUpdateCircuitFlashSettings
+@Composable
+internal fun SettingsCircuitFlashPage(
+    radarStyle: RadarStyle,
+    matchRadarAccent: Boolean,
+    circuitFlashSettings: CircuitFlashSettings,
+    onSelectRadarStyle: (RadarStyle) -> Unit,
+    onToggleMatchRadarAccent: (Boolean) -> Unit,
+    onUpdateCircuitFlashSettings: (CircuitFlashSettings) -> Unit,
+    onBack: () -> Unit
+) {
+    SettingsCategoryPage(
+        title = "Circuit Flash",
+        subtitle = "Live radar preview, presets, colors & parameters",
+        eyebrow = "RADAR STUDIO",
+        icon = PhosphorIcons.Bold.Aperture,
+        accent = Color(0xFF25C7B2),
+        tileShape = LobbyExpressiveShape.COOKIE_12,
+        onBack = onBack
+    ) {
+        LobbySection(title = "Home integration", accent = MaterialTheme.colorScheme.primary) {
+            LobbyGroupItem(index = 0, count = 2) {
+                SettingsToggle(
+                    title = "Use Circuit Flash on Home",
+                    subtitle = if (radarStyle == RadarStyle.CIRCUIT_FLASH) {
+                        "Active dot-matrix radar on Home"
+                    } else {
+                        "Pond Radar is currently active on Home"
+                    },
+                    checked = radarStyle == RadarStyle.CIRCUIT_FLASH,
+                    onCheckedChange = { enabled ->
+                        onSelectRadarStyle(if (enabled) RadarStyle.CIRCUIT_FLASH else RadarStyle.POND_RADAR)
+                    }
                 )
             }
-            LobbyPrimaryButton(
-                text = "Done",
-                onClick = { showCircuitCustomizer = false },
-                modifier = Modifier.fillMaxWidth()
-            )
+            LobbyGroupItem(index = 1, count = 2) {
+                SettingsToggle(
+                    title = "Match UI accents to radar",
+                    subtitle = "Tint controls and cards using the active radar palette",
+                    checked = matchRadarAccent,
+                    onCheckedChange = onToggleMatchRadarAccent
+                )
+            }
+        }
+
+        LobbySection(title = "Preview & configuration", accent = Color(0xFF25C7B2)) {
+            LobbyGroupItem(index = 0, count = 1) {
+                Column(Modifier.padding(14.dp)) {
+                    CircuitFlashCustomizer(
+                        settings = circuitFlashSettings,
+                        onUpdateSettings = onUpdateCircuitFlashSettings
+                    )
+                }
+            }
         }
     }
 }

@@ -32,6 +32,15 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Restore prebuilt native P2P cache
+        id: native-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            remote-p2p/target/release/lobby_p2p_ffi.dll
+            desktopApp/build/generated/remoteP2p/kotlin
+          key: ${{ runner.os }}-lobby-native-desktop-v1-${{ hashFiles('remote-p2p/Cargo.toml', 'remote-p2p/Cargo.lock', 'remote-p2p/**/*.toml', 'remote-p2p/**/*.lock', 'remote-p2p/**/*.rs', 'remote-p2p/.cargo/**', 'desktopApp/build.gradle.kts', 'plugins/remote-connectivity/build.gradle.kts', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', 'gradle/**', 'gradlew', 'gradlew.bat', '.github/workflows/desktop.yml', '.github/workflows/remote-p2p-integration.yml') }}
+
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
@@ -51,9 +60,11 @@ jobs:
           java-version: '17'
 
       - name: Set up Rust 1.91
+        if: steps.native-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@1.91.0
 
       - name: Cache Cargo build artifacts
+        if: steps.native-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: remote-p2p -> target
@@ -71,8 +82,17 @@ jobs:
 
       - name: Run Windows desktop native P2P tests and stage app resources
         shell: pwsh
+        env:
+          NATIVE_CACHE_HIT: ${{ steps.native-cache.outputs.cache-hit }}
         run: |
-          gradle --no-daemon :desktopApp:test --tests "app.localbridge.p2p.DesktopRemoteP2pLoopbackTest" --tests "app.localbridge.p2p.DesktopRemoteP2pPluginTest" :desktopApp:prepareAppResources 2>&1 | Tee-Object -FilePath desktop-p2p-windows.log
+          $gradleArgs = @('--no-daemon', ':desktopApp:test', '--tests', 'app.localbridge.p2p.DesktopRemoteP2pLoopbackTest', '--tests', 'app.localbridge.p2p.DesktopRemoteP2pPluginTest', ':desktopApp:prepareAppResources')
+          if ($env:NATIVE_CACHE_HIT -eq 'true') {
+            $gradleArgs += '-PlobbySkipNativeBuild=true'
+            Write-Host 'Using cached native P2P libraries; skipping Cargo build.'
+          } else {
+            Write-Host 'Building native P2P libraries.'
+          }
+          gradle @gradleArgs 2>&1 | Tee-Object -FilePath desktop-p2p-windows.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify Windows DLL staged and prepared

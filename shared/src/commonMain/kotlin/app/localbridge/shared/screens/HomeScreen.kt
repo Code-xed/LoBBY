@@ -306,7 +306,13 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SectionLabel(if (remoteP2pActive) "DIRECT P2P RADAR" else "NEARBY RADAR")
+            SectionLabel(
+                when {
+                    remoteP2pActive -> "DIRECT P2P RADAR"
+                    transportMode == DiscoveryTransportMode.WIFI_DIRECT -> "WI-FI DIRECT RADAR"
+                    else -> "LAN RADAR"
+                }
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!remoteP2pController.available) {
                     val homeChipSpec = LocalLobbyThemeSpec.current

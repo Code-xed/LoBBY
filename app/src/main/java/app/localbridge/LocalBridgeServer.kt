@@ -9,6 +9,7 @@ import app.localbridge.server.WebdavRequestHandler
 import app.localbridge.server.textResponse
 import app.localbridge.shared.core.LobbyApi
 import app.localbridge.shared.core.LobbyPorts
+import app.localbridge.shared.core.LobbyWebdav
 import app.localbridge.shared.screens.PairingRequestUi
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.Method
@@ -78,6 +79,9 @@ class LocalBridgeServer(
     }
 
     override fun serve(session: IHTTPSession): Response {
+        if (!LobbyWebdav.allowsLocalHostHeader(session.headers["host"])) {
+            return textResponse(Response.Status.BAD_REQUEST, "Invalid Host header").withCommonHeaders()
+        }
         LobbyServerService.noteActivity()
         return try {
             val rawPath = session.uri.substringBefore('?')
@@ -141,10 +145,10 @@ class LocalBridgeServer(
     }
 
     private fun Response.withCommonHeaders(): Response = apply {
-        addHeader("Access-Control-Allow-Origin", "*")
-        addHeader("Access-Control-Allow-Methods", "GET, POST, PUT, HEAD, DELETE, OPTIONS")
-        addHeader("Access-Control-Allow-Headers", "Content-Type, Range, If-Range, Depth, X-Chunk-Index, X-Chunk-Size, X-LoBBY-Session")
-        addHeader("Access-Control-Expose-Headers", "Accept-Ranges, Content-Length, Content-Range, ETag")
+        // The bundled browser UI is served from the same origin. Do not grant
+        // arbitrary websites access to the LAN share or native API.
+        addHeader("Cross-Origin-Resource-Policy", "same-origin")
+        addHeader("Referrer-Policy", "no-referrer")
         addHeader("DAV", "1")
         addHeader("X-Content-Type-Options", "nosniff")
     }

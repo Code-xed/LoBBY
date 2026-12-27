@@ -48,6 +48,11 @@ val remoteP2pAppResourcesTargetDir =
 val remoteP2pPlatformSourceDir = layout.projectDirectory.dir("src/remoteP2pNative/kotlin").asFile
 val remoteP2pPlatformTestSourceDir =
     layout.projectDirectory.dir("src/remoteP2pNativeTest/kotlin").asFile
+val skipNativeBuild = providers.gradleProperty("lobbySkipNativeBuild").orElse("false").get().equals("true", ignoreCase = true)
+val remoteP2pNativeInputs = fileTree(remoteP2pRoot.asFile) {
+    include("Cargo.toml", "Cargo.lock", "**/Cargo.toml", "**/Cargo.lock", "**/*.rs", "**/*.toml")
+    exclude("target/**")
+}
 
 kotlin {
     jvmToolchain(17)
@@ -102,8 +107,10 @@ val remoteP2pHostCargo = tasks.register<Exec>("remoteP2pHostCargo") {
     group = "remote p2p"
     description = "Builds the host lobby-p2p-ffi native library"
     workingDir(remoteP2pRoot.asFile)
+    inputs.files(remoteP2pNativeInputs)
+    outputs.file(remoteP2pHostLibrary)
+    onlyIf { !skipNativeBuild }
     commandLine("cargo", "build", "--release", "-p", "lobby-p2p-ffi")
-    outputs.upToDateWhen { false }
 }
 
 val remoteP2pGenerateBindings = tasks.register<Exec>("remoteP2pGenerateBindings") {
@@ -112,10 +119,12 @@ val remoteP2pGenerateBindings = tasks.register<Exec>("remoteP2pGenerateBindings"
     description = "Generates Kotlin UniFFI bindings for the desktop runtime"
     workingDir(remoteP2pRoot.asFile)
     val outDir = remoteP2pGeneratedDir.get().asFile
+    inputs.files(remoteP2pNativeInputs)
     inputs.file(remoteP2pHostLibrary)
     inputs.file(rootProject.file("remote-p2p/lobby-p2p-ffi/uniffi.toml"))
     inputs.file(rootProject.file("remote-p2p/uniffi/desktop.toml"))
     outputs.dir(outDir)
+    onlyIf { !skipNativeBuild }
     doFirst {
         outDir.deleteRecursively()
         outDir.mkdirs()

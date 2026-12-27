@@ -147,7 +147,10 @@ class LobbyOutgoingStore(private val rootDir: File) {
     @Synchronized
     fun remove(transferId: String) {
         if (!LobbyRoutes.TRANSFER_ID.matches(transferId)) return
-        folder(transferId).deleteRecursively()
+        val folder = runCatching { LobbyFileSafety.directChild(rootDir, transferId) }.getOrNull()
+        if (folder != null) {
+            LobbyFileSafety.deleteRecursivelyNoFollow(folder)
+        }
         if (rootDir.exists() && rootDir.listFiles()?.isEmpty() == true) {
             rootDir.delete()
         }

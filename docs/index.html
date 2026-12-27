@@ -28,11 +28,16 @@
 {"@type":"SoftwareApplication","name":"LoBBY","applicationCategory":"UtilitiesApplication","applicationSubCategory":"File Sharing","operatingSystem":"Android 8.0+; Windows 10 and 11 (64-bit); 64-bit Linux (DEB/RPM)","softwareRequirements":"Android 8.0+, Windows 10/11 (64-bit), or 64-bit Linux; both devices on the same local network","description":"Open-source, encrypted local file sharing between Android, Windows, and Linux, built with Compose Multiplatform. No accounts, no cloud.","url":"https://code-xed.github.io/LoBBY/","image":"https://code-xed.github.io/LoBBY/assets/lobby-screenshot.jpg","license":"https://www.apache.org/licenses/LICENSE-2.0","codeRepository":"https://github.com/Code-xed/LoBBY","downloadUrl":"https://github.com/Code-xed/LoBBY/releases","sameAs":["https://github.com/Code-xed/LoBBY"],"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Code-xed"}},
 {"@type":"FAQPage","mainEntity":[
 {"@type":"Question","name":"Is LoBBY Android-only?","acceptedAnswer":{"@type":"Answer","text":"No. LoBBY has native apps for Android, Windows, and Linux, plus browser and WebDAV access. Any mix of Android, Windows, and Linux devices can send and receive files."}},
-{"@type":"Question","name":"Does LoBBY work between Android, Windows, and Linux?","acceptedAnswer":{"@type":"Answer","text":"Yes. All clients discover each other over local mDNS and can send files in either direction."}},
-{"@type":"Question","name":"Does LoBBY need an internet connection?","acceptedAnswer":{"@type":"Answer","text":"No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency."}},
-{"@type":"Question","name":"What are the system requirements?","acceptedAnswer":{"@type":"Answer","text":"Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Both devices need to be on the same local network."}},
+{"@type":"Question","name":"Does LoBBY work between Android, Windows, and Linux?","acceptedAnswer":{"@type":"Answer","text":"Yes. All native clients discover each other over local mDNS and can send files in either direction. Browser/WebDAV clients can also connect using the receiver's local URL or QR code."}},
+{"@type":"Question","name":"Does LoBBY need an internet connection?","acceptedAnswer":{"@type":"Answer","text":"No account or sign-up is required. Local LAN, Wi-Fi Direct, and paired Direct P2P transfers run directly between devices without cloud relays. Optional update checks contact GitHub over HTTPS, and Direct P2P internet discovery (DHT and UPnP) is opt-in for peers on different networks."}},
+{"@type":"Question","name":"Are LoBBY transfers encrypted?","acceptedAnswer":{"@type":"Answer","text":"Native LAN transfers use persistent P-256 device identities, 6-digit pairing verification, authenticated sessions, and AES-GCM-encrypted chunks. Direct P2P uses authenticated, encrypted direct QUIC with signed single-use invites and explicit trust lists. The optional WebDAV/browser interface is unencrypted by default, with optional Basic authentication and HTTPS/TLS; use it only on trusted private networks."}},
+{"@type":"Question","name":"Can I send between different networks?","acceptedAnswer":{"@type":"Answer","text":"Yes, with Direct P2P. Pair both devices with a single-use invite link, code, or QR code. Direct P2P is relay-free and never falls back to TURN, so both devices need a direct path; restrictive or symmetric NATs may block a connection. Opt-in internet discovery (DHT and UPnP) can help when a peer changes networks."}},
+{"@type":"Question","name":"What are the system requirements?","acceptedAnswer":{"@type":"Answer","text":"Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Native LAN transfers need both devices on the same local network and the desktop receiver running on port 8765 by default."}},
 {"@type":"Question","name":"Which Linux packages are available?","acceptedAnswer":{"@type":"Answer","text":"LoBBY ships a 64-bit DEB for Debian/Ubuntu and a 64-bit RPM for Fedora/RHEL-family distributions. Both are attached to every GitHub release."}},
-{"@type":"Question","name":"Is LoBBY free?","acceptedAnswer":{"@type":"Answer","text":"Yes. LoBBY is open source under the Apache-2.0 license."}}]}]}
+{"@type":"Question","name":"How do I update LoBBY?","acceptedAnswer":{"@type":"Answer","text":"Open Settings → About and use Check for updates. The updater contacts GitHub over HTTPS only, rejects unexpected redirects, caps downloads, requires exact expected file sizes, and verifies the downloaded Android package name before installation. You can also install builds manually from GitHub Releases."}},
+{"@type":"Question","name":"What does Android backup include?","acceptedAnswer":{"@type":"Answer","text":"Android cloud backup and device transfer exclude LoBBY security keys, Direct P2P trust state, transfer history, transfer performance state, local indexes, and the shared folder. Copy shared files separately and pair devices again after moving to a new phone."}},
+{"@type":"Question","name":"Where can I report a bug?","acceptedAnswer":{"@type":"Answer","text":"Report bugs with your platform, LoBBY version, and reproduction steps at github.com/Code-xed/LoBBY/issues. On Android, Settings → About → Loopback test & reset runs a self-test and copies diagnostics."}},
+{"@type":"Question","name":"Is LoBBY free and open source?","acceptedAnswer":{"@type":"Answer","text":"Yes. LoBBY is open source under Apache-2.0. See LICENSE, NOTICE, and THIRD_PARTY_NOTICES.md for license, attribution, and bundled-runtime terms; third-party trademarks and logos are not included."}}]}]}
 </script>
 <script>document.documentElement.classList.add('js')</script>
 <script>
@@ -223,7 +228,7 @@ footer a:hover{color:var(--ac)}
 <header id="hd"><div class="wrap"><nav aria-label="Main">
   <a class="logo" href="#top"><i></i>LoBBY</a>
   <div class="links">
-    <a href="#platforms">Platforms</a><a href="#features">Features</a><a href="#start">Get started</a><a href="#faq">FAQ</a>
+    <a href="#platforms">Platforms</a><a href="#features">Features</a><a href="#start">Get started</a><a href="#troubleshooting">Troubleshooting</a><a href="#faq">FAQ</a>
     <a href="https://github.com/Code-xed/LoBBY">GitHub</a>
     <div class="look-wrap">
       <button class="look-btn" id="lookBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="lookPop" aria-label="Color palette and appearance">
@@ -330,7 +335,7 @@ footer a:hover{color:var(--ac)}
     <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h6M17 14l3 3-3 3"/></svg></div><span class="tag">Transfers</span><h3>Parallel and controllable</h3><p>Multi-file workers with pause, resume, cancel and retry, plus live progress and a transfer history.</p></article>
     <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9a15 15 0 0120 0M5 13a10 10 0 0114 0M8.5 16.5a5 5 0 017 0M12 20h.01"/></svg></div><span class="tag">Android</span><h3>Wi-Fi link advisor</h3><p>Compares supported bands and Wi-Fi standards, and suggests a faster link when both devices support 5 GHz.</p></article>
     <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg></div><span class="tag">Android &amp; desktop</span><h3>Browser mode</h3><p>Turn on WebDAV &amp; Browser access on Android or desktop and connect from any browser on your network via a local URL or QR code.</p></article>
-    <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z"/></svg></div><span class="tag">Interface</span><h3>Shared design language</h3><p>Material 3, Apple Liquid Glass, iOS Glassmorphism and Fluent UI presets, with sounds, haptics and Share Sheet support on Android.</p></article>
+    <article class="card rv"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z"/></svg></div><span class="tag">Interface</span><h3>Shared design language</h3><p>Material 3, Apple Liquid Glass, iOS Glassmorphism and Fluent UI presets, eight adaptive light/dark palettes, W3C theme import/export, and sounds, haptics and Share Sheet support on Android.</p></article>
   </div>
 </div></section>
 
@@ -364,16 +369,37 @@ footer a:hover{color:var(--ac)}
   <div class="note rv"><b>Good to know:</b> LoBBY-to-LoBBY transfers are authenticated and encrypted on Android, Windows, and Linux. The optional WebDAV/browser interface is available on Android and desktop, is unencrypted by default, and supports optional Basic authentication and HTTPS/TLS; use it only on trusted private networks and turn it off when finished. The Windows build installs per-user and needs no administrator rights. Linux DEB/RPM packages install system-wide via your package manager.</div>
 </div></section>
 
+<section id="troubleshooting"><div class="wrap" style="max-width:780px">
+  <div class="eyebrow rv">Troubleshooting</div>
+  <h2 class="rv">When something does not connect</h2>
+  <p class="sub rv">Quick checks for discovery, browser access, Direct P2P, updates, and recovery.</p>
+  <div class="rv" style="margin-top:28px">
+    <details><summary>Devices do not see each other</summary><p>Put both devices on the same Wi-Fi or phone hotspot, turn on discovery and receiving on both, and allow <b>Nearby Devices</b> permission on Android. On Windows or Linux, start the receiver on the Devices screen and allow LoBBY through the firewall on private networks; the desktop receiver listens on port <code>8765</code> by default. Guest or public Wi-Fi with client isolation (AP isolation) blocks device-to-device discovery.</p></details>
+    <details><summary>Browser or WebDAV connection fails</summary><p>Open the exact local URL shown in LoBBY or scan its QR code from a browser on the same network. LoBBY only answers loopback, LAN, and local hostnames and rejects arbitrary DNS names. If authentication is enabled, enter both the username and password; the server fails closed when credentials are incomplete. Enable HTTPS/TLS only with a valid keystore configuration, and stop sharing when finished.</p></details>
+    <details><summary>Browser upload is rejected</summary><p>Browser/WebDAV uploads are limited to 4 GiB per request, and JSON control requests to 512 KiB; declared and streamed sizes are both checked. Split larger files or copy them into the shared folder directly. Unsupported methods and oversized requests return an error by design.</p></details>
+    <details><summary>Direct P2P will not connect</summary><p>Start Direct P2P on both devices, pair with a fresh single-use invite, and make sure the connection is not blocked by a restrictive or symmetric NAT. LoBBY is relay-free and does not fall back to TURN, so a direct path is required. Enable opt-in internet discovery (DHT and UPnP) if a peer moves between networks, and check the Direct P2P diagnostics panel for status and logs.</p></details>
+    <details><summary>An update is blocked</summary><p>The in-app updater accepts only HTTPS GitHub release endpoints and exact expected file sizes, and Android verifies the downloaded package name. If your network blocks GitHub or a package fails verification, download the official release manually from <a href="https://github.com/Code-xed/LoBBY/releases">GitHub Releases</a> and keep devices on compatible versions.</p></details>
+    <details><summary>Moved to a new phone or lost files</summary><p>Android backup and device transfer exclude LoBBY security keys, Direct P2P trust state, transfer history, transfer performance state, local indexes, and the shared folder. Copy shared files separately, re-pair your devices, and choose your shared folder again.</p></details>
+    <details><summary>Transfers are slower than expected</summary><p>Prefer 5 GHz/6 GHz Wi-Fi or Wi-Fi Direct, keep both devices close to the access point, avoid busy 2.4 GHz links, and run the throughput benchmark in Settings to check the link and storage.</p></details>
+    <details><summary>Still stuck</summary><p>On Android, open <b>Settings → About → Loopback test &amp; reset</b> to run the self-test and copy diagnostics. On desktop, copy logs from the Direct P2P diagnostics panel, then open an issue at <a href="https://github.com/Code-xed/LoBBY/issues">GitHub Issues</a> with your platform, LoBBY version, and reproduction steps.</p></details>
+  </div>
+</div></section>
+
 <section id="faq"><div class="wrap" style="max-width:780px">
   <div class="eyebrow rv">FAQ</div>
   <h2 class="rv">Common questions</h2>
   <div class="rv" style="margin-top:28px">
     <details><summary>Is LoBBY Android-only?</summary><p>No. LoBBY has native apps for Android, Windows, and Linux, plus browser and WebDAV access. Any mix of Android, Windows, and Linux devices can send and receive files.</p></details>
-    <details><summary>Does LoBBY work between Android, Windows, and Linux?</summary><p>Yes. All clients discover each other over local mDNS and can send files in either direction.</p></details>
-    <details><summary>Does LoBBY need an internet connection?</summary><p>No. Everything runs on your local Wi-Fi or LAN. There are no accounts, no cloud relays, and no internet dependency.</p></details>
-    <details><summary>What are the system requirements?</summary><p>Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Both devices need to be on the same local network.</p></details>
+    <details><summary>Does LoBBY work between Android, Windows, and Linux?</summary><p>Yes. All native clients discover each other over local mDNS and can send files in either direction. Browser/WebDAV clients can also connect using the receiver's local URL or QR code.</p></details>
+    <details><summary>Does LoBBY need an internet connection?</summary><p>No account or sign-up is required. Local LAN, Wi-Fi Direct, and paired Direct P2P transfers run directly between devices without cloud relays. Optional update checks contact GitHub over HTTPS, and Direct P2P internet discovery (DHT and UPnP) is opt-in for peers on different networks.</p></details>
+    <details><summary>Are LoBBY transfers encrypted?</summary><p>Native LAN transfers use persistent P-256 device identities, 6-digit pairing verification, authenticated sessions, and AES-GCM-encrypted chunks. Direct P2P uses authenticated, encrypted direct QUIC with signed single-use invites and explicit trust lists. The optional WebDAV/browser interface is unencrypted by default, with optional Basic authentication and HTTPS/TLS; use it only on trusted private networks.</p></details>
+    <details><summary>Can I send between different networks?</summary><p>Yes, with Direct P2P. Pair both devices with a single-use invite link, code, or QR code. Direct P2P is relay-free and never falls back to TURN, so both devices need a direct path; restrictive or symmetric NATs may block a connection. Opt-in internet discovery (DHT and UPnP) can help when a peer changes networks.</p></details>
+    <details><summary>What are the system requirements?</summary><p>Android 8.0 or newer, Windows 10/11 (64-bit), or 64-bit Linux (DEB/RPM). Native LAN transfers need both devices on the same local network and the desktop receiver running on port 8765 by default.</p></details>
     <details><summary>Which Linux packages are available?</summary><p>LoBBY ships a 64-bit DEB for Debian/Ubuntu and a 64-bit RPM for Fedora/RHEL-family distributions. Both are attached to every GitHub release.</p></details>
-    <details><summary>Is LoBBY free?</summary><p>Yes. LoBBY is open source under the Apache-2.0 license.</p></details>
+    <details><summary>How do I update LoBBY?</summary><p>Open <b>Settings → About</b> and use <b>Check for updates</b>. The updater contacts GitHub over HTTPS only, rejects unexpected redirects, caps downloads, requires exact expected file sizes, and verifies the downloaded Android package name before installation. You can also install builds manually from GitHub Releases.</p></details>
+    <details><summary>What does Android backup include?</summary><p>Android cloud backup and device transfer exclude LoBBY security keys, Direct P2P trust state, transfer history, transfer performance state, local indexes, and the shared folder. Copy shared files separately and pair devices again after moving to a new phone.</p></details>
+    <details><summary>Where can I report a bug?</summary><p>Report bugs with your platform, LoBBY version, and reproduction steps at <a href="https://github.com/Code-xed/LoBBY/issues">github.com/Code-xed/LoBBY/issues</a>. On Android, <b>Settings → About → Loopback test &amp; reset</b> runs a self-test and copies diagnostics.</p></details>
+    <details><summary>Is LoBBY free and open source?</summary><p>Yes. LoBBY is open source under Apache-2.0. See LICENSE, NOTICE, and THIRD_PARTY_NOTICES.md for license, attribution, and bundled-runtime terms; third-party trademarks and logos are not included.</p></details>
   </div>
 </div></section>
 
@@ -389,11 +415,14 @@ footer a:hover{color:var(--ac)}
 </main>
 
 <footer><div class="wrap">
-  <span>© 2026 Code-xed · Apache-2.0</span>
+  <span>© 2026 Code-xed · Apache-2.0 · third-party licenses apply</span>
   <nav aria-label="Footer">
     <a href="https://github.com/Code-xed/LoBBY">GitHub</a>
     <a href="https://github.com/Code-xed/LoBBY/releases">Releases</a>
     <a href="https://github.com/Code-xed/LoBBY/issues">Issues</a>
+    <a href="https://github.com/Code-xed/LoBBY/blob/main/LICENSE">License</a>
+    <a href="https://github.com/Code-xed/LoBBY/blob/main/NOTICE">Notice</a>
+    <a href="https://github.com/Code-xed/LoBBY/blob/main/THIRD_PARTY_NOTICES.md">Third-party notices</a>
     <a href="https://github.com/Code-xed/LoBBY/blob/main/CHANGELOG.md">Changelog</a>
     <a href="https://buymeacoffee.com/codexed">Support</a>
   </nav>

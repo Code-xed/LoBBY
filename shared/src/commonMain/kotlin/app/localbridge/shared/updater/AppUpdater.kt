@@ -195,6 +195,24 @@ class AppUpdaterController internal constructor(
             return
         }
 
+        if (!UpdateDownloadPolicy.isAllowedReleaseAssetUrl(
+                update.assetUrl,
+                platform.releaseSource.owner,
+                platform.releaseSource.repo
+            ) ||
+            !UpdateDownloadPolicy.isAllowedAssetName(update.assetName, platform.assetSelector)
+        ) {
+            _uiState.update { state ->
+                state.copy(
+                    isDownloading = false,
+                    downloadProgress = null,
+                    errorMessage = "Update download source was blocked",
+                    showDialog = true
+                )
+            }
+            return
+        }
+
         val previousDownload = downloadJob
         previousDownload?.cancel()
         val channel = preferences.channel.value
@@ -211,7 +229,8 @@ class AppUpdaterController internal constructor(
 
             val result = platform.downloadUpdateAsset(
                 assetUrl = update.assetUrl,
-                assetName = update.assetName
+                assetName = update.assetName,
+                expectedSizeBytes = update.assetSizeBytes
             ) { downloadedBytes, totalBytes ->
                 downloadContext.ensureActive()
                 val progress = if (totalBytes != null && totalBytes > 0L) {

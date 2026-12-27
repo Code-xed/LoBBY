@@ -25,6 +25,7 @@ object LobbyHttp {
         val connection = parsed.openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
+            connection.instanceFollowRedirects = false
             connection.setRequestProperty("Connection", "close")
             connection.useCaches = false
             connection.connectTimeout = 10_000
@@ -43,8 +44,17 @@ object LobbyHttp {
                 connection.outputStream.use { it.write(bytes) }
             }
             val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val text = if (code in 200..299) {
+                LobbyHttpLimits.readBoundedUtf8(
+                    connection.inputStream,
+                    LobbyHttpLimits.MAX_JSON_RESPONSE_BYTES
+                )
+            } else {
+                LobbyHttpLimits.readTruncatedUtf8(
+                    connection.errorStream,
+                    LobbyHttpLimits.MAX_ERROR_RESPONSE_BYTES
+                )
+            }
             if (code !in 200..299) {
                 val message = runCatching {
                     JSONObject(text).optString("error").takeIf { it.isNotBlank() }

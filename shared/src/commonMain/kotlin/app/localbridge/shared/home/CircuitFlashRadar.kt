@@ -59,6 +59,7 @@ import app.localbridge.shared.DevicePlatform
 import app.localbridge.shared.DiscoveredDevice
 import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.JetBrainsMonoFamily
+import app.localbridge.shared.radarTag
 import app.localbridge.shared.components.AvatarState
 import app.localbridge.shared.components.DeviceAvatarV2
 import app.localbridge.shared.design.AnimationMode
@@ -330,11 +331,7 @@ fun CircuitFlashRadar(
                             animationSpec = motion.fastEffects,
                             label = "circuitNodeDim"
                         )
-                        val nodeSubtitle = when {
-                            device.host.startsWith("remotep2p://") -> "DIRECT P2P"
-                            device.host.startsWith("p2p://") -> "WIFI DIRECT"
-                            else -> device.host.substringAfterLast('.').let { "NODE .$it" }
-                        }
+                        val nodeSubtitle = transportMode.radarTag()
                         AnimatedVisibility(
                             visible = true,
                             enter = scaleIn(motion.fastSpatial) + fadeIn(motion.defaultEffects),

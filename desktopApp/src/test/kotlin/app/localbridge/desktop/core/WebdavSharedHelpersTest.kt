@@ -5,6 +5,7 @@ import org.json.JSONArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -46,6 +47,71 @@ class WebdavSharedHelpersTest {
             }
         } finally {
             root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `only accepts loopback and LAN host headers`() {
+        listOf(
+            "127.0.0.1",
+            "127.0.0.1:8765",
+            "localhost:8765",
+            "LOCALHOST",
+            "192.168.1.20:8765",
+            "[::1]:8765",
+            "lobby.local:8765",
+            "lobby.lan:8765",
+            "my-pc:8765",
+            "lobby.local.:8765"
+        ).forEach { host ->
+            assertTrue(LobbyWebdav.allowsLocalHostHeader(host), "Expected local host: $host")
+        }
+        listOf(
+            null,
+            "",
+            "evil.example",
+            "evil.example:8765",
+            "127.0.0.1.evil.example:8765",
+            "user@localhost",
+            "localhost:bad",
+            "localhost:70000",
+            "[::1",
+            "[::1]junk",
+            "[::1]:0",
+            "lobby.local./../evil"
+        ).forEach { host ->
+            assertFalse(LobbyWebdav.allowsLocalHostHeader(host), "Expected rejected host: $host")
+        }
+    }
+
+    @Test
+    fun `safe delete removes symlinks without deleting their targets`() {
+        val root = java.nio.file.Files.createTempDirectory("lobby-safe-delete").toFile()
+        val outside = java.nio.file.Files.createTempDirectory("lobby-safe-delete-outside").toFile()
+        try {
+            val folder = java.io.File(root, "folder").apply { mkdirs() }
+            java.io.File(folder, "inside.txt").writeText("inside")
+            val secret = java.io.File(outside, "secret.txt").apply { writeText("secret") }
+            val link = java.io.File(folder, "linked-outside")
+            runCatching { java.nio.file.Files.createSymbolicLink(link.toPath(), outside.toPath()) }
+            assertTrue(LobbyWebdav.deleteTreeSafely(folder))
+            assertFalse(folder.exists())
+            assertFalse(link.exists())
+            assertTrue(secret.exists())
+            assertEquals("secret", secret.readText())
+        } finally {
+            root.deleteRecursively()
+            outside.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `forces active shared file types to download`() {
+        listOf("page.HTML", "icon.svg", "doc.xhtml", "feed.xml", "app.js", "manual.pdf").forEach { name ->
+            assertTrue(LobbyWebdav.requiresAttachmentDownload(name), "Expected attachment: $name")
+        }
+        listOf("photo.jpg", "clip.mp4", "song.mp3", "notes.txt", "README").forEach { name ->
+            assertFalse(LobbyWebdav.requiresAttachmentDownload(name), "Expected inline: $name")
         }
     }
 

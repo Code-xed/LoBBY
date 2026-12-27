@@ -16,12 +16,22 @@ object LobbyTransferProtocol {
     private const val CANCEL_WINDOW_MS = 120_000L
     private const val MIN_CHUNK_SIZE = 1L * 1024L * 1024L
     private const val MAX_CHUNK_SIZE = 32L * 1024L * 1024L
+    private const val MAX_RAW_FILE_NAME_LENGTH = 1024
+    private const val MAX_FILE_NAME_LENGTH = 240
+    private const val MAX_MIME_TYPE_LENGTH = 255
+
+    const val MIN_PREVIEW_LENGTH = 32
+    const val MAX_PREVIEW_LENGTH = 400_000
 
     data class OutgoingRequest(
         val ephemeralKey: KeyPair,
         val ephemeralPublicKey: String,
         val requestJson: String
     )
+
+    /** Applies the receiver preview-size policy to a sender-supplied base64 payload. */
+    fun normalizedPreview(value: String?): String? =
+        value?.takeIf { it.length in MIN_PREVIEW_LENGTH..MAX_PREVIEW_LENGTH }
 
     sealed class RequestCheck {
         data class Valid(
@@ -165,7 +175,7 @@ object LobbyTransferProtocol {
         sanitizeName: (String) -> String,
         normalizePreview: (String) -> String?
     ): RequestCheck {
-        if (transferId.length !in 16..80 ||
+        if (!LobbyRoutes.TRANSFER_ID.matches(transferId) ||
             timestamp < now - REQUEST_WINDOW_MS ||
             timestamp > now + REQUEST_WINDOW_MS ||
             filesJson == null ||
@@ -196,24 +206,64 @@ object LobbyTransferProtocol {
         if (!LobbyIdentityCrypto.verify(senderPublicKey, canonical.toByteArray(Charsets.UTF_8), signature)) {
             return RequestCheck.Rejected(403, "Transfer request signature failed")
         }
-        if (!usedTransferIds.add(transferId)) {
+        if (transferId in usedTransferIds) {
             return RequestCheck.Rejected(409, "Transfer request was already used")
+        }
+        val signedFiles = try {
+            LobbyJsonIntegrity.validateUniqueObjectKeys(rawFilesJson)
+            JSONArray(rawFilesJson)
+        } catch (_: Exception) {
+            return RequestCheck.Rejected(400, "Invalid transfer request")
+        }
+        if (signedFiles.length() !in 1..64 || signedFiles.length() != filesJson.length()) {
+            return RequestCheck.Rejected(400, "Invalid transfer request")
         }
         val files = mutableListOf<TransferFileInfo>()
         var total = 0L
-        for (index in 0 until filesJson.length()) {
-            val item = filesJson.getJSONObject(index)
-            val size = item.getLong("size")
-            if (size < 0L || size > Long.MAX_VALUE - total) {
-                return RequestCheck.Rejected(400, "File size is invalid or total size overflows")
+        try {
+            for (index in 0 until signedFiles.length()) {
+                val item = signedFiles.optJSONObject(index)
+                    ?: return RequestCheck.Rejected(400, "Invalid transfer request")
+                val rawName = item.optString("name", "")
+                if (rawName.isBlank() || rawName.length > MAX_RAW_FILE_NAME_LENGTH) {
+                    return RequestCheck.Rejected(400, "Invalid transfer request")
+                }
+                val sanitizedName = sanitizeName(rawName)
+                if (sanitizedName.isBlank() ||
+                    sanitizedName.length > MAX_FILE_NAME_LENGTH ||
+                    sanitizedName == "." ||
+                    sanitizedName == ".."
+                ) {
+                    return RequestCheck.Rejected(400, "Invalid transfer request")
+                }
+                val size = item.getLong("size")
+                if (size < 0L || size > Long.MAX_VALUE - total) {
+                    return RequestCheck.Rejected(400, "File size is invalid or total size overflows")
+                }
+                total += size
+                val rawMime = if (item.isNull("mime")) "application/octet-stream" else item.optString("mime", "application/octet-stream")
+                val mimeType = rawMime.trim().ifBlank { "application/octet-stream" }
+                if (mimeType.length > MAX_MIME_TYPE_LENGTH || mimeType.any { it.code < 0x20 || it.code == 0x7F }) {
+                    return RequestCheck.Rejected(400, "Invalid transfer request")
+                }
+                val rawPreview = if (item.isNull("preview")) "" else item.optString("preview", "")
+                val preview = if (rawPreview.isBlank()) {
+                    null
+                } else {
+                    normalizedPreview(normalizePreview(rawPreview))
+                }
+                files += TransferFileInfo(
+                    name = sanitizedName,
+                    size = size,
+                    mimeType = mimeType,
+                    preview = preview
+                )
             }
-            total += size
-            files += TransferFileInfo(
-                name = sanitizeName(item.getString("name")),
-                size = size,
-                mimeType = item.optString("mime", "application/octet-stream"),
-                preview = normalizePreview(item.optString("preview", ""))
-            )
+        } catch (_: Exception) {
+            return RequestCheck.Rejected(400, "Invalid transfer request")
+        }
+        if (!usedTransferIds.add(transferId)) {
+            return RequestCheck.Rejected(409, "Transfer request was already used")
         }
         return RequestCheck.Valid(files = files, totalBytes = total)
     }

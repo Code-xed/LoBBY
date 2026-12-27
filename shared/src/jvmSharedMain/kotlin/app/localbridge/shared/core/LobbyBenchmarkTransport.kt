@@ -46,6 +46,7 @@ object LobbyBenchmarkTransport {
         val path = LobbyApi.benchmarkChunk(testId, fileCount, chunksPerFile, fileIndex, chunkIndex)
         val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = "PUT"
+            instanceFollowRedirects = false
             doOutput = true
             useCaches = cacheResponse
             connectTimeout = 15_000
@@ -77,7 +78,10 @@ object LobbyBenchmarkTransport {
             val code = connection.responseCode
             if (code !in 200..299) {
                 val detail = runCatching {
-                    connection.errorStream?.bufferedReader()?.use { it.readText() }
+                    LobbyHttpLimits.readTruncatedUtf8(
+                        connection.errorStream,
+                        LobbyHttpLimits.MAX_ERROR_RESPONSE_BYTES
+                    )
                 }.getOrNull()
                 val message = detail
                     ?.takeIf { it.isNotBlank() }
@@ -108,6 +112,7 @@ object LobbyBenchmarkTransport {
         val signature = sign(canonical.toByteArray(Charsets.UTF_8))
         val connection = (URL(baseUrl + LobbyApi.benchmark(testId)).openConnection() as HttpURLConnection).apply {
             requestMethod = "DELETE"
+            instanceFollowRedirects = false
             useCaches = cacheResponse
             connectTimeout = 5_000
             readTimeout = 5_000

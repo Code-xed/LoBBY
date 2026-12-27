@@ -42,9 +42,11 @@ internal class FakeUpdaterPlatform(
     var canInstall = true
     var installResult: Result<Unit> = Result.success(Unit)
     var downloadResult: Result<String> = Result.success("/cache/updates/LoBBY-update.apk")
+    var downloadCalls = 0
     var downloadHandler: (suspend (
         assetUrl: String,
         assetName: String,
+        expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit
     ) -> Result<String>)? = null
     val httpRequests = mutableListOf<Pair<String, Map<String, String>>>()
@@ -77,9 +79,11 @@ internal class FakeUpdaterPlatform(
     override suspend fun downloadUpdateAsset(
         assetUrl: String,
         assetName: String,
+        expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit
     ): Result<String> {
-        downloadHandler?.let { handler -> return handler(assetUrl, assetName, onProgress) }
+        downloadCalls += 1
+        downloadHandler?.let { handler -> return handler(assetUrl, assetName, expectedSizeBytes, onProgress) }
         onProgress(50L, 100L)
         return downloadResult
     }
@@ -102,6 +106,6 @@ internal fun sampleUpdate(tag: String) = AppUpdate(
     notes = "Release notes for $tag",
     releaseUrl = "https://github.com/Code-xed/LoBBY/releases/tag/$tag",
     assetName = "LOBBY-$tag.apk",
-    assetUrl = "https://example.invalid/LOBBY-$tag.apk",
+    assetUrl = "https://github.com/Code-xed/LoBBY/releases/download/v$tag/LOBBY-$tag.apk",
     assetSizeBytes = 12_582_912L
 )

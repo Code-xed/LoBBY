@@ -13,10 +13,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.LinkOption
 
 /** Holds the Android application context used by the shared updater platform. */
 object AndroidUpdaterRuntime {
@@ -65,7 +69,14 @@ object AndroidUpdaterRuntime {
     }
 
     internal fun deleteDownloadedUpdate(path: String) {
-        runCatching { File(path).delete() }
+        val context = appContext ?: return
+        runCatching {
+            val updatesDir = File(context.cacheDir, "updates").toPath().toAbsolutePath().normalize()
+            val target = File(path).toPath().toAbsolutePath().normalize()
+            if (target.parent == updatesDir && Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                Files.deleteIfExists(target)
+            }
+        }
     }
 
     internal suspend fun httpGet(url: String, headers: Map<String, String>): UpdaterHttpResponse =
@@ -76,11 +87,16 @@ object AndroidUpdaterRuntime {
             }
             try {
                 val status = connection.responseCode
+                if (status in 300..399) {
+                    // API calls target a fixed endpoint; never follow redirects.
+                    return@withContext UpdaterHttpResponse(status = status, body = "")
+                }
+                val declaredLength = connection.contentLengthLong
+                if (declaredLength > UpdateDownloadPolicy.MAX_RESPONSE_BYTES) {
+                    error("Updater response is too large")
+                }
                 val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val body = stream
-                    ?.bufferedReader(Charsets.UTF_8)
-                    ?.use { reader -> reader.readText() }
-                    .orEmpty()
+                val body = readBoundedUtf8(stream, UpdateDownloadPolicy.MAX_RESPONSE_BYTES)
                 currentCoroutineContext().ensureActive()
                 UpdaterHttpResponse(status = status, body = body)
             } finally {
@@ -92,46 +108,111 @@ object AndroidUpdaterRuntime {
     internal suspend fun downloadUpdateAsset(
         assetUrl: String,
         assetName: String,
+        expectedSizeBytes: Long?,
+        owner: String,
+        repo: String,
+        allowedExtensions: List<String>,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
             currentCoroutineContext().ensureActive()
             val context = requireContext()
+            require(UpdateDownloadPolicy.isAllowedReleaseAssetUrl(assetUrl, owner, repo)) {
+                "Update download source was blocked"
+            }
+            require(
+                UpdateDownloadPolicy.isAllowedAssetName(
+                    assetName,
+                    AppUpdateAssetSelector(fileExtensions = allowedExtensions)
+                )
+            ) { "Invalid update asset name" }
+            require(UpdateDownloadPolicy.isAllowedExpectedSize(expectedSizeBytes)) {
+                "Invalid update size in release metadata"
+            }
             val safeName = assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             require(safeName.isNotEmpty() && safeName != "." && safeName != "..")
             val updatesDir = File(context.cacheDir, "updates")
             if (!updatesDir.exists() && !updatesDir.mkdirs()) {
                 error("Could not create the update download folder")
             }
+            if (!Files.isDirectory(updatesDir.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                error("Update download folder is not a regular folder")
+            }
             val destination = File(updatesDir, safeName)
-            val connection = openConnection(
-                assetUrl,
-                mapOf("User-Agent" to "LoBBY-Android")
-            )
-            val temp = File.createTempFile("LoBBY-update-", ".part", updatesDir)
+            val temp = File.createTempFile("LOBBY-update-", ".part", updatesDir)
+            var activeConnection: HttpURLConnection? = null
             val disconnectOnCancel = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
-                if (cause != null) runCatching { connection.disconnect() }
+                if (cause != null) runCatching { activeConnection?.disconnect() }
             }
             try {
-                val status = connection.responseCode
-                if (status !in 200..299) error("Download failed with HTTP $status")
-                val totalBytes = connection.contentLengthLong.takeIf { it > 0L }
-                val input = connection.inputStream ?: error("Empty download body")
-                input.use { source ->
-                    FileOutputStream(temp).use { output ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        var downloaded = 0L
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val read = source.read(buffer)
-                            currentCoroutineContext().ensureActive()
-                            if (read <= 0) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            onProgress(downloaded, totalBytes)
+                val contextJob = currentCoroutineContext()
+                var currentUrl = assetUrl
+                var redirects = 0
+                while (true) {
+                    contextJob.ensureActive()
+                    val connection = openConnection(
+                        currentUrl,
+                        mapOf("User-Agent" to "LOBBY-Android")
+                    )
+                    activeConnection = connection
+                    val status = connection.responseCode
+                    if (status in 300..399) {
+                        if (redirects >= UpdateDownloadPolicy.MAX_REDIRECTS) {
+                            error("Too many update download redirects")
                         }
-                        output.flush()
+                        val location = connection.getHeaderField("Location")
+                            ?: error("Update download redirect is missing a location")
+                        val nextUrl = runCatching {
+                            URL(URL(currentUrl), location).toString()
+                        }.getOrElse { error("Update download redirect is invalid") }
+                        if (!UpdateDownloadPolicy.isAllowedRedirectUrl(nextUrl, owner, repo)) {
+                            error("Update download redirected to an untrusted host")
+                        }
+                        connection.disconnect()
+                        activeConnection = null
+                        currentUrl = nextUrl
+                        redirects += 1
+                        continue
                     }
+                    if (status !in 200..299) error("Download failed with HTTP $status")
+                    val contentLength = connection.contentLengthLong.takeIf { it > 0L }
+                    if (contentLength != null && contentLength > UpdateDownloadPolicy.MAX_UPDATE_BYTES) {
+                        error("Update file is too large")
+                    }
+                    if (expectedSizeBytes != null && contentLength != null && contentLength != expectedSizeBytes) {
+                        error("Update size does not match release metadata")
+                    }
+                    val progressTotal = expectedSizeBytes ?: contentLength
+                    val input = connection.inputStream ?: error("Empty download body")
+                    input.use { source ->
+                        FileOutputStream(temp).use { output ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            var downloaded = 0L
+                            while (true) {
+                                contextJob.ensureActive()
+                                val read = source.read(buffer)
+                                contextJob.ensureActive()
+                                if (read <= 0) break
+                                downloaded += read
+                                if (downloaded > UpdateDownloadPolicy.MAX_UPDATE_BYTES) {
+                                    error("Update file is too large")
+                                }
+                                if (expectedSizeBytes != null && downloaded > expectedSizeBytes) {
+                                    error("Update file is larger than release metadata")
+                                }
+                                output.write(buffer, 0, read)
+                                onProgress(downloaded, progressTotal)
+                            }
+                            output.flush()
+                            if (expectedSizeBytes != null && downloaded != expectedSizeBytes) {
+                                error("Update size does not match release metadata")
+                            }
+                            if (contentLength != null && downloaded != contentLength) {
+                                error("Download was interrupted")
+                            }
+                        }
+                    }
+                    break
                 }
                 clearOldUpdates(updatesDir, destination.name, temp)
                 if (destination.exists()) destination.delete()
@@ -139,13 +220,16 @@ object AndroidUpdaterRuntime {
                     temp.copyTo(destination, overwrite = true)
                     temp.delete()
                 }
+                if (!Files.isRegularFile(destination.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    error("Downloaded update could not be saved")
+                }
                 Result.success(destination.absolutePath)
             } catch (error: Throwable) {
                 temp.delete()
                 throw error
             } finally {
                 disconnectOnCancel?.dispose()
-                connection.disconnect()
+                activeConnection?.disconnect()
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -176,8 +260,7 @@ object AndroidUpdaterRuntime {
 
     internal fun installDownloadedUpdate(path: String): Result<Unit> = runCatching {
         val context = requireContext()
-        val apkFile = File(path)
-        check(apkFile.exists()) { "Downloaded update file is missing." }
+        val apkFile = validateDownloadedApk(context, path)
 
         val apkUri = FileProvider.getUriForFile(
             context,
@@ -189,6 +272,30 @@ object AndroidUpdaterRuntime {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
+    }
+
+    internal fun validateDownloadedApk(context: Context, path: String): File {
+        val updatesDir = File(context.cacheDir, "updates").toPath().toAbsolutePath().normalize()
+        val candidate = File(path).toPath().toAbsolutePath().normalize()
+        check(candidate.parent == updatesDir) { "Update file is outside the download folder." }
+        check(Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS)) {
+            "Downloaded update file is missing."
+        }
+        val apkFile = candidate.toFile()
+        check(
+            UpdateDownloadPolicy.isAllowedAssetName(
+                apkFile.name,
+                AppUpdateAssetSelector(fileExtensions = listOf(".apk"))
+            )
+        ) { "Downloaded update has an unexpected file type." }
+        check(apkFile.length() in 1..UpdateDownloadPolicy.MAX_UPDATE_BYTES) {
+            "Downloaded update has an invalid size."
+        }
+        val archiveInfo = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+        check(archiveInfo?.packageName == context.packageName) {
+            "Downloaded update does not match this app."
+        }
+        return apkFile
     }
 
     private fun preferences() =
@@ -204,8 +311,25 @@ object AndroidUpdaterRuntime {
         requestMethod = "GET"
         connectTimeout = 60_000
         readTimeout = 60_000
-        instanceFollowRedirects = true
+        instanceFollowRedirects = false
         headers.forEach { (name, value) -> setRequestProperty(name, value) }
+    }
+
+    private fun readBoundedUtf8(stream: InputStream?, maxBytes: Long): String {
+        if (stream == null) return ""
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        stream.use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) error("Updater response is too large")
+                output.write(buffer, 0, read)
+            }
+        }
+        return output.toString(Charsets.UTF_8.name())
     }
 
     private fun clearOldUpdates(directory: File, newFileName: String, pending: File) {
@@ -259,8 +383,17 @@ actual object AppUpdaterPlatform {
     actual suspend fun downloadUpdateAsset(
         assetUrl: String,
         assetName: String,
+        expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit
-    ): Result<String> = AndroidUpdaterRuntime.downloadUpdateAsset(assetUrl, assetName, onProgress)
+    ): Result<String> = AndroidUpdaterRuntime.downloadUpdateAsset(
+        assetUrl = assetUrl,
+        assetName = assetName,
+        expectedSizeBytes = expectedSizeBytes,
+        owner = releaseSource.owner,
+        repo = releaseSource.repo,
+        allowedExtensions = assetSelector.fileExtensions,
+        onProgress = onProgress
+    )
 
     actual fun canInstallDownloadedUpdate(): Boolean =
         AndroidUpdaterRuntime.canRequestPackageInstalls()

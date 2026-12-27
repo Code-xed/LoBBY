@@ -898,6 +898,7 @@ internal class NativeTransferClient(context: Context) {
         val connection = try {
             (URL("$baseUrl${LobbyApi.IDENTITY}").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
+                instanceFollowRedirects = false
                 connectTimeout = 250
                 readTimeout = 300
             }

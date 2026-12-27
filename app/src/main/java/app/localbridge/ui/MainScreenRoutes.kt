@@ -55,11 +55,13 @@ import app.localbridge.p2p.AndroidRemoteP2pHomeController
 import app.localbridge.shared.DiscoveryTransportMode
 import app.localbridge.shared.IncomingTransferInfo
 import app.localbridge.shared.RadarStyle
+import app.localbridge.shared.RemoteP2pLinkKind
 import app.localbridge.shared.StorageSpaceInfo
 import app.localbridge.shared.TransferFileInfo
 import app.localbridge.shared.TransferProfile
 import app.localbridge.shared.TrustedPeerInfo
 import app.localbridge.shared.components.LobbyTextField
+import app.localbridge.shared.parseRemoteP2pLinkKind
 import app.localbridge.shared.history.HistoryScreen
 import app.localbridge.shared.home.CircuitFlashSettings
 import app.localbridge.shared.nav.LobbyNavigator
@@ -331,11 +333,10 @@ internal fun MainScreenRoutes(
         discoveryStorage.transportMode = DiscoveryTransportMode.REMOTE_P2P
         navigator.switchTab(LobbyRoute.Home)
         remoteP2pHomeController.ensureRunning()
-        when {
-            link.startsWith("lobby://pair") || link.contains("/LoBBY/pair") ->
-                remoteP2pHomeController.acceptInvitation(link)
-            link.startsWith("lobby://file") || link.contains("/LoBBY/file") ->
-                remoteP2pHomeController.previewManifest(link)
+        when (parseRemoteP2pLinkKind(link)) {
+            RemoteP2pLinkKind.PAIR -> remoteP2pHomeController.acceptInvitation(link)
+            RemoteP2pLinkKind.FILE -> remoteP2pHomeController.previewManifest(link)
+            null -> Unit
         }
         onConsumePendingP2pLink()
     }

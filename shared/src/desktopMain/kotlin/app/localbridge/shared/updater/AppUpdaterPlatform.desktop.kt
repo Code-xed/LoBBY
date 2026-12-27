@@ -5,7 +5,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -45,7 +47,7 @@ object DesktopUpdaterRuntime {
 
     private val client: HttpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(60))
-        .followRedirects(HttpClient.Redirect.NORMAL)
+        .followRedirects(HttpClient.Redirect.NEVER)
         .build()
 
     @Volatile
@@ -86,8 +88,41 @@ object DesktopUpdaterRuntime {
             .timeout(Duration.ofSeconds(60))
             .GET()
         headers.forEach { (name, value) -> builder.header(name, value) }
-        val response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
-        return UpdaterHttpResponse(status = response.statusCode(), body = response.body().orEmpty())
+        val response = client.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream())
+        try {
+            val status = response.statusCode()
+            if (status in 300..399) {
+                return UpdaterHttpResponse(status = status, body = "")
+            }
+            val declaredLength = response.headers()
+                .firstValue("Content-Length")
+                .orElse(null)
+                ?.toLongOrNull()
+            if (declaredLength != null && declaredLength > UpdateDownloadPolicy.MAX_RESPONSE_BYTES) {
+                error("Updater response is too large")
+            }
+            val body = readBoundedUtf8(response.body(), UpdateDownloadPolicy.MAX_RESPONSE_BYTES)
+            return UpdaterHttpResponse(status = status, body = body)
+        } finally {
+            response.body()?.close()
+        }
+    }
+
+    private fun readBoundedUtf8(stream: InputStream?, maxBytes: Long): String {
+        if (stream == null) return ""
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        stream.use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) error("Updater response is too large")
+                output.write(buffer, 0, read)
+            }
+        }
+        return output.toString(Charsets.UTF_8.name())
     }
 
     internal fun httpClient(): HttpClient = client
@@ -297,6 +332,27 @@ fun linuxLauncherPathFrom(
     return command.takeIf { File(it).name != "java" }
 }
 
+fun validateUpdateInstallerPath(
+    updatePath: String,
+    updatesDirectory: Path,
+    allowedExtensions: List<String>
+): Path {
+    val directory = updatesDirectory.toAbsolutePath().normalize()
+    val candidate = File(updatePath).toPath().toAbsolutePath().normalize()
+    require(candidate.parent == directory) { "Update file is outside the download folder." }
+    require(Files.isRegularFile(candidate, NOFOLLOW_LINKS)) {
+        "Downloaded update file is missing."
+    }
+    val name = candidate.fileName?.toString().orEmpty()
+    require(UpdateDownloadPolicy.isAllowedFileName(name, allowedExtensions)) {
+        "Downloaded update has an unexpected file type."
+    }
+    require(Files.size(candidate) in 1..UpdateDownloadPolicy.MAX_UPDATE_BYTES) {
+        "Downloaded update has an invalid size."
+    }
+    return candidate
+}
+
 actual object AppUpdaterPlatform {
     actual val isSupported: Boolean
         get() = DesktopUpdaterRuntime.currentOs.let {
@@ -341,36 +397,93 @@ actual object AppUpdaterPlatform {
     actual suspend fun downloadUpdateAsset(
         assetUrl: String,
         assetName: String,
+        expectedSizeBytes: Long?,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
         try {
+            val context = currentCoroutineContext()
+            context.ensureActive()
+            require(
+                UpdateDownloadPolicy.isAllowedReleaseAssetUrl(
+                    assetUrl,
+                    releaseSource.owner,
+                    releaseSource.repo
+                )
+            ) { "Update download source was blocked" }
+            require(UpdateDownloadPolicy.isAllowedAssetName(assetName, assetSelector)) {
+                "Invalid update asset name"
+            }
+            require(UpdateDownloadPolicy.isAllowedExpectedSize(expectedSizeBytes)) {
+                "Invalid update size in release metadata"
+            }
             val safeName = assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             require(safeName.isNotEmpty() && safeName != "." && safeName != "..") {
                 "Invalid update asset name"
             }
-            val request = HttpRequest.newBuilder()
-                .uri(URI(assetUrl))
-                .header("User-Agent", "LoBBY-Desktop")
-                .GET()
-                .build()
-            val response = DesktopUpdaterRuntime.httpClient()
-                .send(request, HttpResponse.BodyHandlers.ofInputStream())
-            if (response.statusCode() !in 200..299) {
-                error("Download failed with HTTP ${response.statusCode()}")
+
+            var currentUrl = assetUrl
+            var redirects = 0
+            var response: HttpResponse<InputStream>? = null
+            while (true) {
+                context.ensureActive()
+                val request = HttpRequest.newBuilder()
+                    .uri(URI(currentUrl))
+                    .timeout(Duration.ofSeconds(60))
+                    .header("User-Agent", "LoBBY-Desktop")
+                    .GET()
+                    .build()
+                val candidate = DesktopUpdaterRuntime.httpClient()
+                    .send(request, HttpResponse.BodyHandlers.ofInputStream())
+                val status = candidate.statusCode()
+                if (status in 300..399) {
+                    candidate.body()?.close()
+                    if (redirects >= UpdateDownloadPolicy.MAX_REDIRECTS) {
+                        error("Too many update download redirects")
+                    }
+                    val location = candidate.headers().firstValue("location").orElse(null)
+                        ?: error("Update download redirect is missing a location")
+                    val nextUrl = runCatching {
+                        URI(currentUrl).resolve(location).toString()
+                    }.getOrElse { error("Update download redirect is invalid") }
+                    if (!UpdateDownloadPolicy.isAllowedRedirectUrl(
+                            nextUrl,
+                            releaseSource.owner,
+                            releaseSource.repo
+                        )
+                    ) {
+                        error("Update download redirected to an untrusted host")
+                    }
+                    currentUrl = nextUrl
+                    redirects += 1
+                    continue
+                }
+                if (status !in 200..299) {
+                    candidate.body()?.close()
+                    error("Download failed with HTTP $status")
+                }
+                response = candidate
+                break
             }
-            val totalBytes = response.headers()
-                .firstValue("Content-Length")
-                .orElse(null)
-                ?.toLongOrNull()
-                ?.takeIf { it > 0L }
-            val body = response.body() ?: error("Empty download body")
+            val finalResponse = response ?: error("Empty download body")
+            val body = finalResponse.body() ?: error("Empty download body")
             body.use { input ->
+                val declaredLength = finalResponse.headers()
+                    .firstValue("Content-Length")
+                    .orElse(null)
+                    ?.toLongOrNull()
+                val contentLength = declaredLength?.takeIf { it > 0L }
+                if (contentLength != null && contentLength > UpdateDownloadPolicy.MAX_UPDATE_BYTES) {
+                    error("Update file is too large")
+                }
+                if (expectedSizeBytes != null && contentLength != null && contentLength != expectedSizeBytes) {
+                    error("Update size does not match release metadata")
+                }
+                val totalBytes = expectedSizeBytes ?: contentLength
                 val directory = updateDirectory(DesktopUpdaterRuntime.dataDir().toPath())
                 val destination = directory.resolve(safeName)
                 val temp = Files.createTempFile(directory, "LoBBY-update-", ".part")
                 try {
                     var downloaded = 0L
-                    val context = currentCoroutineContext()
                     Files.newOutputStream(
                         temp,
                         StandardOpenOption.WRITE,
@@ -383,22 +496,33 @@ actual object AppUpdaterPlatform {
                             val read = input.read(buffer)
                             context.ensureActive()
                             if (read <= 0) break
-                            output.write(buffer, 0, read)
                             downloaded += read.toLong()
+                            if (downloaded > UpdateDownloadPolicy.MAX_UPDATE_BYTES) {
+                                error("Update file is too large")
+                            }
+                            if (expectedSizeBytes != null && downloaded > expectedSizeBytes) {
+                                error("Update file is larger than release metadata")
+                            }
+                            output.write(buffer, 0, read)
                             onProgress(downloaded, totalBytes)
                         }
                     }
-                    if (totalBytes != null && downloaded != totalBytes) {
-                        error("Download failed")
+                    if (expectedSizeBytes != null && downloaded != expectedSizeBytes) {
+                        error("Update size does not match release metadata")
+                    }
+                    if (contentLength != null && downloaded != contentLength) {
+                        error("Download was interrupted")
                     }
                     clearOldUpdates(directory, assetSelector.fileExtensions, temp)
-                    Result.success(
-                        Files.move(
-                            temp,
-                            destination,
-                            StandardCopyOption.REPLACE_EXISTING
-                        ).toAbsolutePath().toString()
+                    val moved = Files.move(
+                        temp,
+                        destination,
+                        StandardCopyOption.REPLACE_EXISTING
                     )
+                    if (!Files.isRegularFile(moved, NOFOLLOW_LINKS)) {
+                        error("Downloaded update could not be saved")
+                    }
+                    Result.success(moved.toAbsolutePath().toString())
                 } finally {
                     Files.deleteIfExists(temp)
                 }
@@ -415,8 +539,12 @@ actual object AppUpdaterPlatform {
     actual fun openInstallPermissionSettings() = Unit
 
     actual fun installDownloadedUpdate(path: String): Result<Unit> = runCatching {
-        val updateFile = File(path)
-        check(updateFile.exists()) { "Downloaded update file is missing." }
+        val updatesDirectory = updateDirectory(DesktopUpdaterRuntime.dataDir().toPath())
+        val updateFile = validateUpdateInstallerPath(
+            updatePath = path,
+            updatesDirectory = updatesDirectory,
+            allowedExtensions = assetSelector.fileExtensions
+        ).toFile()
         launchInstaller(updateFile)
         scheduleAppExit()
     }

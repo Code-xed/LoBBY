@@ -11,6 +11,13 @@ enum class DeviceTransportUi(
     LAN("LAN", "LAN", "Local Wi-Fi or hotspot")
 }
 
+/** Short transport label shown on radar nodes so LAN and Wi-Fi Direct stay distinct. */
+fun DiscoveryTransportMode.radarTag(): String = when (this) {
+    DiscoveryTransportMode.LAN_MDNS -> "LAN"
+    DiscoveryTransportMode.WIFI_DIRECT -> "WI-FI DIRECT"
+    DiscoveryTransportMode.REMOTE_P2P -> "DIRECT P2P"
+}
+
 fun deviceTransportForHost(host: String): DeviceTransportUi = when {
     host.startsWith("remotep2p://") -> DeviceTransportUi.DIRECT_P2P
     host.startsWith("p2p://") -> DeviceTransportUi.WIFI_DIRECT

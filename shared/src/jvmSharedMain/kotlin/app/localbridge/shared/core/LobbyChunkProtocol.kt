@@ -32,11 +32,20 @@ object LobbyChunkProtocol {
     fun parseRoute(path: String): RouteCheck {
         val match = LobbyRoutes.TRANSFER_CHUNK.matchEntire(path)
             ?: return RouteCheck.Rejected(400, "Invalid chunk route")
+        val transferId = match.groupValues[1]
+        if (!LobbyRoutes.TRANSFER_ID.matches(transferId)) {
+            return RouteCheck.Rejected(400, "Invalid chunk route")
+        }
+        val fileIndex = match.groupValues[2].toIntOrNull()
+        val chunkIndex = match.groupValues[3].toIntOrNull()
+        if (fileIndex == null || fileIndex < 0 || chunkIndex == null || chunkIndex < 0) {
+            return RouteCheck.Rejected(400, "Invalid chunk route")
+        }
         return RouteCheck.Valid(
             ChunkRoute(
-                transferId = match.groupValues[1],
-                fileIndex = match.groupValues[2].toInt(),
-                chunkIndex = match.groupValues[3].toInt()
+                transferId = transferId,
+                fileIndex = fileIndex,
+                chunkIndex = chunkIndex
             )
         )
     }

@@ -126,7 +126,7 @@ object LobbyTransferFlow {
                 "declined" -> throw IOException("The receiving device declined the transfer")
                 "failed", "cancelled" ->
                     throw IOException("Receiver could not prepare the transfer")
-                "accepted", "receiving" -> {
+                "accepted", "receiving", "paused" -> {
                     val response = fetchTransferStatus()
                     return LobbyProtocolJson.requireAcceptedReceiver(
                         response = response,
@@ -142,6 +142,73 @@ object LobbyTransferFlow {
             state = fetchTransferStatus().optString("status", "pending")
         }
         throw IOException("Receiver did not respond to the transfer request")
+    }
+
+    /** Best-effort authenticated pause/resume notification to the receiving peer. */
+    fun setRemotePaused(
+        baseUrl: String,
+        transferId: String,
+        sessionKey: SecretKeySpec,
+        paused: Boolean
+    ): Boolean {
+        if (!LobbyRoutes.TRANSFER_ID.matches(transferId)) return false
+        val path = if (paused) LobbyApi.transferPause(transferId) else LobbyApi.transferResume(transferId)
+        return try {
+            val response = LobbyHttp.requestJson(baseUrl + path, "POST", null, sessionKey, 8_000)
+            val status = response.optString("status")
+            if (paused) status == "paused" else status in setOf("accepted", "receiving", "finalizing")
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Sends the completion request, waiting out receiver pauses and transient
+     * lock/network races without dropping the durable sender checkpoint.
+     */
+    fun completeTransfer(
+        baseUrl: String,
+        transferId: String,
+        sessionKey: SecretKeySpec,
+        isCancelled: () -> Boolean,
+        sleep: (Long) -> Unit = { Thread.sleep(it) }
+    ): JSONObject {
+        if (!LobbyRoutes.TRANSFER_ID.matches(transferId)) throw IOException("Invalid transfer id")
+        var attempt = 0
+        while (true) {
+            if (isCancelled()) throw InterruptedException("Transfer cancelled")
+            attempt++
+            try {
+                return LobbyHttp.requestJson(
+                    baseUrl + LobbyApi.transferComplete(transferId),
+                    "POST",
+                    "{}",
+                    sessionKey,
+                    300_000
+                )
+            } catch (error: IOException) {
+                val message = error.message.orEmpty()
+                val pausedConflict = message.contains("HTTP 409") &&
+                    message.contains("paused", ignoreCase = true)
+                val retryableConflict = message.contains("HTTP 409") &&
+                    (message.contains("being finalized", ignoreCase = true) ||
+                        message.contains("still being written", ignoreCase = true))
+                val retryableNetwork = !message.startsWith("HTTP ")
+                if (!pausedConflict && !retryableConflict && !(retryableNetwork && attempt < 5)) {
+                    throw error
+                }
+                val delay = when {
+                    pausedConflict -> 1_000L
+                    retryableConflict -> 750L
+                    else -> minOf(4_000L, 300L * (1L shl (attempt - 1).coerceAtMost(10)))
+                }
+                try {
+                    sleep(delay)
+                } catch (_: InterruptedException) {
+                    throw InterruptedException("Transfer cancelled")
+                }
+            }
+        }
     }
 
     fun uploadChunk(
@@ -165,13 +232,13 @@ object LobbyTransferFlow {
         },
         errorDetailMaxChars: Int? = 300,
         sleep: (Long) -> Unit = { Thread.sleep(it) },
+        maxPausedWaitMs: Long = Long.MAX_VALUE,
         onReceiverPaused: () -> Unit = {}
     ) {
         val path = LobbyApi.transferChunk(transferId, fileIndex, chunkIndex)
         val encryptedLength = LobbyCrypto.encryptedLength(length)
         var attempt = 0
         var pausedWaitMs = 0L
-        val maxPausedWaitMs = 10L * 60L * 1_000L
         var lastError: Exception? = null
         while (attempt < maxAttempts) {
             if (isCancelled()) throw InterruptedException("Transfer cancelled")
@@ -228,7 +295,7 @@ object LobbyTransferFlow {
                     if (code == 409 && detail?.contains("paused", ignoreCase = true) == true && pausedWaitMs < maxPausedWaitMs) {
                         if (attemptBytes > 0L) onBytesDelta(-attemptBytes)
                         attempt--
-                        pausedWaitMs += 1_000L
+                        if (pausedWaitMs <= Long.MAX_VALUE - 1_000L) pausedWaitMs += 1_000L
                         onReceiverPaused()
                         try {
                             sleep(1_000L)

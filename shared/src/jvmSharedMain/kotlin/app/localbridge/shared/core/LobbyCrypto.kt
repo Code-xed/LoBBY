@@ -11,6 +11,7 @@ import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
+import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import java.util.UUID
@@ -76,6 +77,14 @@ object LobbyCrypto {
 
     fun decodeKey(value: String): SecretKeySpec =
         SecretKeySpec(Base64.getMimeDecoder().decode(value), "AES")
+
+    fun encodePrivateKey(key: java.security.PrivateKey): String =
+        Base64.getEncoder().encodeToString(key.encoded)
+
+    fun decodePrivateKey(value: String): java.security.PrivateKey =
+        KeyFactory.getInstance("EC").generatePrivate(
+            PKCS8EncodedKeySpec(Base64.getMimeDecoder().decode(value))
+        )
 
     fun createSessionAuthHeader(key: SecretKeySpec, method: String, path: String): String {
         val timestamp = System.currentTimeMillis()

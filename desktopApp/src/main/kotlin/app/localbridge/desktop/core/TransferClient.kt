@@ -14,6 +14,7 @@ import app.localbridge.shared.core.LobbyBenchmarkFlow
 import app.localbridge.shared.core.LobbyBenchmarkTransport
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyHttp
+import app.localbridge.shared.core.LobbyOutgoingRecovery
 import app.localbridge.shared.core.LobbyOutgoingStore
 import app.localbridge.shared.core.LobbyPairingFlow
 import app.localbridge.shared.core.LobbySessionCheckpoint
@@ -166,6 +167,28 @@ class TransferClient(
                 sign = identityStore::sign
             )
             val senderEphemeral = outgoing.ephemeralKey
+            var activeCheckpoint = OutgoingCheckpoint(
+                transferId = newTransferId,
+                baseUrl = device.baseUrl,
+                receiverDeviceId = remoteId,
+                receiverName = device.name,
+                receiverPublicKey = remoteKey,
+                chunkSize = chunkSize,
+                sessionKeyBase64 = "",
+                totalBytes = totalBytes,
+                files = prepared.mapIndexed { index, info ->
+                    OutgoingFileCheckpoint(
+                        name = info.name,
+                        size = info.size,
+                        mimeType = info.mimeType,
+                        sourceRef = files[index].absolutePath
+                    )
+                },
+                createdAt = timestamp,
+                updatedAt = System.currentTimeMillis(),
+                pendingPrivateKeyBase64 = LobbyCrypto.encodePrivateKey(senderEphemeral.private)
+            )
+            outgoingStore?.save(activeCheckpoint)
             val created = requestJson(device.baseUrl + LobbyApi.TRANSFER_REQUEST, "POST", outgoing.requestJson)
             onProgress(
                 SendUiState(
@@ -195,28 +218,10 @@ class TransferClient(
                 local.deviceId,
                 remoteId
             )
-            outgoingStore?.save(
-                OutgoingCheckpoint(
-                    transferId = newTransferId,
-                    baseUrl = device.baseUrl,
-                    receiverDeviceId = remoteId,
-                    receiverName = device.name,
-                    receiverPublicKey = remoteKey,
-                    chunkSize = chunkSize,
-                    sessionKeyBase64 = LobbyCrypto.encodeKey(sessionKey),
-                    totalBytes = totalBytes,
-                    files = prepared.mapIndexed { index, info ->
-                        OutgoingFileCheckpoint(
-                            name = info.name,
-                            size = info.size,
-                            mimeType = info.mimeType,
-                            sourceRef = files[index].absolutePath
-                        )
-                    },
-                    createdAt = timestamp,
-                    updatedAt = System.currentTimeMillis()
-                )
-            )
+            activeCheckpoint = LobbyOutgoingRecovery.withSessionKey(activeCheckpoint, sessionKey)
+                .copy(updatedAt = System.currentTimeMillis())
+            outgoingStore?.save(activeCheckpoint)
+            val savedCheckpoint = activeCheckpoint
             val outcome = uploadChunksAndComplete(
                 baseUrl = device.baseUrl,
                 deviceName = device.name,
@@ -236,7 +241,15 @@ class TransferClient(
                     onProgress(state)
                 },
                 isPaused = isPaused,
-                isCancelled = isCancelled
+                isCancelled = isCancelled,
+                onPauseChanged = { paused ->
+                    activeCheckpoint = savedCheckpoint.copy(
+                        paused = paused,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    outgoingStore?.save(activeCheckpoint)
+                    notifyRemotePaused(activeCheckpoint.baseUrl, newTransferId, sessionKey, paused)
+                }
             )
             completed = true
             outgoingStore?.remove(newTransferId)
@@ -272,7 +285,8 @@ class TransferClient(
         checkpoint: OutgoingCheckpoint,
         onProgress: (SendUiState) -> Unit,
         isPaused: () -> Boolean,
-        isCancelled: () -> Boolean
+        isCancelled: () -> Boolean,
+        resolveDevice: () -> DiscoveredDevice? = { null }
     ): SendOutcome {
         val local = identityStore.identity()
         val tuning = transferTuning.normalized()
@@ -289,10 +303,28 @@ class TransferClient(
         }
         var progressFiles = prepared.map { SendFileUi(it.name, it.size) }
         var completed = false
+        var activeBaseUrl = checkpoint.baseUrl
         try {
             onProgress(SendUiState(checkpoint.receiverName, "Checking remote progress…", totalBytes = checkpoint.totalBytes))
-            val statusJson = requestJson(checkpoint.baseUrl + LobbyApi.transfer(checkpoint.transferId), "GET")
-            val remoteStatus = statusJson.optString("status", "")
+            val discovered = resolveDevice()?.takeIf {
+                it.deviceId == null || it.deviceId == checkpoint.receiverDeviceId
+            }
+            val candidates = listOfNotNull(discovered?.baseUrl, checkpoint.baseUrl).distinct()
+            var statusJson: JSONObject? = null
+            var lastError: Exception? = null
+            for (candidate in candidates) {
+                try {
+                    val response = requestJson(candidate + LobbyApi.transfer(checkpoint.transferId), "GET")
+                    LobbyOutgoingRecovery.verifyReceiver(checkpoint, response, local.deviceId)
+                    activeBaseUrl = candidate
+                    statusJson = response
+                    break
+                } catch (error: Exception) {
+                    lastError = error
+                }
+            }
+            val resolvedStatus = statusJson ?: throw lastError ?: IOException("Receiver is unreachable")
+            val remoteStatus = resolvedStatus.optString("status", "")
             if (remoteStatus == "completed") {
                 outgoingStore?.remove(checkpoint.transferId)
                 onProgress(
@@ -311,12 +343,43 @@ class TransferClient(
                 outgoingStore?.remove(checkpoint.transferId)
                 throw IOException("Receiver transfer is no longer resumable ($remoteStatus)")
             }
-            val remoteCompleted = LobbySessionCheckpoint.parseCompletedChunks(statusJson)
+            val acceptedStatus = if (remoteStatus == "pending") {
+                LobbyTransferFlow.awaitAcceptance(
+                    transferId = checkpoint.transferId,
+                    initialState = remoteStatus,
+                    expectedReceiverId = checkpoint.receiverDeviceId,
+                    senderId = local.deviceId,
+                    trustedReceiverKey = checkpoint.receiverPublicKey,
+                    fetchTransferStatus = { requestJson(activeBaseUrl + LobbyApi.transfer(checkpoint.transferId), "GET") },
+                    isCancelled = isCancelled,
+                    onWaiting = {
+                        onProgress(
+                            SendUiState(
+                                deviceName = checkpoint.receiverName,
+                                status = "Waiting for approval…",
+                                totalBytes = checkpoint.totalBytes,
+                                files = progressFiles
+                            )
+                        )
+                    }
+                )
+            } else {
+                resolvedStatus
+            }
+            val remoteCompleted = LobbySessionCheckpoint.parseCompletedChunks(acceptedStatus)
             val savedBenchmark = if (tuning.automaticBenchmark) benchmarkStore?.find(checkpoint.receiverDeviceId, "send") else null
             val schedule = LobbyTransferFlow.sendSchedule(tuning, savedBenchmark)
-            val sessionKey = LobbyCrypto.decodeKey(checkpoint.sessionKeyBase64)
+            val sessionKey = LobbyOutgoingRecovery.resolveSessionKey(checkpoint, acceptedStatus, local.deviceId)
+            var activeCheckpoint = LobbyOutgoingRecovery.withSessionKey(checkpoint, sessionKey).copy(
+                baseUrl = activeBaseUrl,
+                updatedAt = System.currentTimeMillis(),
+                paused = false
+            )
+            outgoingStore?.save(activeCheckpoint)
+            LobbyTransferFlow.setRemotePaused(activeBaseUrl, checkpoint.transferId, sessionKey, false)
+            val savedCheckpoint = activeCheckpoint
             val outcome = uploadChunksAndComplete(
-                baseUrl = checkpoint.baseUrl,
+                baseUrl = activeBaseUrl,
                 deviceName = checkpoint.receiverName,
                 transferId = checkpoint.transferId,
                 files = files,
@@ -334,7 +397,15 @@ class TransferClient(
                     onProgress(state)
                 },
                 isPaused = isPaused,
-                isCancelled = isCancelled
+                isCancelled = isCancelled,
+                onPauseChanged = { paused ->
+                    activeCheckpoint = savedCheckpoint.copy(
+                        paused = paused,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    outgoingStore?.save(activeCheckpoint)
+                    notifyRemotePaused(activeBaseUrl, checkpoint.transferId, sessionKey, paused)
+                }
             )
             completed = true
             outgoingStore?.remove(checkpoint.transferId)
@@ -342,11 +413,12 @@ class TransferClient(
         } catch (error: Exception) {
             if (!completed && (error is InterruptedException || isCancelled())) {
                 runCatching {
+                    val uri = runCatching { java.net.URI(activeBaseUrl) }.getOrNull()
                     cancelRemote(
                         DiscoveredDevice(
                             name = checkpoint.receiverName,
-                            host = java.net.URI(checkpoint.baseUrl).host ?: "127.0.0.1",
-                            port = java.net.URI(checkpoint.baseUrl).port.takeIf { it > 0 } ?: 0,
+                            host = uri?.host ?: "127.0.0.1",
+                            port = uri?.port?.takeIf { it > 0 } ?: 0,
                             sharePath = "/files",
                             deviceId = checkpoint.receiverDeviceId
                         ),
@@ -371,6 +443,20 @@ class TransferClient(
         }
     }
 
+    private fun notifyRemotePaused(
+        baseUrl: String,
+        transferId: String,
+        sessionKey: SecretKeySpec,
+        paused: Boolean
+    ) {
+        Thread({
+            runCatching { LobbyTransferFlow.setRemotePaused(baseUrl, transferId, sessionKey, paused) }
+        }, "LoBBY-pause-notify").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     private fun uploadChunksAndComplete(
         baseUrl: String,
         deviceName: String,
@@ -387,7 +473,8 @@ class TransferClient(
         initialCompleted: Map<Int, Set<Int>>,
         onProgress: (SendUiState) -> Unit,
         isPaused: () -> Boolean,
-        isCancelled: () -> Boolean
+        isCancelled: () -> Boolean,
+        onPauseChanged: (Boolean) -> Unit = {}
     ): SendOutcome {
         val fileBytes = Array(prepared.size) { index ->
             val done = LobbyWire.receivedBytesForChunks(
@@ -400,9 +487,16 @@ class TransferClient(
         val initialTotalDone = fileBytes.sumOf { it.get() }
         val transferred = AtomicLong(initialTotalDone)
         val abort = AtomicBoolean(false)
+        val pauseReported = AtomicBoolean(false)
         val startedAt = System.nanoTime()
         val progressLock = Any()
         var lastPublishAt = 0L
+
+        fun reportPause(paused: Boolean) {
+            if (if (paused) pauseReported.compareAndSet(false, true) else pauseReported.compareAndSet(true, false)) {
+                onPauseChanged(paused)
+            }
+        }
 
         fun publish(statusText: String, paused: Boolean = false, force: Boolean = false) {
             synchronized(progressLock) {
@@ -439,9 +533,11 @@ class TransferClient(
         fun awaitResume() {
             while (isPaused()) {
                 if (abort.get() || isCancelled()) throw InterruptedException("Transfer cancelled")
+                reportPause(true)
                 publish("Paused", paused = true, force = true)
                 Thread.sleep(150L)
             }
+            reportPause(false)
         }
 
         publish("Sending…", force = true)
@@ -494,11 +590,17 @@ class TransferClient(
                                             connectionHeader = "close",
                                             isCancelled = { abort.get() || isCancelled() },
                                             openInputStream = { block -> FileInputStream(files[fileIndex]).use(block) },
-                                            onReceiverPaused = { publish("Paused by receiver…", paused = true) }
+                                            onReceiverPaused = {
+                                                reportPause(true)
+                                                publish("Paused by receiver…", paused = true)
+                                            }
                                         )
                                         fileBytes[fileIndex].addAndGet(length)
                                         transferred.addAndGet(length)
-                                        if (!isPaused()) publish("Sending…")
+                                        if (!isPaused()) {
+                                            reportPause(false)
+                                            publish("Sending…")
+                                        }
                                     }
                                 } catch (error: Throwable) {
                                     errors.add(error)
@@ -525,13 +627,14 @@ class TransferClient(
                 chunkPool.shutdownNow()
             }
         }
+        awaitResume()
+        if (abort.get() || isCancelled()) throw InterruptedException("Transfer cancelled")
         publish("Finalizing…", force = true)
-        requestJson(
-            baseUrl + LobbyApi.transferComplete(transferId),
-            "POST",
-            "{}",
-            sessionKey,
-            readTimeoutMs = 300_000
+        LobbyTransferFlow.completeTransfer(
+            baseUrl = baseUrl,
+            transferId = transferId,
+            sessionKey = sessionKey,
+            isCancelled = { abort.get() || isCancelled() }
         )
         onProgress(
             SendUiState(

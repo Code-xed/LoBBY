@@ -25,6 +25,10 @@ object LobbyApi {
 
     fun transferCancel(transferId: String): String = "${transfer(transferId)}/cancel"
 
+    fun transferPause(transferId: String): String = "${transfer(transferId)}/pause"
+
+    fun transferResume(transferId: String): String = "${transfer(transferId)}/resume"
+
     fun transferChunk(transferId: String, fileIndex: Int, chunkIndex: Int): String =
         "${transfer(transferId)}/files/$fileIndex/chunks/$chunkIndex"
 

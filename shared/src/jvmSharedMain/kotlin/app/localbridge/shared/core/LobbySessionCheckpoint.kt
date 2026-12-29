@@ -3,6 +3,7 @@ package app.localbridge.shared.core
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * Shared checkpoint persistence, resume math, and orphan-session cleanup for
@@ -12,14 +13,32 @@ object LobbySessionCheckpoint {
     const val DEFAULT_SESSION_TTL_MS: Long = 24L * 60L * 60L * 1000L
     const val INCOMING_MANIFEST_FILE: String = "session.json"
     const val OUTGOING_MANIFEST_FILE: String = "outgoing.json"
+    const val MAX_MANIFEST_BYTES: Long = 2L * 1024L * 1024L
+    const val MIN_CHUNK_SIZE: Long = 1L * 1024L * 1024L
+    const val MAX_CHUNK_SIZE: Long = 32L * 1024L * 1024L
+    const val MAX_SESSION_FILES: Int = 2048
     private const val STALE_TEMP_AGE_MS: Long = 60L * 1000L
 
-    private val activeOrPausedStates = setOf("pending", "accepted", "receiving", "paused")
+    private val activeOrPausedStates = setOf("pending", "accepted", "receiving", "paused", "finalizing")
     private val acceptingChunksStates = setOf("accepted", "receiving")
 
     fun isActiveOrPausedState(state: String): Boolean = state in activeOrPausedStates
 
     fun isAcceptingChunksState(state: String): Boolean = state in acceptingChunksStates
+
+    fun isValidChunkSize(chunkSize: Long): Boolean =
+        chunkSize in MIN_CHUNK_SIZE..MAX_CHUNK_SIZE
+
+    /** Drops corrupt or out-of-range chunk indices when restoring a manifest. */
+    fun validatedCompletedChunks(fileSize: Long, chunkSize: Long, raw: Collection<Int>): MutableSet<Int> {
+        val result = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+        if (fileSize <= 0L || !isValidChunkSize(chunkSize)) return result
+        val count = LobbyWire.chunkCount(fileSize, chunkSize)
+        raw.forEach { index ->
+            if (index in 0 until count) result.add(index)
+        }
+        return result
+    }
 
     fun isExpired(
         createdAt: Long,
@@ -73,13 +92,20 @@ object LobbySessionCheckpoint {
         return result
     }
 
-    /** Writes [content] via a sibling `.tmp` file so crashes never truncate manifests. */
+    /** Writes [content] via a synced sibling `.tmp` file so crashes never truncate manifests. */
     fun writeAtomic(target: File, content: String): Boolean {
         val parent = target.parentFile ?: return false
         if (!parent.exists() && !parent.mkdirs()) return false
+        if (LobbyFileSafety.isSymbolicLink(target) || LobbyFileSafety.isSymbolicLink(parent)) return false
         val temp = File(parent, "${target.name}.tmp")
         return try {
-            temp.writeText(content, Charsets.UTF_8)
+            if (LobbyFileSafety.isSymbolicLink(temp)) return false
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            FileOutputStream(temp).use { output ->
+                output.write(bytes)
+                output.flush()
+                output.fd.sync()
+            }
             if (!temp.renameTo(target)) {
                 target.delete()
                 if (!temp.renameTo(target)) {
@@ -124,13 +150,18 @@ object LobbySessionCheckpoint {
             }
             val id = entry.name
             if (id in activeIds) continue
-            val manifestFile = File(entry, manifestFileName)
-            val manifestIsSafe = manifestFile.isFile && !LobbyFileSafety.isSymbolicLink(manifestFile)
+            val manifestFile = runCatching {
+                LobbyFileSafety.directChild(entry, manifestFileName)
+            }.getOrNull()
+            val manifestIsSafe = manifestFile != null &&
+                manifestFile.isFile &&
+                !LobbyFileSafety.isSymbolicLink(manifestFile) &&
+                manifestFile.length() <= MAX_MANIFEST_BYTES
             val shouldDelete = if (!LobbyRoutes.TRANSFER_ID.matches(id) || !manifestIsSafe) {
                 true
             } else {
                 try {
-                    val json = JSONObject(manifestFile.readText(Charsets.UTF_8))
+                    val json = JSONObject(manifestFile!!.readText(Charsets.UTF_8))
                     val state = json.optString("state", "pending")
                     val createdAt = json.optLong("createdAt", 0L)
                     val updatedAt = json.optLong("updatedAt", createdAt)

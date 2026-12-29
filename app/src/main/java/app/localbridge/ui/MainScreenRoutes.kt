@@ -787,7 +787,12 @@ internal fun MainScreenRoutes(
                         },
                         onResumeSend = { transferId ->
                             transfer.resumableSends.firstOrNull { it.transferId == transferId }?.let { checkpoint ->
-                                transfer.resumeTransfer(checkpoint, runOnUi)
+                                transfer.resumeTransfer(checkpoint, runOnUi) {
+                                    allRecipients.firstOrNull {
+                                        it.deviceId == checkpoint.receiverDeviceId &&
+                                            !it.host.startsWith("remotep2p://")
+                                    }
+                                }
                             }
                         },
                         onDiscardResumableSend = { transferId ->

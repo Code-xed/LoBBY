@@ -61,12 +61,12 @@ internal fun sanitizeFileName(raw: String): String {
     return name.take(180).ifBlank { "lobby-file" }
 }
 
-internal fun uniqueFile(directory: File, original: String): File {
+internal fun uniqueFile(directory: File, original: String, reserved: Set<String> = emptySet()): File {
     directory.mkdirs()
     val safe = sanitizeFileName(original)
     val name = LobbyFileNames.uniqueName(
         original = safe,
-        exists = { candidate -> File(directory, candidate).exists() },
+        exists = { candidate -> candidate in reserved || File(directory, candidate).exists() },
         onExhausted = {
             val dot = safe.lastIndexOf('.')
             val base = if (dot > 0) safe.substring(0, dot) else safe

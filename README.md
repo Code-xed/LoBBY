@@ -131,7 +131,7 @@ Android app screenshots — the Windows and Linux desktop clients share the same
 
 - **Android hotspot auto-switching:** Third-party Android apps cannot programmatically switch `SoftApConfiguration` (`2.4 GHz` ↔ `5 GHz` / Wi-Fi 6) without privileged permissions; LoBBY detects mismatches and links to Hotspot settings.
 - **Platform backends:** `:shared` compiles for Android, Desktop JVM, and iOS targets. Native LAN/Wi-Fi Direct and Direct P2P backends are bundled for **Android, Windows, and Linux**; iOS still uses stub ports and macOS has no packaged app yet.
-- **Process-death sender resume:** Live pause/resume, transient retries, and receiver-side session restoration work, while durable sender resume across full app process kills is not yet persisted.
+- **Process-death resume:** Sender checkpoints and receiver session manifests are persisted so interrupted, paused, or crashed transfers can resume from the Transfers screen. Source files must still be available on the sender when resuming.
 - **Browser-only clients:** Browser-only devices aren't mDNS-discoverable and connect via the local URL or QR code.
 - **Android-specific helpers:** Wi-Fi band/hotspot helpers, Share Sheet intake, SAF pickers, haptics, and mobile permissions are Android-only by design.
 
@@ -139,7 +139,7 @@ Android app screenshots — the Windows and Linux desktop clients share the same
 
 - [ ] Switchable **Wi-Fi Direct (`5 GHz`)** direct P2P transfer mode (`WifiP2pManager`)
 - [ ] Optional **Shizuku** hotspot band auto-tuning
-- [ ] Durable sender chunk checkpoints across process restarts
+- [x] Durable sender chunk checkpoints across process restarts
 - [ ] macOS desktop packaging and iOS discovery/transfer backends
 - [ ] TLS/HTTPS for native transfer control metadata
 - [ ] Richer pre-accept previews for video and additional formats, plus Compose macrobenchmark profiles

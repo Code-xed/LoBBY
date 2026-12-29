@@ -16,18 +16,23 @@ import app.localbridge.shared.core.LobbyTransferProtocol
 import app.localbridge.shared.core.LobbyWire
 import app.localbridge.shared.core.OutgoingCheckpoint
 import app.localbridge.shared.core.OutgoingFileCheckpoint
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.nio.file.Path
 import java.util.UUID
+import javax.crypto.spec.SecretKeySpec
 
 class LobbyResumeTest {
     @TempDir
@@ -141,7 +146,7 @@ class LobbyResumeTest {
             receiverName = "Laptop",
             receiverPublicKey = "pub-key",
             chunkSize = 4L * 1024L * 1024L,
-            sessionKeyBase64 = "c2VjcmV0",
+            sessionKeyBase64 = LobbyCrypto.encodeKey(SecretKeySpec(ByteArray(32) { 7 }, "AES")),
             totalBytes = 12345L,
             files = listOf(OutgoingFileCheckpoint("photo.jpg", 12345L, "image/jpeg", "/tmp/photo.jpg")),
             createdAt = now,
@@ -163,6 +168,134 @@ class LobbyResumeTest {
         assertTrue(store.save(checkpoint))
         store.remove(id)
         assertFalse(root.exists())
+    }
+
+    @Test
+    fun `outgoing store rejects unsafe or malformed checkpoints and round-trips pending keys`() {
+        val root = temp.resolve("outgoing-validate").toFile()
+        val store = LobbyOutgoingStore(root)
+        val id = "abcdef0123456789abcdef0123456789"
+        val now = 60_000L
+        val key = LobbyCrypto.encodeKey(SecretKeySpec(ByteArray(32) { 3 }, "AES"))
+        val valid = OutgoingCheckpoint(
+            transferId = id,
+            baseUrl = "http://127.0.0.1:42424",
+            receiverDeviceId = "peer-1",
+            receiverName = "Laptop",
+            receiverPublicKey = "pub-key",
+            chunkSize = 4L * 1024L * 1024L,
+            sessionKeyBase64 = key,
+            totalBytes = 12345L,
+            files = listOf(OutgoingFileCheckpoint("photo.jpg", 12345L, "image/jpeg", "/tmp/photo.jpg")),
+            createdAt = now,
+            updatedAt = now
+        )
+        assertFalse(store.save(valid.copy(baseUrl = "http://127.0.0.1:42424/../evil")))
+        assertFalse(store.save(valid.copy(sessionKeyBase64 = "c2VjcmV0")))
+        assertFalse(store.save(valid.copy(chunkSize = 512L)))
+        assertFalse(store.save(valid.copy(totalBytes = 1L)))
+        assertFalse(store.save(valid.copy(receiverPublicKey = "")))
+        assertFalse(store.save(valid.copy(files = listOf(OutgoingFileCheckpoint("../escape", 12345L, "image/jpeg", "/tmp/photo.jpg")))))
+        assertFalse(store.save(valid.copy(files = listOf(OutgoingFileCheckpoint("a.jpg", 12345L, "image/jpeg", "")))))
+
+        assertTrue(store.save(valid))
+        val ephemeral = LobbyCrypto.createEphemeralKeyPair()
+        val pending = valid.copy(
+            transferId = "bcdef0123456789abcdef0123456789a",
+            sessionKeyBase64 = "",
+            pendingPrivateKeyBase64 = LobbyCrypto.encodePrivateKey(ephemeral.private),
+            paused = true
+        )
+        assertTrue(store.save(pending))
+        val loaded = store.load(pending.transferId, nowMs = now + 100L, ttlMs = 1_000L)
+        assertEquals(pending, loaded)
+        assertTrue(loaded!!.isPending())
+    }
+
+    @Test
+    fun `receiver rejects tampered restore paths and recovers finalizing plan on complete retry`() {
+        val identityDir = temp.resolve("restore-identity").toFile().apply { mkdirs() }
+        val downloadDir = temp.resolve("restore-downloads").toFile().apply { mkdirs() }
+        val historyDir = temp.resolve("restore-history").toFile().apply { mkdirs() }
+        val identityStore = IdentityStore(identityDir)
+        val historyStore = HistoryStore(historyDir)
+        val sessionKey = SecretKeySpec(ByteArray(32) { 9 }, "AES")
+        val created = System.currentTimeMillis()
+        val root = File(downloadDir, ".lobby-incoming").apply { mkdirs() }
+
+        fun writeManifest(
+            id: String,
+            state: String,
+            size: Long,
+            tempPath: String,
+            destination: String? = null
+        ) {
+            val folder = File(root, id).apply { mkdirs() }
+            val fileJson = JSONObject()
+                .put("name", "file.bin")
+                .put("size", size)
+                .put("mime", "application/octet-stream")
+                .put("tempPath", tempPath)
+                .put("completed", JSONArray().put(0))
+            if (destination != null) fileJson.put("destination", destination)
+            val manifest = JSONObject()
+                .put("id", id)
+                .put("senderId", "sender-1")
+                .put("senderName", "Sender")
+                .put("senderPublicKey", "sender-key")
+                .put("chunkSize", 1L * 1024L * 1024L)
+                .put("sessionKey", LobbyCrypto.encodeKey(sessionKey))
+                .put("receiverEphemeralPublicKey", "eph")
+                .put("receiverEphemeralSignature", "sig")
+                .put("totalBytes", size)
+                .put("createdAt", created)
+                .put("updatedAt", created)
+                .put("state", state)
+                .put("files", JSONArray().put(fileJson))
+            assertTrue(
+                LobbySessionCheckpoint.writeAtomic(
+                    File(folder, LobbySessionCheckpoint.INCOMING_MANIFEST_FILE),
+                    manifest.toString()
+                )
+            )
+        }
+
+        val badId = "0123456789abcdef0123456789abcdef"
+        val outside = temp.resolve("outside.part").toFile().apply { writeBytes(ByteArray(8) { 1 }) }
+        val outsideBefore = outside.readBytes()
+        writeManifest(badId, "receiving", 8L, outside.absolutePath)
+
+        val goodId = "1123456789abcdef0123456789abcdef"
+        val payload = ByteArray(20) { (it + 1).toByte() }
+        val destination = File(downloadDir, "recovered.bin").apply { writeBytes(payload) }
+        val staged = File(downloadDir, ".lobby-$goodId-0.part")
+        writeManifest(goodId, "finalizing", payload.size.toLong(), staged.absolutePath, destination = "recovered.bin")
+
+        val server = TransferServer(
+            identityStore = identityStore,
+            downloadDir = downloadDir,
+            deviceName = "LoBBY-Rx",
+            historyStore = historyStore,
+            port = 0
+        )
+        val port = server.start(0)
+        try {
+            assertTrue(server.pendingOffers().isEmpty())
+            assertEquals(outsideBefore.toList(), outside.readBytes().toList())
+            val base = "http://127.0.0.1:$port"
+            val response = LobbyHttp.requestJson(
+                base + LobbyApi.transferComplete(goodId),
+                "POST",
+                "{}",
+                sessionKey
+            )
+            assertEquals("completed", response.getString("status"))
+            assertTrue(destination.readBytes().contentEquals(payload))
+            assertTrue(historyStore.load().any { it.id == goodId && it.status == "completed" })
+            assertFalse(File(root, goodId).exists())
+        } finally {
+            server.stop()
+        }
     }
 
     @Test
@@ -244,6 +377,13 @@ class LobbyResumeTest {
             openInputStream = { block -> FileInputStream(sourceFile).use(block) }
         )
 
+        assertThrows(IOException::class.java) {
+            LobbyHttp.requestJson(device1.baseUrl + LobbyApi.transferPause(transferId), "POST")
+        }
+        assertTrue(LobbyTransferFlow.setRemotePaused(device1.baseUrl, transferId, sessionKey, true))
+        assertEquals("paused", LobbyHttp.requestJson(device1.baseUrl + LobbyApi.transfer(transferId), "GET").getString("status"))
+        assertTrue(LobbyTransferFlow.setRemotePaused(device1.baseUrl, transferId, sessionKey, false))
+        assertEquals("receiving", LobbyHttp.requestJson(device1.baseUrl + LobbyApi.transfer(transferId), "GET").getString("status"))
         assertEquals("paused", receiver1.setTransferPaused(transferId, true))
         val pausedStatus = LobbyHttp.requestJson(device1.baseUrl + LobbyApi.transfer(transferId), "GET")
         assertEquals("paused", pausedStatus.getString("status"))

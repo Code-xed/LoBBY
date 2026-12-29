@@ -51,17 +51,24 @@ The native protocol is versioned under `/api/lobby/v1/` and remains HTTP-based:
    replay nonces.
 6. `POST /transfers/{id}/complete` verifies that all chunks arrived and commits
    staged files into the configured destination. `POST /cancel` cancels an
-   active session.
+   active session. `POST /pause` and `POST /resume` are authenticated session
+   routes used by senders to mirror local pause/resume state on the receiver.
 
 Chunks are written to temporary app-private files. The receiver validates the
-AES-GCM tag before writing plaintext to the staged file. Completed files are
-then copied to temporary destination entries and renamed into place, with
-filename conflicts resolved without overwriting an existing file.
+AES-GCM tag before writing plaintext to the staged file. Before moving any
+file into the destination, the receiver persists a `finalizing` manifest that
+records the planned destination name for every file. Finalization then moves
+staged files and reconciles idempotently on completion retry, so a crash
+between moves neither duplicates files nor overwrites an existing destination.
+Filename conflicts are resolved without overwriting existing files.
 
-The receiver persists transfer manifests and completed chunk indexes so the
-receiving service can restore incomplete sessions after its process restarts.
-The sender retries failed chunks while its transfer operation remains alive;
-durable sender-side resume after process death/relaunch is not yet implemented.
+The receiver persists transfer manifests, completed chunk indexes, pause state,
+and finalization plans so incomplete sessions restore after restart or crash.
+The sender persists durable outgoing checkpoints: a pending checkpoint with a
+temporary ephemeral key is written before the transfer request, then finalized
+with the derived session key after acceptance. Paused or interrupted sends can
+resume missing chunks after process death once the receiver is reachable again,
+verifying the receiver session signature before continuing.
 
 ## Parallel transfer scheduler
 

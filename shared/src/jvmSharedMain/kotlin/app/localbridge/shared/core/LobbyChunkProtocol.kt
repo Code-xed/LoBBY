@@ -113,7 +113,8 @@ object LobbyChunkProtocol {
 
     fun checkCompletionStart(state: String): CompletionCheck = when (state) {
         "completed" -> CompletionCheck.AlreadyCompleted
-        "accepted", "receiving" -> CompletionCheck.Ready
+        "accepted", "receiving", "finalizing" -> CompletionCheck.Ready
+        "paused" -> CompletionCheck.Rejected(409, "Transfer is paused")
         else -> CompletionCheck.Rejected(409, "Transfer is not active")
     }
 

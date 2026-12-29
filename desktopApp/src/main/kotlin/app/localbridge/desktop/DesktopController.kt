@@ -550,7 +550,12 @@ class DesktopController(
                     checkpoint = checkpoint,
                     onProgress = { state -> sendStateCache = state },
                     isPaused = { sendPaused.get() },
-                    isCancelled = { sendCancel.get() }
+                    isCancelled = { sendCancel.get() },
+                    resolveDevice = {
+                        discovered.firstOrNull {
+                            it.deviceId == checkpoint.receiverDeviceId && !it.host.startsWith("remotep2p://")
+                        }
+                    }
                 )
                 val now = System.currentTimeMillis()
                 outcome.files.forEach { file ->

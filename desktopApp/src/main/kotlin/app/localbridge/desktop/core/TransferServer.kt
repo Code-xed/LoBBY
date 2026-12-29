@@ -11,6 +11,7 @@ import app.localbridge.shared.core.LobbyBenchmarkProtocol
 import app.localbridge.shared.core.LobbyBenchmarkStore
 import app.localbridge.shared.core.LobbyChunkProtocol
 import app.localbridge.shared.core.LobbyCrypto
+import app.localbridge.shared.core.LobbyFileSafety
 import app.localbridge.shared.core.LobbyHttpLimits
 import app.localbridge.shared.core.LobbyIdentityCrypto
 import app.localbridge.shared.core.LobbyJsonIntegrity
@@ -32,6 +33,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.net.InetSocketAddress
@@ -102,7 +104,8 @@ class TransferServer(
         val meta: TransferFileInfo,
         val temp: File,
         val completedChunks: MutableSet<Int> = ConcurrentHashMap.newKeySet(),
-        val inFlightChunks: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+        val inFlightChunks: MutableSet<Int> = ConcurrentHashMap.newKeySet(),
+        @Volatile var destinationName: String? = null
     ) {
         fun receivedBytes(chunkSize: Long): Long =
             LobbyWire.receivedBytesForChunks(completedChunks, chunkSize, meta.size)
@@ -212,6 +215,11 @@ class TransferServer(
         https = null
         webdavTlsPort = null
         webdavTlsError = null
+        incomingTransfers.values.forEach { incoming ->
+            if (LobbySessionCheckpoint.isActiveOrPausedState(incoming.state)) {
+                runCatching { persistIncomingTransfer(incoming) }
+            }
+        }
         incomingTransfers.clear()
         pendingPairs.clear()
         usedTransferIds.clear()
@@ -220,7 +228,7 @@ class TransferServer(
     }
 
     fun pendingOffers(): List<IncomingTransferInfo> = incomingTransfers.values
-        .filter { LobbySessionCheckpoint.isActiveOrPausedState(it.state) }
+        .filter { it.state != "finalizing" && LobbySessionCheckpoint.isActiveOrPausedState(it.state) }
         .sortedBy { it.createdAt }
         .map {
             IncomingTransferInfo(
@@ -267,7 +275,7 @@ class TransferServer(
         val incoming = incomingTransfers[id] ?: return "expired"
         synchronized(incoming) {
             if (paused) {
-                if (incoming.state !in setOf("accepted", "receiving")) return incoming.state
+                if (incoming.state !in setOf("accepted", "receiving") || incoming.finalizing.get()) return incoming.state
                 incoming.state = "paused"
                 incoming.speedBytesPerSecond = 0.0
             } else {
@@ -280,6 +288,45 @@ class TransferServer(
         }
         onIncomingChanged?.invoke()
         return incoming.state
+    }
+
+    private fun handlePause(exchange: HttpExchange, path: String, paused: Boolean) {
+        val suffix = if (paused) "/pause" else "/resume"
+        val id = path.removePrefix("$API/transfers/").removeSuffix(suffix)
+        if (!LobbyRoutes.TRANSFER_ID.matches(id)) {
+            return respondError(exchange, 404, "Transfer not found")
+        }
+        val incoming = incomingTransfers[id]
+            ?: return respondError(exchange, 404, "Transfer not found")
+        if (!verifySession(incoming, exchange, path)) {
+            return respondError(exchange, 403, "Transfer session authentication failed")
+        }
+        synchronized(incoming) {
+            if (paused) {
+                if (incoming.state in setOf("accepted", "receiving") && !incoming.finalizing.get()) {
+                    incoming.state = "paused"
+                    incoming.speedBytesPerSecond = 0.0
+                    persistIncomingTransfer(incoming)
+                } else if (incoming.state == "paused") {
+                    // Already paused: idempotent.
+                } else if (incoming.state == "finalizing" || incoming.finalizing.get()) {
+                    return respondError(exchange, 409, "Transfer is being finalized")
+                } else {
+                    return respondError(exchange, 409, "Transfer is not active")
+                }
+            } else {
+                if (incoming.state == "paused") {
+                    incoming.state = "receiving"
+                    incoming.lastSpeedBytes = incoming.completedBytes.get()
+                    incoming.lastSpeedAt = System.nanoTime()
+                    persistIncomingTransfer(incoming)
+                } else if (incoming.state !in setOf("accepted", "receiving", "finalizing")) {
+                    return respondError(exchange, 409, "Transfer is not active")
+                }
+            }
+        }
+        onIncomingChanged?.invoke()
+        respondJson(exchange, JSONObject().put("status", incoming.state))
     }
 
     fun decideTransfer(id: String, accept: Boolean): String {
@@ -363,6 +410,12 @@ class TransferServer(
 
                 method == "POST" && path.startsWith("$API/transfers/") && path.endsWith("/cancel") ->
                     handleCancel(exchange, path)
+
+                method == "POST" && path.startsWith("$API/transfers/") && path.endsWith("/pause") ->
+                    handlePause(exchange, path, paused = true)
+
+                method == "POST" && path.startsWith("$API/transfers/") && path.endsWith("/resume") ->
+                    handlePause(exchange, path, paused = false)
 
                 method == "GET" && path.startsWith("$API/transfers/") ->
                     handleStatus(exchange, path)
@@ -667,7 +720,11 @@ class TransferServer(
             if (file.completedChunks.add(chunkIndex)) {
                 incoming.completedBytes.addAndGet(expectedLength)
             }
-            incoming.state = "receiving"
+            synchronized(incoming) {
+                if (incoming.state == "accepted" || incoming.state == "receiving") {
+                    incoming.state = "receiving"
+                }
+            }
             updateSpeed(incoming)
             val nowNanos = System.nanoTime()
             if (nowNanos - incoming.lastPersistAtNanos >= 1_000_000_000L) {
@@ -709,21 +766,33 @@ class TransferServer(
             if (!LobbyChunkProtocol.awaitInFlightChunks { incoming.fileStates.any { it.inFlightChunks.isNotEmpty() } }) {
                 return respondError(exchange, 409, "Transfer chunks are still being written; retry completion")
             }
-            val allPresent = LobbyChunkProtocol.hasAllChunks(
-                incoming.fileStates.map { LobbyChunkProtocol.FileChunkState(it.meta.size, it.completedChunks.size) },
-                incoming.chunkSize
-            )
-            if (!allPresent) {
-                return respondError(exchange, 409, "Some chunks are still missing")
-            }
-            val destinations = mutableListOf<File>()
-            incoming.fileStates.forEach { file ->
-                val destination = uniqueFile(downloadDir, file.meta.name)
-                if (!file.temp.renameTo(destination)) {
-                    file.temp.copyTo(destination, overwrite = true)
-                    file.temp.delete()
+            if (incoming.state != "finalizing") {
+                val allPresent = LobbyChunkProtocol.hasAllChunks(
+                    incoming.fileStates.map { LobbyChunkProtocol.FileChunkState(it.meta.size, it.completedChunks.size) },
+                    incoming.chunkSize
+                )
+                if (!allPresent) {
+                    return respondError(exchange, 409, "Some chunks are still missing")
                 }
-                destinations += destination
+                val reserved = mutableSetOf<String>()
+                synchronized(incoming) {
+                    incoming.fileStates.forEach { file ->
+                        val planned = uniqueFile(downloadDir, file.meta.name, reserved)
+                        val safeName = LobbyFileSafety.directChild(downloadDir, planned.name).name
+                        file.destinationName = safeName
+                        reserved += safeName
+                    }
+                    incoming.state = "finalizing"
+                }
+                persistIncomingTransfer(incoming)
+            } else if (incoming.fileStates.any { it.destinationName.isNullOrBlank() }) {
+                throw IllegalStateException("Missing finalization plan")
+            }
+            val destinations = completeFinalization(incoming)
+            incoming.state = "completed"
+            persistIncomingTransfer(incoming)
+            destinations.forEachIndexed { index, destination ->
+                val file = incoming.fileStates[index]
                 historyStore.add(
                     TransferHistoryEntry(
                         id = incoming.id,
@@ -738,19 +807,80 @@ class TransferServer(
                     )
                 )
             }
-            incoming.state = "completed"
-            persistIncomingTransfer(incoming)
             onIncomingChanged?.invoke()
             onTransferCompleted?.invoke(incoming.senderName, destinations)
             respondJson(exchange, JSONObject().put("status", "completed").put("files", destinations.size))
         } catch (error: Exception) {
-            incoming.state = "failed"
-            persistIncomingTransfer(incoming)
+            if (incoming.state == "finalizing") {
+                runCatching { persistIncomingTransfer(incoming) }
+            }
             onIncomingChanged?.invoke()
             respondError(exchange, 500, error.message ?: "Could not finalize received files")
         } finally {
             incoming.finalizing.set(false)
         }
+    }
+
+    private fun completeFinalization(incoming: Incoming): List<File> {
+        if (incoming.fileStates.isEmpty()) throw IllegalStateException("Transfer has no staged files")
+        val seen = mutableSetOf<String>()
+        val destinations = mutableListOf<File>()
+        incoming.fileStates.forEachIndexed { index, file ->
+            val rawName = file.destinationName?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Missing finalization plan for ${file.meta.name}")
+            val destination = LobbyFileSafety.directChild(downloadDir, rawName)
+            if (!seen.add(destination.name)) throw IllegalStateException("Duplicate finalization target ${destination.name}")
+            if (destination.exists()) {
+                val committed = !LobbyFileSafety.isSymbolicLink(destination) &&
+                    destination.isFile &&
+                    destination.length() == file.meta.size
+                if (!committed) throw IllegalStateException("A file named ${destination.name} appeared during transfer finalization")
+                if (file.temp.exists() &&
+                    runCatching { file.temp.canonicalFile != destination.canonicalFile }.getOrDefault(true)
+                ) {
+                    if (!LobbyFileSafety.isSymbolicLink(file.temp)) runCatching { file.temp.delete() }
+                }
+                destinations += destination
+                return@forEachIndexed
+            }
+            val temp = file.temp
+            if (!temp.isFile || LobbyFileSafety.isSymbolicLink(temp) || temp.length() != file.meta.size) {
+                throw IllegalStateException("Missing staged data for ${file.meta.name}")
+            }
+            if (!temp.renameTo(destination)) {
+                val copyTemp = LobbyFileSafety.safeChildFile(
+                    downloadDir,
+                    ".lobby-${incoming.id}-$index.copy.part"
+                )
+                try {
+                    if (copyTemp.exists() && !copyTemp.delete()) {
+                        throw IllegalStateException("Could not clear previous copy staging file")
+                    }
+                    FileInputStream(temp).use { input ->
+                        FileOutputStream(copyTemp).use { output ->
+                            input.copyTo(output, 1024 * 1024)
+                            output.flush()
+                            output.fd.sync()
+                        }
+                    }
+                    if (!copyTemp.isFile || copyTemp.length() != file.meta.size) {
+                        throw IllegalStateException("Could not stage ${destination.name}")
+                    }
+                    if (!copyTemp.renameTo(destination)) {
+                        throw IllegalStateException("Could not finalize ${destination.name}")
+                    }
+                } catch (error: Exception) {
+                    runCatching { copyTemp.delete() }
+                    throw error
+                }
+                if (temp.isFile && !LobbyFileSafety.isSymbolicLink(temp)) runCatching { temp.delete() }
+            }
+            if (!destination.isFile || LobbyFileSafety.isSymbolicLink(destination) || destination.length() != file.meta.size) {
+                throw IllegalStateException("Could not finalize ${destination.name}")
+            }
+            destinations += destination
+        }
+        return destinations
     }
 
     private fun handleCancel(exchange: HttpExchange, path: String) {
@@ -780,6 +910,9 @@ class TransferServer(
             }
             if (incoming.state in setOf("declined", "cancelled", "failed")) {
                 return respondJson(exchange, JSONObject().put("status", incoming.state))
+            }
+            if (incoming.state == "finalizing" || incoming.finalizing.get()) {
+                return respondError(exchange, 409, "Transfer is being finalized")
             }
         }
         incoming.state = "cancelled"
@@ -820,7 +953,7 @@ class TransferServer(
     @Synchronized
     private fun persistIncomingTransfer(incoming: Incoming) {
         if (!LobbySessionCheckpoint.isActiveOrPausedState(incoming.state)) {
-            sessionFolder(incoming.id).deleteRecursively()
+            LobbyFileSafety.deleteRecursivelyNoFollow(sessionFolder(incoming.id))
             val root = sessionRoot()
             if (root.exists() && root.listFiles()?.isEmpty() == true) {
                 root.delete()
@@ -840,6 +973,7 @@ class TransferServer(
                     .put("mime", fileInfo.mimeType)
                     .apply {
                         fileState?.temp?.absolutePath?.let { put("tempPath", it) }
+                        fileState?.destinationName?.let { put("destination", it) }
                     }
                     .put("completed", JSONArray().apply { completed.sorted().forEach { put(it) } })
             )
@@ -873,63 +1007,91 @@ class TransferServer(
         )
         root.listFiles()?.filter { it.isDirectory }?.forEach { folder ->
             runCatching {
-                val manifestFile = File(folder, LobbySessionCheckpoint.INCOMING_MANIFEST_FILE)
-                if (!manifestFile.isFile) return@runCatching
+                if (LobbyFileSafety.isSymbolicLink(folder)) return@runCatching
+                val manifestFile = LobbyFileSafety.directChild(folder, LobbySessionCheckpoint.INCOMING_MANIFEST_FILE)
+                if (!manifestFile.isFile || LobbyFileSafety.isSymbolicLink(manifestFile)) return@runCatching
+                if (manifestFile.length() > LobbySessionCheckpoint.MAX_MANIFEST_BYTES) return@runCatching
                 val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
                 val id = manifest.getString("id")
-                if (!LobbyRoutes.TRANSFER_ID.matches(id)) return@runCatching
+                if (!LobbyRoutes.TRANSFER_ID.matches(id) || id != folder.name) return@runCatching
                 val state = manifest.optString("state", "pending")
                 if (!LobbySessionCheckpoint.isActiveOrPausedState(state)) {
-                    folder.deleteRecursively()
+                    LobbyFileSafety.deleteRecursivelyNoFollow(folder)
                     return@runCatching
                 }
                 val chunkSize = manifest.getLong("chunkSize")
+                require(LobbySessionCheckpoint.isValidChunkSize(chunkSize))
                 val filesJson = manifest.getJSONArray("files")
+                require(filesJson.length() in 1..LobbySessionCheckpoint.MAX_SESSION_FILES)
                 val metas = mutableListOf<TransferFileInfo>()
                 val fileStates = mutableListOf<IncomingFile>()
                 var received = 0L
                 for (index in 0 until filesJson.length()) {
                     val item = filesJson.getJSONObject(index)
-                    val name = app.localbridge.shared.sanitizeIncomingFileName(item.getString("name"))
+                    val rawName = item.getString("name")
+                    require(rawName.isNotBlank() && rawName.length <= 1024)
+                    val name = app.localbridge.shared.sanitizeIncomingFileName(rawName)
                     val size = item.getLong("size")
+                    require(size >= 0L)
                     val mime = item.optString("mime", "application/octet-stream")
+                    require(mime.isNotBlank() && mime.length <= 255)
                     val savedTempPath = item.optString("tempPath", "")
-                    val temp = if (savedTempPath.isNotBlank()) {
-                        File(savedTempPath).takeIf { it.isFile }
-                            ?: File(downloadDir, ".lobby-$id-$index.part")
-                    } else {
-                        File(downloadDir, ".lobby-$id-$index.part")
-                    }
-                    val completed = ConcurrentHashMap.newKeySet<Int>()
+                    val temp = resolveRestoredTemp(id, index, savedTempPath)
+                        ?: throw IllegalStateException("Unsafe staging path")
+                    val rawCompleted = mutableListOf<Int>()
                     val completedArray = item.optJSONArray("completed") ?: JSONArray()
                     for (chunkIndex in 0 until completedArray.length()) {
                         val value = completedArray.optInt(chunkIndex, -1)
-                        if (value >= 0) completed.add(value)
+                        if (value >= 0) rawCompleted += value
+                    }
+                    val completed = LobbySessionCheckpoint.validatedCompletedChunks(size, chunkSize, rawCompleted)
+                    val destinationName = if (state == "finalizing") {
+                        val raw = item.optString("destination", "")
+                        require(raw.isNotBlank())
+                        LobbyFileSafety.directChild(downloadDir, raw).name
+                    } else {
+                        null
                     }
                     if (state != "pending") {
-                        if (!temp.isFile || temp.length() != size) {
-                            downloadDir.mkdirs()
-                            RandomAccessFile(temp, "rw").use { it.setLength(size) }
-                            completed.clear()
+                        if (state != "finalizing") {
+                            if (LobbyFileSafety.isSymbolicLink(temp)) throw IllegalStateException("Unsafe staging path")
+                            if (!temp.isFile || temp.length() != size) {
+                                downloadDir.mkdirs()
+                                RandomAccessFile(temp, "rw").use { it.setLength(size) }
+                                completed.clear()
+                            }
                         }
                         received += LobbyWire.receivedBytesForChunks(completed, chunkSize, size)
                     }
-                    metas += TransferFileInfo(name, size, mime)
-                    fileStates += IncomingFile(TransferFileInfo(name, size, mime), temp, completed)
+                    val meta = TransferFileInfo(name, size, mime)
+                    metas += meta
+                    fileStates += IncomingFile(meta, temp, completed, destinationName = destinationName)
                 }
-                val total = manifest.optLong("totalBytes", metas.sumOf { it.size })
+                val expectedTotal = metas.sumOf { it.size }
+                val total = manifest.optLong("totalBytes", expectedTotal)
+                require(total == expectedTotal)
+                val sessionKey = LobbyCrypto.decodeKey(manifest.getString("sessionKey"))
+                require(sessionKey.encoded.size == 32)
+                val senderId = manifest.getString("senderId")
+                val senderPublicKey = manifest.getString("senderPublicKey")
+                val receiverEphemeralPublicKey = manifest.getString("receiverEphemeralPublicKey")
+                val receiverEphemeralSignature = manifest.getString("receiverEphemeralSignature")
+                require(senderId.isNotBlank() && senderPublicKey.isNotBlank())
+                require(receiverEphemeralPublicKey.isNotBlank() && receiverEphemeralSignature.isNotBlank())
+                val createdAt = manifest.optLong("createdAt", System.currentTimeMillis())
+                require(createdAt > 0L)
                 val incoming = Incoming(
                     id = id,
-                    senderId = manifest.getString("senderId"),
-                    senderName = manifest.optString("senderName", "LoBBY device"),
-                    senderPublicKey = manifest.getString("senderPublicKey"),
+                    senderId = senderId,
+                    senderName = manifest.optString("senderName", "LoBBY device").take(256),
+                    senderPublicKey = senderPublicKey,
                     files = metas,
                     totalBytes = total,
                     chunkSize = chunkSize,
-                    sessionKey = LobbyCrypto.decodeKey(manifest.getString("sessionKey")),
-                    receiverEphemeralPublicKey = manifest.getString("receiverEphemeralPublicKey"),
-                    receiverEphemeralSignature = manifest.getString("receiverEphemeralSignature"),
-                    createdAt = manifest.optLong("createdAt", System.currentTimeMillis())
+                    sessionKey = sessionKey,
+                    receiverEphemeralPublicKey = receiverEphemeralPublicKey,
+                    receiverEphemeralSignature = receiverEphemeralSignature,
+                    createdAt = createdAt
                 ).apply {
                     this.state = state
                     this.fileStates = if (state == "pending") emptyList() else fileStates
@@ -942,6 +1104,18 @@ class TransferServer(
         if (root.exists() && root.listFiles()?.isEmpty() == true) {
             root.delete()
         }
+    }
+
+    private fun resolveRestoredTemp(id: String, index: Int, savedPath: String): File? {
+        val candidate = runCatching {
+            LobbyFileSafety.safeChildFile(downloadDir, ".lobby-$id-$index.part")
+        }.getOrNull() ?: return null
+        if (savedPath.isNotBlank()) {
+            val savedCanonical = runCatching { File(savedPath).canonicalFile }.getOrNull() ?: return null
+            val candidateCanonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+            if (savedCanonical != candidateCanonical) return null
+        }
+        return candidate
     }
 
     private fun verifySession(incoming: Incoming, exchange: HttpExchange, path: String): Boolean =

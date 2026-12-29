@@ -14,6 +14,7 @@ import app.localbridge.shared.core.LobbyBenchmarkFlow
 import app.localbridge.shared.core.LobbyBenchmarkTransport
 import app.localbridge.shared.core.LobbyCrypto
 import app.localbridge.shared.core.LobbyHttp
+import app.localbridge.shared.core.LobbyOutgoingRecovery
 import app.localbridge.shared.core.LobbyOutgoingStore
 import app.localbridge.shared.core.LobbyPairingFlow
 import app.localbridge.shared.core.LobbyPorts
@@ -42,6 +43,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicLongArray
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.max
 
@@ -53,6 +55,7 @@ internal class TransferOperation internal constructor(
     private val worker: Thread,
     private val cancelled: AtomicBoolean,
     private val paused: AtomicBoolean = AtomicBoolean(false),
+    private val onPauseChanged: ((Boolean) -> Unit)? = null,
     private val cancelAction: (() -> Unit)? = null
 ) {
     fun cancel() {
@@ -63,11 +66,11 @@ internal class TransferOperation internal constructor(
     }
 
     fun pause() {
-        paused.set(true)
+        if (paused.compareAndSet(false, true)) onPauseChanged?.invoke(true)
     }
 
     fun resume() {
-        paused.set(false)
+        if (paused.compareAndSet(true, false)) onPauseChanged?.invoke(false)
     }
 
     fun isPaused(): Boolean = paused.get()
@@ -154,25 +157,45 @@ internal class NativeTransferClient(context: Context) {
     fun resumeTransfer(
         checkpoint: OutgoingCheckpoint,
         tuningInput: TransferTuning,
-        onProgress: (TransferProgress) -> Unit
+        onProgress: (TransferProgress) -> Unit,
+        resolveDevice: () -> app.localbridge.shared.DiscoveredDevice? = { null }
     ): TransferOperation {
-        val uri = java.net.URI(checkpoint.baseUrl)
-        val peer = app.localbridge.shared.DiscoveredDevice(
-            name = checkpoint.receiverName,
-            host = uri.host ?: "127.0.0.1",
-            port = uri.port.takeIf { it > 0 } ?: LobbyPorts.DEFAULT,
-            sharePath = "/files",
-            deviceId = checkpoint.receiverDeviceId
-        )
+        checkpoint.files.forEach { file ->
+            runCatching {
+                val uri = Uri.parse(file.sourceRef)
+                if (uri.scheme == "content") {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            }
+        }
         val files = checkpoint.files.map {
             TransferPayload(Uri.parse(it.sourceRef), it.name, it.mimeType, it.size)
         }
         return runTransfer(
-            peer = peer,
+            peer = deviceForBaseUrl(checkpoint.receiverName, checkpoint.receiverDeviceId, checkpoint.baseUrl),
             files = files,
             tuningInput = tuningInput,
             resumeFrom = checkpoint,
+            resolveResumeDevice = resolveDevice,
             onProgress = onProgress
+        )
+    }
+
+    private fun deviceForBaseUrl(
+        name: String,
+        deviceId: String,
+        baseUrl: String
+    ): app.localbridge.shared.DiscoveredDevice {
+        val uri = runCatching { java.net.URI(baseUrl) }.getOrNull()
+        return app.localbridge.shared.DiscoveredDevice(
+            name = name,
+            host = uri?.host ?: "127.0.0.1",
+            port = uri?.port?.takeIf { it > 0 } ?: LobbyPorts.DEFAULT,
+            sharePath = "/files",
+            deviceId = deviceId
         )
     }
 
@@ -181,17 +204,52 @@ internal class NativeTransferClient(context: Context) {
         files: List<TransferPayload>,
         tuningInput: TransferTuning,
         resumeFrom: OutgoingCheckpoint?,
-        onProgress: (TransferProgress) -> Unit
+        onProgress: (TransferProgress) -> Unit,
+        resolveResumeDevice: () -> app.localbridge.shared.DiscoveredDevice? = { null }
     ): TransferOperation {
         val cancelled = AtomicBoolean(false)
         val paused = AtomicBoolean(false)
         val activeConnections = java.util.concurrent.ConcurrentHashMap.newKeySet<HttpURLConnection>()
+        val activeCheckpoint = AtomicReference<OutgoingCheckpoint?>(null)
+        val checkpointLock = Any()
+        fun notifyPause(checkpoint: OutgoingCheckpoint, pausedNow: Boolean) {
+            if (checkpoint.isPending()) return
+            runCatching {
+                val key = LobbyCrypto.decodeKey(checkpoint.sessionKeyBase64)
+                LobbyTransferFlow.setRemotePaused(checkpoint.baseUrl, checkpoint.transferId, key, pausedNow)
+            }
+        }
+        fun updateCheckpoint(transform: (OutgoingCheckpoint) -> OutgoingCheckpoint): OutgoingCheckpoint? =
+            synchronized(checkpointLock) {
+                val current = activeCheckpoint.get() ?: return@synchronized null
+                val next = transform(current)
+                activeCheckpoint.set(next)
+                outgoingStore.save(next)
+                next
+            }
+        fun clearCheckpoint(id: String) {
+            synchronized(checkpointLock) {
+                activeCheckpoint.set(null)
+                outgoingStore.remove(id)
+            }
+        }
+        fun handlePauseChanged(pausedNow: Boolean) {
+            Thread({
+                val updated = updateCheckpoint { current ->
+                    current.copy(paused = pausedNow, updatedAt = System.currentTimeMillis())
+                } ?: return@Thread
+                notifyPause(updated, pausedNow)
+            }, "LoBBY-pause-notify").apply {
+                isDaemon = true
+                start()
+            }
+        }
         val worker = Thread {
             val stagedFiles = mutableListOf<File>()
             var transferId: String? = resumeFrom?.transferId
             var localSenderId: String? = null
             var transferSessionKey: SecretKeySpec? = null
-            val device = if (resumeFrom != null) peer else resolvePeer(peer)
+            var device = if (resumeFrom != null) peer else resolvePeer(peer)
             try {
                 val tuning = tuningInput.normalized()
                 val localIdentity = LobbyIdentity.get(context)
@@ -209,10 +267,31 @@ internal class NativeTransferClient(context: Context) {
                     transferId = activeTransferId
                     remoteId = resumeFrom.receiverDeviceId
                     chunkSize = resumeFrom.chunkSize
-                    val statusJson = requestJson(device.baseUrl + LobbyApi.transfer(activeTransferId), "GET")
-                    val remoteStatus = statusJson.optString("status", "")
+                    val discovered = resolveResumeDevice()?.takeIf {
+                        (it.deviceId == null || it.deviceId == resumeFrom.receiverDeviceId) &&
+                            !it.host.startsWith("remotep2p://")
+                    }
+                    val candidates = listOfNotNull(discovered?.baseUrl, resumeFrom.baseUrl).distinct()
+                    var activeBaseUrl = resumeFrom.baseUrl
+                    var statusJson: JSONObject? = null
+                    var lastError: Exception? = null
+                    for (candidate in candidates) {
+                        try {
+                            val response = requestJson(candidate + LobbyApi.transfer(activeTransferId), "GET")
+                            LobbyOutgoingRecovery.verifyReceiver(resumeFrom, response, localIdentity.deviceId)
+                            activeBaseUrl = candidate
+                            statusJson = response
+                            break
+                        } catch (error: Exception) {
+                            lastError = error
+                        }
+                    }
+                    val resolvedStatus = statusJson
+                        ?: throw (lastError ?: IOException("Receiver is unreachable"))
+                    val remoteStatus = resolvedStatus.optString("status", "")
+                    device = deviceForBaseUrl(resumeFrom.receiverName, resumeFrom.receiverDeviceId, activeBaseUrl)
                     if (remoteStatus == "completed") {
-                        outgoingStore.remove(activeTransferId)
+                        clearCheckpoint(activeTransferId)
                         onProgress(
                             TransferProgress(
                                 status = "Transfer complete",
@@ -229,14 +308,53 @@ internal class NativeTransferClient(context: Context) {
                         return@Thread
                     }
                     if (!LobbySessionCheckpoint.isActiveOrPausedState(remoteStatus)) {
-                        outgoingStore.remove(activeTransferId)
+                        clearCheckpoint(activeTransferId)
                         throw IOException("Receiver transfer is no longer resumable ($remoteStatus)")
                     }
-                    initialCompleted = LobbySessionCheckpoint.parseCompletedChunks(statusJson)
+                    val acceptedStatus = if (remoteStatus == "pending") {
+                        LobbyTransferFlow.awaitAcceptance(
+                            transferId = activeTransferId,
+                            initialState = remoteStatus,
+                            expectedReceiverId = remoteId,
+                            senderId = localIdentity.deviceId,
+                            trustedReceiverKey = resumeFrom.receiverPublicKey,
+                            fetchTransferStatus = {
+                                requestJson(activeBaseUrl + LobbyApi.transfer(activeTransferId), "GET")
+                            },
+                            isCancelled = { cancelled.get() },
+                            onWaiting = {
+                                onProgress(
+                                    TransferProgress(
+                                        status = "Waiting for approval…",
+                                        totalBytes = resumeFrom.totalBytes,
+                                        fileCount = resumeFrom.files.size,
+                                        fileTotalBytes = resumeFrom.files.map { it.size }
+                                    )
+                                )
+                            }
+                        )
+                    } else {
+                        resolvedStatus
+                    }
+                    initialCompleted = LobbySessionCheckpoint.parseCompletedChunks(acceptedStatus)
+                    sessionKey = LobbyOutgoingRecovery.resolveSessionKey(
+                        resumeFrom,
+                        acceptedStatus,
+                        localIdentity.deviceId
+                    )
+                    transferSessionKey = sessionKey
+                    val resolvedCheckpoint = LobbyOutgoingRecovery.withSessionKey(resumeFrom, sessionKey).copy(
+                        baseUrl = activeBaseUrl,
+                        updatedAt = System.currentTimeMillis(),
+                        paused = paused.get()
+                    )
+                    synchronized(checkpointLock) {
+                        activeCheckpoint.set(resolvedCheckpoint)
+                        outgoingStore.save(resolvedCheckpoint)
+                    }
+                    notifyPause(resolvedCheckpoint, resolvedCheckpoint.paused)
                     prepared = files.map { item -> prepareFile(item).also { it.staged?.let(stagedFiles::add) } }
                     totalBytes = prepared.sumOf { it.size }
-                    sessionKey = LobbyCrypto.decodeKey(resumeFrom.sessionKeyBase64)
-                    transferSessionKey = sessionKey
                 } else {
                     val verified = LobbyTransferFlow.verifySendPeer(
                         identityJson = requestJson(device.baseUrl + LobbyApi.IDENTITY, "GET"),
@@ -272,34 +390,49 @@ internal class NativeTransferClient(context: Context) {
                         sign = { LobbyIdentity.sign(context, it) }
                     )
                     val senderEphemeral = outgoing.ephemeralKey
+                    val pendingCheckpoint = OutgoingCheckpoint(
+                        transferId = activeTransferId,
+                        baseUrl = device.baseUrl,
+                        receiverDeviceId = remoteId,
+                        receiverName = device.name,
+                        receiverPublicKey = remoteKey,
+                        chunkSize = chunkSize,
+                        sessionKeyBase64 = "",
+                        totalBytes = totalBytes,
+                        files = prepared.map { file ->
+                            OutgoingFileCheckpoint(
+                                name = file.item.name,
+                                size = file.size,
+                                mimeType = file.item.mimeType,
+                                sourceRef = file.item.uri.toString()
+                            )
+                        },
+                        createdAt = timestamp,
+                        updatedAt = System.currentTimeMillis(),
+                        paused = paused.get(),
+                        pendingPrivateKeyBase64 = LobbyCrypto.encodePrivateKey(senderEphemeral.private)
+                    )
+                    synchronized(checkpointLock) {
+                        activeCheckpoint.set(pendingCheckpoint)
+                        outgoingStore.save(pendingCheckpoint)
+                    }
                     val created = requestJson(device.baseUrl + LobbyApi.TRANSFER_REQUEST, "POST", outgoing.requestJson)
                     val accepted = awaitAcceptance(device, activeTransferId, cancelled, created.optString("status", "pending"), remoteId, localIdentity.deviceId, remoteKey)
                     val receiverEphemeralPublicKey = accepted.getString("receiverEphemeralPublicKey")
                     sessionKey = LobbyCrypto.deriveSessionKey(senderEphemeral.private, receiverEphemeralPublicKey, activeTransferId, localIdentity.deviceId, remoteId)
                     transferSessionKey = sessionKey
                     initialCompleted = emptyMap()
-                    outgoingStore.save(
-                        OutgoingCheckpoint(
-                            transferId = activeTransferId,
-                            baseUrl = device.baseUrl,
-                            receiverDeviceId = remoteId,
-                            receiverName = device.name,
-                            receiverPublicKey = remoteKey,
-                            chunkSize = chunkSize,
-                            sessionKeyBase64 = LobbyCrypto.encodeKey(sessionKey),
-                            totalBytes = totalBytes,
-                            files = prepared.map { file ->
-                                OutgoingFileCheckpoint(
-                                    name = file.item.name,
-                                    size = file.size,
-                                    mimeType = file.item.mimeType,
-                                    sourceRef = file.item.uri.toString()
-                                )
-                            },
-                            createdAt = timestamp,
-                            updatedAt = System.currentTimeMillis()
+                    val finalized = synchronized(checkpointLock) {
+                        val current = activeCheckpoint.get() ?: pendingCheckpoint
+                        val next = LobbyOutgoingRecovery.withSessionKey(current, sessionKey).copy(
+                            updatedAt = System.currentTimeMillis(),
+                            paused = paused.get()
                         )
-                    )
+                        activeCheckpoint.set(next)
+                        outgoingStore.save(next)
+                        next
+                    }
+                    if (finalized.paused) notifyPause(finalized, true)
                 }
 
                 val fileBytes = AtomicLongArray(prepared.size)
@@ -512,8 +645,17 @@ internal class NativeTransferClient(context: Context) {
                     publishProgress(System.nanoTime(), true)
                 }
                 if (cancelled.get()) throw InterruptedException("Transfer cancelled")
-                requestJson(device.baseUrl + LobbyApi.transferComplete(activeTransferId), "POST", "{}", sessionKey, readTimeoutMs = 300_000)
-                outgoingStore.remove(activeTransferId)
+                while (paused.get()) {
+                    if (cancelled.get()) throw InterruptedException("Transfer cancelled")
+                    Thread.sleep(150L)
+                }
+                LobbyTransferFlow.completeTransfer(
+                    baseUrl = device.baseUrl,
+                    transferId = activeTransferId,
+                    sessionKey = sessionKey,
+                    isCancelled = { cancelled.get() }
+                )
+                clearCheckpoint(activeTransferId)
                 val now = System.currentTimeMillis()
                 prepared.forEach { file ->
                     TransferHistoryStore.add(
@@ -549,7 +691,7 @@ internal class NativeTransferClient(context: Context) {
                                 requestJson(device.baseUrl + LobbyApi.transferCancel(id), "POST", cancelBody)
                             }
                         } catch (_: Exception) { }
-                        outgoingStore.remove(id)
+                        clearCheckpoint(id)
                     }
                 }
                 val message = if (explicitCancel) "Transfer cancelled" else (error.message ?: "Transfer failed")
@@ -559,7 +701,12 @@ internal class NativeTransferClient(context: Context) {
                 stagedFiles.forEach { it.delete() }
             }
         }.apply { name = "LoBBY-Transfer"; start() }
-        return TransferOperation(worker, cancelled, paused) {
+        return TransferOperation(
+            worker = worker,
+            cancelled = cancelled,
+            paused = paused,
+            onPauseChanged = { pausedNow -> handlePauseChanged(pausedNow) }
+        ) {
             activeConnections.toList().forEach { it.disconnect() }
         }
     }

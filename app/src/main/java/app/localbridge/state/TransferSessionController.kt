@@ -202,28 +202,37 @@ internal class TransferSessionController(
         activeTransferRef = transferOperation
     }
 
-    fun resumeTransfer(checkpoint: OutgoingCheckpoint, runOnUi: (() -> Unit) -> Unit) {
+    fun resumeTransfer(
+        checkpoint: OutgoingCheckpoint,
+        runOnUi: (() -> Unit) -> Unit,
+        resolveDevice: () -> DiscoveredDevice? = { null }
+    ) {
         if (sending) return
         LobbyServerService.noteActivity()
         sending = true
         transferProgress = null
         transferStatus = "Resuming transfer to ${checkpoint.receiverName.removePrefix("LoBBY-")}…"
-        transferOperation = NativeTransferClient(context).resumeTransfer(checkpoint, performanceTuning) { progress ->
-            LobbyServerService.noteActivity()
-            runOnUi {
-                transferProgress = progress
-                transferStatus = progress.status
-                if (progress.finished) {
-                    sending = false
-                    resumableSends = outgoingStore.loadAll()
-                    transferStatus = when (progress.resolvedPhase()) {
-                        app.localbridge.shared.SendPhase.COMPLETED ->
-                            "Resumed and sent ${progress.fileCount} ${if (progress.fileCount == 1) "file" else "files"}"
-                        else -> progress.error ?: progress.status
+        transferOperation = NativeTransferClient(context).resumeTransfer(
+            checkpoint = checkpoint,
+            tuningInput = performanceTuning,
+            resolveDevice = resolveDevice,
+            onProgress = { progress ->
+                LobbyServerService.noteActivity()
+                runOnUi {
+                    transferProgress = progress
+                    transferStatus = progress.status
+                    if (progress.finished) {
+                        sending = false
+                        resumableSends = outgoingStore.loadAll()
+                        transferStatus = when (progress.resolvedPhase()) {
+                            app.localbridge.shared.SendPhase.COMPLETED ->
+                                "Resumed and sent ${progress.fileCount} ${if (progress.fileCount == 1) "file" else "files"}"
+                            else -> progress.error ?: progress.status
+                        }
                     }
                 }
             }
-        }
+        )
         activeTransferRef = transferOperation
     }
 

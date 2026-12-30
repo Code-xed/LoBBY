@@ -12,7 +12,9 @@ import org.json.JSONObject
 import java.io.File
 
 internal fun textResponse(status: Response.Status, message: String): Response =
-    NanoHTTPD.newFixedLengthResponse(status, "text/plain; charset=utf-8", message)
+    NanoHTTPD.newFixedLengthResponse(status, "text/plain; charset=utf-8", message).apply {
+        if (status.requestStatus !in 200..299) addHeader("Connection", "close")
+    }
 
 internal fun jsonResponse(value: JSONObject): Response =
     NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", value.toString())
@@ -21,7 +23,11 @@ internal fun jsonResponse(value: JSONArray): Response =
     NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", value.toString())
 
 internal fun errorResponse(status: Response.Status, message: String): Response =
-    NanoHTTPD.newFixedLengthResponse(status, "application/json; charset=utf-8", JSONObject().put("error", message).toString())
+    NanoHTTPD.newFixedLengthResponse(status, "application/json; charset=utf-8", JSONObject().put("error", message).toString()).apply {
+        // Error responses may be sent before a request body is consumed; do
+        // not let the next keep-alive request be parsed from leftover bytes.
+        addHeader("Connection", "close")
+    }
 
 internal fun parseContentLength(session: IHTTPSession): Long? {
     val header = session.headers["content-length"] ?: return null

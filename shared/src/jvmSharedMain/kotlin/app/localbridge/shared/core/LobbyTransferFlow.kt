@@ -237,6 +237,7 @@ object LobbyTransferFlow {
     ) {
         val path = LobbyApi.transferChunk(transferId, fileIndex, chunkIndex)
         val encryptedLength = LobbyCrypto.encryptedLength(length)
+        val keepAliveRequested = !connectionHeader.equals("close", ignoreCase = true)
         var attempt = 0
         var pausedWaitMs = 0L
         var lastError: Exception? = null
@@ -244,6 +245,7 @@ object LobbyTransferFlow {
             if (isCancelled()) throw InterruptedException("Transfer cancelled")
             attempt++
             var attemptBytes = 0L
+            var reusable = false
             val connection = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
                 requestMethod = "PUT"
                 instanceFollowRedirects = false
@@ -309,6 +311,7 @@ object LobbyTransferFlow {
                     }
                     throw IOException("Chunk upload HTTP $code${trimmed?.let { ": $it" } ?: ""}")
                 }
+                reusable = drainReusableResponse(connection) && keepAliveRequested
                 return
             } catch (error: Exception) {
                 lastError = error
@@ -321,9 +324,35 @@ object LobbyTransferFlow {
                 }
             } finally {
                 onConnectionClosed(connection)
-                connection.disconnect()
+                if (!reusable) connection.disconnect()
             }
         }
         throw lastError ?: IOException("Chunk upload failed")
     }
+}
+
+/**
+ * Drains a successful HTTP response so the JVM/Android connection pool can
+ * reuse the socket for the next chunk. Returns false when the response asked
+ * to close or was unexpectedly large.
+ */
+internal fun drainReusableResponse(
+    connection: HttpURLConnection,
+    maxBytes: Int = 64 * 1024
+): Boolean {
+    val responseConnection = connection.getHeaderField("Connection")
+    val stream = connection.inputStream
+    var total = 0
+    try {
+        val buffer = ByteArray(4 * 1024)
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) return false
+        }
+    } finally {
+        stream.close()
+    }
+    return responseConnection?.contains("close", ignoreCase = true) != true
 }

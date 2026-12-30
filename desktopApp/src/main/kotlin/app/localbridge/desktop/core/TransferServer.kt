@@ -160,7 +160,9 @@ class TransferServer(
         for (candidate in candidates) {
             try {
                 val server = HttpServer.create(InetSocketAddress("0.0.0.0", candidate), 0)
-                server.executor = Executors.newFixedThreadPool(24) { runnable ->
+                // Keep-alive connections stay bound to a worker thread, so the
+                // pool must cover concurrent chunk lanes plus control requests.
+                server.executor = Executors.newFixedThreadPool(64) { runnable ->
                     Thread(runnable, "LoBBY-http").apply { isDaemon = true }
                 }
                 server.createContext(API) { exchange -> handle(exchange) }
@@ -1276,7 +1278,9 @@ class TransferServer(
     private fun respondJsonText(exchange: HttpExchange, text: String, status: Int) {
         val bytes = text.toByteArray(Charsets.UTF_8)
         exchange.responseHeaders.set("Content-Type", "application/json; charset=utf-8")
-        exchange.responseHeaders.set("Connection", "close")
+        if (status !in 200..299) {
+            exchange.responseHeaders.set("Connection", "close")
+        }
         exchange.sendResponseHeaders(status, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }
     }

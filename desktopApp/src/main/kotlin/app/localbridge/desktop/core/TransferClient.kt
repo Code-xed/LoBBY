@@ -587,7 +587,7 @@ class TransferClient(
                                             sessionKey = sessionKey,
                                             bufferSize = bufferSize,
                                             maxAttempts = 6,
-                                            connectionHeader = "close",
+                                            connectionHeader = "keep-alive",
                                             isCancelled = { abort.get() || isCancelled() },
                                             openInputStream = { block -> FileInputStream(files[fileIndex]).use(block) },
                                             onReceiverPaused = {
@@ -847,7 +847,7 @@ class TransferClient(
             activeConnections = activeConnections,
             customBytes = customBytes,
             cacheResponse = false,
-            closeConnection = true,
+            closeConnection = false,
             errorDetailLimit = 300
         )
     }

@@ -51,7 +51,9 @@ The native protocol is versioned under `/api/lobby/v1/` and remains HTTP-based:
    HMAC-based key derivation step.
 5. `PUT /transfers/{id}/files/{file}/chunks/{chunk}` carries independently
    encrypted AES-GCM chunks. Session requests are authenticated with HMAC and
-   replay nonces.
+   replay nonces. Chunk uploads reuse HTTP keep-alive connections between
+   requests; error responses close the connection so unread request bytes
+   cannot desynchronize a reused socket.
 6. `POST /transfers/{id}/complete` verifies that all chunks arrived and commits
    staged files into the configured destination. `POST /cancel` cancels an
    active session. `POST /pause` and `POST /resume` are authenticated session

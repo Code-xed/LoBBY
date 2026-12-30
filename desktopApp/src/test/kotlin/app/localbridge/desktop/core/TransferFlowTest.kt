@@ -327,4 +327,45 @@ class TransferFlowTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun `chunk uploads reuse keep-alive connections`() {
+        val transferId = "0123456789abcdef0123456789abcdef"
+        val sourceFile = temp.resolve("reuse-src.bin").toFile().apply {
+            writeBytes(ByteArray(64 * 1024) { (it % 251).toByte() })
+        }
+        val key = SecretKeySpec(ByteArray(32) { (it + 9).toByte() }, "AES")
+        val remotePorts = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            exchange.requestBody.readBytes()
+            remotePorts += exchange.remoteAddress.port
+            val body = "{\"status\":\"receiving\"}".toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.set("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            repeat(3) { chunkIndex ->
+                LobbyTransferFlow.uploadChunk(
+                    baseUrl = "http://127.0.0.1:${server.address.port}",
+                    transferId = transferId,
+                    fileIndex = 0,
+                    chunkIndex = chunkIndex,
+                    offset = 0,
+                    length = 1024,
+                    sessionKey = key,
+                    bufferSize = 64 * 1024,
+                    connectionHeader = "keep-alive",
+                    isCancelled = { false },
+                    openInputStream = { block -> FileInputStream(sourceFile).use(block) }
+                )
+            }
+            assertEquals(3, remotePorts.size)
+            assertEquals(1, remotePorts.toSet().size)
+        } finally {
+            server.stop(0)
+        }
+    }
 }

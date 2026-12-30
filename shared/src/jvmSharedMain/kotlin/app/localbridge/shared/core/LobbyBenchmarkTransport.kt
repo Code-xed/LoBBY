@@ -53,7 +53,7 @@ object LobbyBenchmarkTransport {
             readTimeout = 60_000
             setFixedLengthStreamingMode(payloadSize)
             setRequestProperty("Content-Type", "application/octet-stream")
-            if (closeConnection) setRequestProperty("Connection", "close")
+            setRequestProperty("Connection", if (closeConnection) "close" else "keep-alive")
             setRequestProperty(
                 LobbyWire.BENCHMARK_HEADER,
                 LobbyWire.benchmarkHeaderValue(deviceId, timestamp, nonce, signature)
@@ -61,6 +61,7 @@ object LobbyBenchmarkTransport {
         }
         val data = customBytes ?: LobbyWire.benchmarkPatternBuffer(fileIndex, chunkIndex)
         activeConnections.add(connection)
+        var reusable = false
         try {
             connection.outputStream.use { output ->
                 if (customBytes != null) {
@@ -91,10 +92,10 @@ object LobbyBenchmarkTransport {
                         (message?.let { ": $it" } ?: "")
                 )
             }
-            connection.inputStream.close()
+            reusable = drainReusableResponse(connection) && !closeConnection
         } finally {
             activeConnections.remove(connection)
-            connection.disconnect()
+            if (!reusable) connection.disconnect()
         }
     }
 

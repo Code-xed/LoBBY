@@ -228,10 +228,10 @@ internal class DiscoveryAndStorageController(
             return
         }
         val host = urlHost ?: AndroidPlatformHelpers.lanIp()
-        val port = LobbyServerService.activeWebdavPort
-            ?: LobbyServerService.activePort
-            ?: LobbyPorts.DEFAULT
-        url = host?.let { LobbyPorts.webdavUrl(it, port, LobbyServerService.webdavTlsActive) }
+        val port = LobbyServerService.activeWebdavPort ?: LobbyServerService.activePort
+        url = if (host != null && port != null) {
+            LobbyPorts.webdavUrl(host, port, LobbyServerService.webdavTlsActive)
+        } else null
     }
 
     /** In-app WebView target, using the HTTPS listener when it is active. */
@@ -259,9 +259,9 @@ internal class DiscoveryAndStorageController(
                 val serviceIntent = Intent(context, LobbyServerService::class.java)
                 ContextCompat.startForegroundService(context, serviceIntent)
                 urlHost = AndroidPlatformHelpers.lanIp()
-                url = urlHost?.let {
-                    LobbyPorts.webdavUrl(it, LobbyPorts.DEFAULT, LobbyServerService.webdavTlsActive)
-                }
+                // Wait for the service to report its real bound port instead of
+                // flashing the default port before binding.
+                url = null
                 running = true
                 status = "Starting LoBBY receiving service…"
             } catch (e: Exception) {

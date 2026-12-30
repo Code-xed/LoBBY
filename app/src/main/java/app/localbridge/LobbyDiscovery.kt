@@ -38,7 +38,6 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
     ) {
         stopAdvertising()
         val isTablet = appContext.resources.configuration.smallestScreenWidthDp >= 600
-        val displayName = deviceName.removePrefix("LoBBY-").take(48)
         val attributes = LobbyDiscoveryCodec.attributes(
             LobbyDiscoveryCodec.Advertisement(
                 deviceName = deviceName,
@@ -51,7 +50,7 @@ class LobbyDiscovery(context: Context) : app.localbridge.shared.LobbyDiscoveryPo
             )
         )
         val service = NsdServiceInfo().apply {
-            serviceName = "LoBBY-$displayName"
+            serviceName = LobbyDiscoveryCodec.serviceInstanceName(deviceName, deviceId)
             serviceType = SERVICE_TYPE
             setPort(port)
             attributes.forEach { (key, value) -> setAttribute(key, value) }

@@ -30,6 +30,30 @@ class LobbyPortsTest {
     }
 
     @Test
+    fun secondaryProfilesGetDistinctPreferredPorts() {
+        assertEquals(0, LobbyPorts.profileSlotForUserId(0))
+        assertEquals(1, LobbyPorts.profileSlotForUserId(10))
+        assertEquals(2, LobbyPorts.profileSlotForUserId(11))
+        assertEquals(LobbyPorts.DEFAULT, LobbyPorts.preferredForProfile(0))
+        assertEquals(LobbyPorts.DEFAULT + LobbyPorts.PROFILE_PORT_STRIDE, LobbyPorts.preferredForProfile(1))
+        assertTrue(
+            LobbyPorts.candidates(LobbyPorts.preferredForProfile(0)).first() !=
+                LobbyPorts.candidates(LobbyPorts.preferredForProfile(1)).first()
+        )
+    }
+
+    @Test
+    fun profilePreferredPortsStaySanitizedAndInRange() {
+        assertEquals(LobbyPorts.DEFAULT, LobbyPorts.preferredForProfile(-3))
+        val highest = LobbyPorts.preferredForProfile(999)
+        assertEquals(
+            LobbyPorts.DEFAULT + LobbyPorts.MAX_PROFILE_SLOT * LobbyPorts.PROFILE_PORT_STRIDE,
+            highest
+        )
+        assertTrue(LobbyPorts.candidates(highest).all { it in 1..65535 })
+    }
+
+    @Test
     fun webdavUrlsUseTheSecureSchemeAndBracketIpv6() {
         assertEquals("http://192.168.1.5:8765", LobbyPorts.webdavUrl("192.168.1.5", 8765, false))
         assertEquals("https://192.168.1.5:8766", LobbyPorts.webdavUrl("192.168.1.5", 8766, true))

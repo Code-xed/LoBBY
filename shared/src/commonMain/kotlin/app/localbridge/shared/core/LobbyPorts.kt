@@ -53,6 +53,16 @@ object LobbyPorts {
     }
 
     /**
+     * Every native receiver port a LoBBY profile on this device could bind.
+     * Used for same-device discovery between separate Android profiles.
+     */
+    fun localDiscoveryCandidates(): List<Int> = buildSet {
+        for (slot in 0..MAX_PROFILE_SLOT) {
+            addAll(candidates(preferredForProfile(slot)))
+        }
+    }.sorted()
+
+    /**
      * Candidate list with port 0 appended. Binding port 0 lets the OS choose a
      * free port, so a receiver can always start.
      */

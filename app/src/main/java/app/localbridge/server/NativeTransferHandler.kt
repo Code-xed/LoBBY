@@ -49,6 +49,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 internal class NativeTransferHandler(
     private val context: Context,
+    private val sharePath: String,
     private val sharedFileRoot: File?,
     private val sharedRoot: DocumentFile?,
     private val recordHistory: Boolean,
@@ -168,7 +169,7 @@ internal class NativeTransferHandler(
 
     private fun identityResponse(): Response {
         val identity = ownIdentity()
-        return jsonResponse(identityJson(identity).put("protocol", 1))
+        return jsonResponse(identityJson(identity).put("protocol", 1).put("sharePath", sharePath))
     }
 
     private fun createPairRequest(session: IHTTPSession): Response {

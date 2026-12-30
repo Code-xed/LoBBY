@@ -54,6 +54,29 @@ class LobbyPortsTest {
     }
 
     @Test
+    fun localDiscoveryCandidatesCoverAllProfileSlots() {
+        val ports = LobbyPorts.localDiscoveryCandidates()
+        assertEquals(ports.sorted(), ports)
+        assertEquals(ports.distinct(), ports)
+        assertEquals(LobbyPorts.DEFAULT, ports.first())
+        assertEquals(
+            LobbyPorts.DEFAULT +
+                LobbyPorts.MAX_PROFILE_SLOT * LobbyPorts.PROFILE_PORT_STRIDE +
+                LobbyPorts.FALLBACK_COUNT - 1,
+            ports.last()
+        )
+        assertEquals(
+            LobbyPorts.FALLBACK_COUNT + LobbyPorts.MAX_PROFILE_SLOT * LobbyPorts.PROFILE_PORT_STRIDE,
+            ports.size
+        )
+        for (slot in 0..LobbyPorts.MAX_PROFILE_SLOT) {
+            val profileCandidates = LobbyPorts.candidates(LobbyPorts.preferredForProfile(slot))
+            assertTrue(ports.containsAll(profileCandidates))
+        }
+        assertTrue(ports.all { it in 1..65535 })
+    }
+
+    @Test
     fun webdavUrlsUseTheSecureSchemeAndBracketIpv6() {
         assertEquals("http://192.168.1.5:8765", LobbyPorts.webdavUrl("192.168.1.5", 8765, false))
         assertEquals("https://192.168.1.5:8766", LobbyPorts.webdavUrl("192.168.1.5", 8766, true))

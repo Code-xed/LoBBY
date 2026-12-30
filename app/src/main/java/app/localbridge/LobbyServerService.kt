@@ -214,9 +214,9 @@ class LobbyServerService : Service() {
             tlsContext = tls
         )
 
-        fun startAdaptive(webdavOnly: Boolean, tls: SSLContext?): LocalBridgeServer {
+        fun startAdaptive(webdavOnly: Boolean, tls: SSLContext?, preferredPort: Int): LocalBridgeServer {
             var lastError: Exception? = null
-            for (candidate in LobbyPorts.withEphemeral(LobbyPorts.DEFAULT)) {
+            for (candidate in LobbyPorts.withEphemeral(preferredPort)) {
                 val server = buildServer(candidate, webdavOnly, tls)
                 try {
                     server.start()
@@ -229,7 +229,13 @@ class LobbyServerService : Service() {
             throw lastError ?: IllegalStateException("No free LoBBY server port")
         }
 
-        val server = startAdaptive(webdavOnly = false, tls = null)
+        // Give each Android user profile a distinct preferred port so two
+        // LoBBY instances on one device never advertise the same host:port.
+        // Android app UIDs are userId * 100000 + appId.
+        val preferredPort = LobbyPorts.preferredForProfile(
+            LobbyPorts.profileSlotForUserId(android.os.Process.myUid() / 100000)
+        )
+        val server = startAdaptive(webdavOnly = false, tls = null, preferredPort = preferredPort)
         activeServer = server
         activePort = server.listeningPort
         val profile = LobbyPreferencesStore(this).loadLocalProfile(Build.MODEL ?: "LoBBY Device")
@@ -246,7 +252,7 @@ class LobbyServerService : Service() {
         activeDiscovery = advertiser
 
         val secure = if (tlsContext != null) {
-            runCatching { startAdaptive(webdavOnly = true, tls = tlsContext) }
+            runCatching { startAdaptive(webdavOnly = true, tls = tlsContext, preferredPort = preferredPort) }
                 .onFailure {
                     android.util.Log.e("LoBBY", "WebDAV HTTPS listener could not start", it)
                 }

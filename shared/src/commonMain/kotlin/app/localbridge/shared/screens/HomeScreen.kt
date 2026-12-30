@@ -540,6 +540,7 @@ fun HomeScreen(
                             when {
                                 !webdavEnabled -> "Off"
                                 url != null -> url
+                                running -> "Starting browser sharing…"
                                 else -> "Turn on LoBBY to start browser sharing"
                             },
                             style = MaterialTheme.typography.bodySmall,

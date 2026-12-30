@@ -54,7 +54,7 @@ class DesktopDiscoveryPort : LobbyDiscoveryPort {
             ).toMutableMap()
             val info = ServiceInfo.create(
                 SERVICE_TYPE,
-                deviceName.take(50),
+                LobbyDiscoveryCodec.serviceInstanceName(deviceName, deviceId),
                 port,
                 0,
                 0,

@@ -121,6 +121,23 @@ class LobbyDiscoveryCodecTest {
     }
 
     @Test
+    fun serviceInstanceNamesIncludeShortDeviceIdAndFitDnsLimits() {
+        val first = LobbyDiscoveryCodec.serviceInstanceName("LoBBY-Pixel", "abcdef0123456789")
+        val second = LobbyDiscoveryCodec.serviceInstanceName("LoBBY-Pixel", "fedcba9876543210")
+        assertEquals("LoBBY-Pixel-abcdef01", first)
+        assertEquals("LoBBY-Pixel-fedcba98", second)
+        assertTrue(first != second)
+
+        val noId = LobbyDiscoveryCodec.serviceInstanceName("Pixel", null)
+        assertEquals("LoBBY-Pixel", noId)
+        assertTrue(LobbyDiscoveryCodec.serviceInstanceName("LoBBY-", "abc").startsWith("LoBBY-"))
+
+        val longUnicode = LobbyDiscoveryCodec.serviceInstanceName("LoBBY-" + "é".repeat(80), "abcdef0123456789")
+        assertTrue(longUnicode.encodeToByteArray().size <= 63)
+        assertTrue(longUnicode.endsWith("-abcdef01"))
+    }
+
+    @Test
     fun parseSkipsTheLocalAdvertisementWhenDeviceIdMatches() {
         val attributes = LobbyDiscoveryCodec.attributes(advertisement())
         assertNull(

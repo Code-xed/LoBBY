@@ -15,6 +15,9 @@ network, such as the same Wi-Fi access point or a manually created hotspot.
 - Service type: `_lobby._tcp.` using Android NSD/mDNS.
 - The service record advertises the TCP port, configured browser share path and
   a non-secret installation device ID (public-key fingerprint).
+- Android also probes the same-device LoBBY port range over loopback and
+  verifies the peer's identity response, so two Android profiles can discover
+  each other on one device when local mDNS advertisements do not cross profiles.
 - Discovery data is only a rendezvous hint. A matching service name, IP address
   or advertised device ID is not proof of identity.
 - Native clients fetch the peer's public identity and verify its fingerprint

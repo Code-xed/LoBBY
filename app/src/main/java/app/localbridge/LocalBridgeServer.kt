@@ -66,6 +66,7 @@ class LocalBridgeServer(
 
     private val transferHandler = NativeTransferHandler(
         context = context,
+        sharePath = sharePath,
         sharedFileRoot = sharedFileRoot,
         sharedRoot = sharedRoot,
         recordHistory = recordHistory,
@@ -82,19 +83,27 @@ class LocalBridgeServer(
         if (!LobbyWebdav.allowsLocalHostHeader(session.headers["host"])) {
             return textResponse(Response.Status.BAD_REQUEST, "Invalid Host header").withCommonHeaders()
         }
-        LobbyServerService.noteActivity()
-        return try {
-            val rawPath = session.uri.substringBefore('?')
-            val response = when {
+        val rawPath = session.uri.substringBefore('?')
+        val isDiscoveryProbe = session.method == Method.GET &&
+            rawPath == LobbyApi.IDENTITY &&
+            session.headers[LobbyDiscovery.PROBE_HEADER.lowercase()] == "1"
+        if (!isDiscoveryProbe) LobbyServerService.noteActivity()
+        val response = try {
+            when {
                 webdavOnly -> serveWebdav(session, rawPath)
                 rawPath.startsWith("${LobbyApi.ROOT}/") -> transferHandler.handle(session, rawPath)
                 else -> serveWebdav(session, rawPath)
             }
-            response.withCommonHeaders().trackStreamActivity()
         } catch (e: IllegalArgumentException) {
-            textResponse(Response.Status.BAD_REQUEST, e.message ?: "Bad request").withCommonHeaders().trackStreamActivity()
+            textResponse(Response.Status.BAD_REQUEST, e.message ?: "Bad request")
         } catch (e: Exception) {
-            textResponse(Response.Status.INTERNAL_ERROR, e.message ?: "Server error").withCommonHeaders().trackStreamActivity()
+            textResponse(Response.Status.INTERNAL_ERROR, e.message ?: "Server error")
+        }
+        // Same-device discovery probes must not keep the auto-off idle timer alive.
+        return if (isDiscoveryProbe) {
+            response.withCommonHeaders()
+        } else {
+            response.withCommonHeaders().trackStreamActivity()
         }
     }
 
